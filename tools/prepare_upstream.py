@@ -32,7 +32,7 @@ def read_lock():
     if lock.get("format") != "open25-classic-source-overlay" or lock.get("version") != 1:
         raise ValueError("Unsupported source manifest")
     expected = set(lock["overlay"])
-    actual = {str(p.relative_to(ROOT / "overlay")) for p in (ROOT / "overlay").rglob("*") if p.is_file()}
+    actual = {p.relative_to(ROOT / "overlay").as_posix() for p in (ROOT / "overlay").rglob("*") if p.is_file()}
     if actual != expected:
         raise ValueError("Overlay files differ from the reviewed manifest")
     for name, record in lock["overlay"].items():

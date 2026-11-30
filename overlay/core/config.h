@@ -351,6 +351,10 @@
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+// The trunked transmit side (register, affiliate, voice requests); 0: every trunked channel listens only
+#ifndef CONFIG_P25_TRUNK_TX
+#define CONFIG_P25_TRUNK_TX		CONFIG_P25_TRUNK
+#endif
 #ifndef CONFIG_P25_MIC_AGC
 #define CONFIG_P25_MIC_AGC		0
 #endif
@@ -567,6 +571,9 @@
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
+#endif
+#if CONFIG_P25_TRUNK_TX && !CONFIG_P25_TRUNK
+#error "CONFIG_P25_TRUNK_TX needs CONFIG_P25_TRUNK"
 #endif
 #if CONFIG_NXDN && !CONFIG_DMR
 #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"

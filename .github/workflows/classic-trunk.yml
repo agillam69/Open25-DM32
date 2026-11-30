@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Open25-DM32 Contributors
+# Prepare the pinned upstream with the Classic overlay, run the host regressions (P25 trunking included) and the
+# Classic policy/product checks, then build an unpinned development application with a cached C-SKY toolchain.
+# Nothing here connects to a radio or publishes a release.
+name: classic-trunk
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare source
+        run: python tools/prepare_upstream.py
+      - name: Host regressions (all, including p25TrunkTest, p25EngineTrunkTest, radioCoreTestP25T)
+        run: make -C build/upstream/tests/host -j"$(nproc)"
+      - name: Classic band policy
+        run: python build/upstream/tools/test_classic_bands.py
+      - name: Classic product (receive-only P25 trunking in the profile)
+        run: python build/upstream/tools/test_classic_product.py
+
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare source
+        run: python tools/prepare_upstream.py
+      - name: Toolchain version
+        id: tc
+        run: echo "gcc=$(build/upstream/tools/platform_toolchain.sh hrc7000 version)" >> "$GITHUB_OUTPUT"
+      - name: Cache C-SKY toolchain
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/toolchains/csky-elf
+          key: csky-elf-${{ runner.os }}-gcc-${{ steps.tc.outputs.gcc }}-${{ hashFiles('build/upstream/tools/build-csky-toolchain.sh') }}
+      - name: Build C-SKY toolchain (first run only, about 45 minutes)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libgmp-dev libmpfr-dev libmpc-dev libisl-dev texinfo bison flex
+          CLEAN=1 bash build/upstream/tools/build-csky-toolchain.sh
+      - name: Build application (unpinned development build)
+        run: |
+          python tools/build_release.py --cross "$HOME/toolchains/csky-elf/bin/csky-elf-" --unpinned --stack-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open25-classic-trunk-dev
+          path: |
+            build/upstream/build/classic-test/*.zip
+            build/upstream/build/classic-test/*.bin
+            build/upstream/build/classic-test/release-build-manifest.json
+            build/upstream/build/classic-test/logs/

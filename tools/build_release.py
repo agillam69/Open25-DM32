@@ -27,6 +27,8 @@ def main():
     parser.add_argument("--verify-rebuild", action="store_true")
     parser.add_argument("--print-command", action="store_true")
     parser.add_argument("--source", type=Path, help="Prepared source directory (default build/upstream)")
+    parser.add_argument("--unpinned", action="store_true",
+        help="Development build: skip the reviewed toolchain and artifact hash pins (the receipt says so)")
     args = parser.parse_args()
     lock, lock_hash = read_lock()
     source = prepare(args.source)
@@ -42,10 +44,11 @@ def main():
     if args.print_command:
         print(json.dumps(command, indent=2))
         return
-    if not release.get("application_sha256") or not release.get("package_sha256") or not release.get("application_bytes"):
+    if not args.unpinned and (not release.get("application_sha256") or not release.get("package_sha256")
+                              or not release.get("application_bytes")):
         raise ValueError("Release artifact pins are incomplete; finish review before building the release")
     version = subprocess.check_output([args.cross + "gcc", "-dumpfullversion"], text=True).strip()
-    if version != lock["toolchain"]["gcc"]:
+    if version != lock["toolchain"]["gcc"] and not args.unpinned:
         raise ValueError("Exact release reproduction requires GCC " + lock["toolchain"]["gcc"])
     env = {**os.environ, "SOURCE_DATE_EPOCH": str(release["epoch"])}
     out = source / "build/classic-test"
@@ -61,7 +64,8 @@ def main():
     run([], "release-build.log")
     application = out / ("rfoundry_" + release["board"] + ".bin")
     original = application.read_bytes()
-    if len(original) != release["application_bytes"] or digest(original) != release["application_sha256"]:
+    if not args.unpinned and (len(original) != release["application_bytes"]
+                              or digest(original) != release["application_sha256"]):
         raise ValueError("Application differs from the reviewed release; inspect compiler/library versions and build logs")
     if args.stack_check:
         run(["stack-check"], "release-stack.log")
@@ -75,13 +79,14 @@ def main():
     spec.loader.exec_module(package_module)
     package = package_module.package_application(application, out / (release["version"] + "-application.zip"),
         version=release["version"], newlib_notice=ROOT / "notices/newlib-COPYING.NEWLIB.txt")
-    if package["sha256"] != release["package_sha256"]:
+    if not args.unpinned and package["sha256"] != release["package_sha256"]:
         raise ValueError("Application matched but package differs from the reviewed release")
     receipt = {"release": release["version"], "source_manifest_sha256": lock_hash,
         "upstream_commit": lock["upstream"]["commit"], "freertos_commit": lock["freertos"]["commit"],
         "epoch": release["epoch"], "command": command, "application_bytes": len(original),
         "application_sha256": digest(original), "stack_check": args.stack_check,
-        "identical_forced_rebuild": args.verify_rebuild, "package": package}
+        "identical_forced_rebuild": args.verify_rebuild, "package": package, "unpinned": args.unpinned,
+        "gcc": version}
     (out / "release-build-manifest.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt, indent=2))
 

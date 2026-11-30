@@ -2,8 +2,12 @@
 # Copyright (c) 2026 The RadioFoundry Authors
 # Copyright (c) 2026 Open25-DM32 Contributors
 ## title: Open25 Classic
-## summary: FM, DMR, conventional P25 and NXDN; local test profile.
-CONFIG_P25_TRUNK ?= n
+## summary: FM, DMR, conventional and trunked (receive) P25 and NXDN; local test profile.
+# P25 Phase 1 trunking: follow a system's control channel and its voice grants. Receive only by default; the
+# transmit side (register, affiliate, request voice channels) needs CONFIG_P25_TRUNK_TX=y and authorization to use
+# the system.
+CONFIG_P25_TRUNK ?= y
+CONFIG_P25_TRUNK_TX ?= n
 CONFIG_DMR_TRUNK ?= n
 CONFIG_DMR_GPS ?= n
 CONFIG_DMR_SMS ?= n

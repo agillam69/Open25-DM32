@@ -7,6 +7,14 @@
 
 # Open25-DM32 Classic — Retired
 
+> **Fork note — `feature/p25-trunking`:** this branch turns on P25 Phase 1 trunking in the Classic build
+> (`CONFIG_P25_TRUNK=y`). The radio hunts for a system's control channel, holds it, and follows voice grants for the
+> channel's talk group (or every group with "follow all"), returning to the control channel when the call ends.
+> It is **receive only**: the trunked transmit side (registration, affiliation, voice requests) is compiled out by
+> the new `CONFIG_P25_TRUNK_TX ?= n` switch, so PTT on a trunked channel says "RX only". Only build with
+> `CONFIG_P25_TRUNK_TX=y` for a system you are authorized to use. Phase 2 (TDMA) voice channels are not supported.
+> Development builds use `tools/build_release.py --unpinned`; see `.github/workflows/classic-trunk.yml`.
+
 Open25-DM32 Classic is no longer maintained. This repository is preserved as an archive of its published source, release history, issue reports and contributions.
 
 RadioFoundry now provides the functionality that Classic was created to offer. I will be focusing my future development efforts on contributing to RadioFoundry upstream.
