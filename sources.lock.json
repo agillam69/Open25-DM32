@@ -324,7 +324,7 @@
       "mode": "100644"
     },
     "tests/host/Makefile": {
-      "sha256": "d026b8e9ba6bf478fe9799d39f3f2c945eac9fc446593001d2dee751fe686caf",
+      "sha256": "359cb1056e371836990e235c3f5a82295a2c495d341cb404fbe771172e085695",
       "mode": "100644"
     },
     "tests/host/classicBandsTest.c": {
@@ -396,7 +396,7 @@
       "mode": "100644"
     },
     "tests/host/p25p2Test.c": {
-      "sha256": "fde93fb4f5c33bf62aa3009f52e4c90d483ba1d69f2d69df9d622130461d44f1",
+      "sha256": "2cc5ed6eb513abcc63cb9467ddefe15dac02b446f54c728b62048c725cd8e42c",
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {

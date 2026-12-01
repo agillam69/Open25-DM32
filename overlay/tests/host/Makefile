@@ -157,8 +157,8 @@ p25TrunkTest: p25TrunkTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard 
 # P25 Phase 2 receive: its codes against recorded bursts, and the receiver on a synthesized two-slot channel
 TESTS   += p25p2Test
 P25P2   := $(CORE)/p25/p25p2.c $(CORE)/p25/p25p2_rx.c $(CORE)/p25/p25p2_call.c
-p25p2Test: p25p2Test.c $(P25P2) $(wildcard $(CORE)/p25/p25p2*.h) $(FEC)
-	$(CC) $(CFLAGS) -Wshadow -o $@ p25p2Test.c $(P25P2) $(FEC) -lm
+p25p2Test: p25p2Test.c $(P25P2) $(wildcard $(CORE)/p25/p25p2*.h) $(FEC) $(CORE)/dmr/ambe/ambeFec.c
+	$(CC) $(CFLAGS) -Wshadow -o $@ p25p2Test.c $(P25P2) $(FEC) $(CORE)/dmr/ambe/ambeFec.c -lm
 run: run-p25p2
 run-p25p2: p25p2Test
 	./p25p2Test
