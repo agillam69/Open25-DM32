@@ -33,6 +33,15 @@ The real-capture reference bits are confirmed by the codes, not assumed: all 87 
 and all 24 scrambled FACCH/SACCH bursts pass RS and CRC-12 once descrambled with the system's own WACN / system ID /
 color code read from its LCCH. The equalized 8 kHz demodulator passes 85 of 85 LCCH bursts.
 
+The firmware's receiver itself (`p25p2_rx.c`, run as an exact integer mirror, `tools/p25p2`) on that recording through
+the emulated tap: one lock, no loss, the superframe place known for 172 of 174 slots, and every LCCH (87/87) and every
+scrambled FACCH/SACCH (86/86) passing its RS code and CRC, clean, at 20 dB, at 20 dB with +30 ppm of clock offset and
+at 15 dB with -50 ppm.
+
+The host test's synthetic channel (an ideal H-DQPSK modulator into a discriminator) has an error floor of about one
+symbol in 300 whatever the noise: a 3pi/4 step passing near zero amplitude slips the discriminator. The recording shows
+no such floor; whether the real transmitter and the radio's IF filter avoid it on RMR is for the on-air test.
+
 Not covered by that capture: simulcast (Phase 2 through a discriminator degrades badly under simulcast delay spread,
 as it does for every discriminator decoder), fading, and the real chip's filter shape and sample clock. Those are
 what the on-air test on RMR site 57 answers.
@@ -46,9 +55,11 @@ tap 8 kHz ─► x3 polyphase interpolator (24 kHz) ─► one-symbol integrate 
           ─► our logical channel's slots ─► descramble ─► DUID ─► 4V / 2V voice, FACCH / SACCH MAC
 ```
 
-* **Timing.** Symbol centers sit on the 24 kHz grid (4 samples per symbol). Each S-ISCH (two in every four slots)
-  re-centers on the best correlation within +-2 samples, so clock drift between radio and site moves the grid at
-  most a quarter symbol before it is corrected. The equalizer absorbs the remaining fraction.
+* **Timing.** Symbols are sampled between the 24 kHz line's samples (linear interpolation: the line is eight times
+  the signal's band) at a phase in 1/256 of a sample. Each S-ISCH (two in every four slots) measures its correlation
+  peak to a fraction of a sample on the raw line, and a damped proportional-integral loop (1/4 and 1/32 a sync) moves
+  the phase. The integral learns the clock difference between radio and site, so a steady offset costs no lag, and
+  the equalizer never sees a step. The host test follows +-300 ppm without a slip.
 * **Superframe.** 12 slots of 180 symbols (360 ms). I-ISCH sits in superframe slots 0, 1, 4, 5, 8, 9 (location
   0/1/2, channel 0/1). S-ISCH (`0x575D57F7FF`) sits in slots 2, 3, 6, 7, 10, 11. Logical channel 0 owns slots
   0, 2, 4, 6, 8, 11; channel 1 owns 1, 3, 5, 7, 9, 10.

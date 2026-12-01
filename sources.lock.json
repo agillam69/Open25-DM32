@@ -396,7 +396,7 @@
       "mode": "100644"
     },
     "tests/host/p25p2Test.c": {
-      "sha256": "53ec51282f6036cfbe71b1638446f50b3f4a8ed95cdf55c6c2a7b153dd78105f",
+      "sha256": "74b345326283a4b9c4cb0d6fc5a35541fd33b36679bf1754417424b4608d72ee",
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {
