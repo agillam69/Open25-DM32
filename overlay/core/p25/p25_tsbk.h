@@ -84,6 +84,10 @@ enum {
 // The answer values of a registration and an affiliation response
 enum { P25_RV_ACCEPT, P25_RV_FAIL, P25_RV_DENY, P25_RV_REFUSED };
 
+#define P25_MFID_MOTOROLA	0x90
+#define P25_MOT_GRG_GRANT	0x02	// Open25: Motorola's patch (supergroup) voice grant: the group grant's layout
+#define P25_MOT_GRG_UPDT	0x03	// ... and its update: the group update's layout
+
 // A voice grant, any of its forms. Group: tg; unit to unit: dst. src 0 where the form has none. The update form names
 // two grants: ch2 / tg2 (ch2 0: none)
 typedef struct {

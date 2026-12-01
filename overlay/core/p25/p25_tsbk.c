@@ -132,6 +132,29 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	m->opcode = blk[0] & 0x3F;
 	m->mfid = blk[1];
 	// 0x00 is the standard's; 0x01 is taken as the same table (unverified)
+	if (m->mfid == P25_MFID_MOTOROLA && !m->prot &&
+	    (m->opcode == P25_MOT_GRG_GRANT || m->opcode == P25_MOT_GRG_UPDT)) {
+		// Open25: a Motorola system grants a patched talk group's calls with its own grant and update, laid out as
+		// the standard's group grant and update, the supergroup in the talk group's place (OP25 and SDRTrunk read
+		// them so). Read as those: a scanner that follows every group, or the supergroup, hears the patch
+		bool grant = m->opcode == P25_MOT_GRG_GRANT;
+
+		m->opcode = grant ? P25_OP_GRP_V_GRANT : P25_OP_GRP_V_UPDT;
+		m->kind = P25_TSBK_GRANT;
+		if (grant) {
+			m->u.grant.has_svc = true;
+			m->u.grant.svc = (uint8_t)arg(blk, 0, 8);
+			m->u.grant.ch = (uint16_t)arg(blk, 8, 16);
+			m->u.grant.tg = (uint16_t)arg(blk, 24, 16);
+			m->u.grant.src = arg(blk, 40, 24);
+		} else {
+			m->u.grant.ch = (uint16_t)arg(blk, 0, 16);
+			m->u.grant.tg = (uint16_t)arg(blk, 16, 16);
+			m->u.grant.ch2 = (uint16_t)arg(blk, 32, 16);
+			m->u.grant.tg2 = (uint16_t)arg(blk, 48, 16);
+		}
+		return true;
+	}
 	if (m->mfid > 1) {
 		m->kind = P25_TSBK_MFR;
 		return false;

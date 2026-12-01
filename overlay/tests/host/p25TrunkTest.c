@@ -1650,6 +1650,76 @@ static void testSiteScan(void)
 	p25_follow_end(&f);
 }
 
+// Open25: Motorola's patch grant and update (MFID 0x90, opcodes 2 and 3) read as the standard's group grant and update,
+// and followed
+static void mot_block(uint8_t b[P25_TSBK_BYTES], uint8_t std_op, uint8_t mot_op, uint16_t ch, uint16_t sg, uint16_t ch2,
+		      uint16_t sg2, uint8_t svc)
+{
+	if (std_op == P25_OP_GRP_V_GRANT) {
+		mk_grant(b, P25_OP_GRP_V_GRANT, svc, ch, sg, 0x1234);
+	} else {
+		p25_tsbk_t m = { .kind = P25_TSBK_GRANT, .opcode = P25_OP_GRP_V_UPDT };
+
+		m.u.grant.ch = ch;
+		m.u.grant.tg = sg;
+		m.u.grant.ch2 = ch2;
+		m.u.grant.tg2 = sg2;
+		p25_tsbk_make(&m, b);
+	}
+	b[0] = (uint8_t)((b[0] & 0xC0) | mot_op);
+	b[1] = P25_MFID_MOTOROLA;
+	p25_tsbk_seal(b);
+}
+
+static void testMotorolaPatch(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_ALL_GROUPS | P25_FOLLOW_SKIP_ENC, .talk_group = 100, .ncc = 1, .cc = cc,
+				 .iden_set = 0x0002, .iden = idens };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_tsbk_t m;
+
+	mot_block(b, P25_OP_GRP_V_GRANT, P25_MOT_GRG_GRANT, 0x100A, 30514, 0, 0, 0);
+	CHECK(p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_GRANT && m.opcode == P25_OP_GRP_V_GRANT && m.mfid == 0x90 &&
+	      m.u.grant.ch == 0x100A && m.u.grant.tg == 30514 && m.u.grant.src == 0x1234 && m.u.grant.has_svc,
+	      "Motorola patch grant read as a group grant");
+	mot_block(b, P25_OP_GRP_V_UPDT, P25_MOT_GRG_UPDT, 0x100B, 30515, 0x100C, 30516, 0);
+	CHECK(p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_GRANT && m.opcode == P25_OP_GRP_V_UPDT &&
+	      m.u.grant.ch == 0x100B && m.u.grant.tg == 30515 && m.u.grant.ch2 == 0x100C && m.u.grant.tg2 == 30516 &&
+	      !m.u.grant.has_svc, "Motorola patch update read as a group update");
+	mot_block(b, P25_OP_GRP_V_GRANT, 0x05, 0x100A, 30514, 0, 0, 0);
+	CHECK(!p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_MFR, "another Motorola opcode stays a manufacturer's block");
+	b[1] = 0xA4;
+	b[0] = (uint8_t)((b[0] & 0xC0) | P25_MOT_GRG_GRANT);
+	p25_tsbk_seal(b);
+	CHECK(!p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_MFR, "opcode 2 of another manufacturer stays one too");
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	ntunes = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "held");
+	mot_block(b, P25_OP_GRP_V_GRANT, P25_MOT_GRG_GRANT, 0x100A, 30514, 0, 0, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 30514 && tunes[ntunes - 1].hz == HZ_VA &&
+	      view(&f).grants == 1 && view(&f).mot_grants == 1 && view(&f).mot_ops[0] == (1u << P25_MOT_GRG_GRANT),
+	      "a patch's call followed, the Motorola block recorded");
+	retune(&f);
+	unit_duid(&f, P25_DUID_TDU);
+	retune(&f);
+	run_ms(&f, 2000);
+	mot_block(b, P25_OP_GRP_V_GRANT, P25_MOT_GRG_GRANT, 0x100A, 30520, 0, 0, P25_SVC_PROTECTED);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).enc_skip == 1, "an encrypted patch is skipped");
+	p25_follow_end(&f);
+}
+
 // Random input: never a crash, never a tune to nothing
 static void testFuzz(void)
 {
@@ -2380,6 +2450,7 @@ int main(void)
 	testFollowHand();
 	testFollowOptions();
 	testSiteScan();
+	testMotorolaPatch();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();
