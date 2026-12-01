@@ -6491,6 +6491,30 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 
 #if CONFIG_AIR
 // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
+#if CONFIG_P25 && CONFIG_DMR
+// Open25: names for the P25 call heard, from the codeplug contacts and the ID database (find_name, cached): the talk
+// group's when it changes (the caller's then cleared until it is heard), the caller's when it changes. Kept after the
+// call, so the screen can say what was heard last. Whether they changed
+static bool p25_names(radio_sm_t *sm)
+{
+	radio_p25_view_t *p = &sm->view.p25;
+	bool any = false;
+	if (p->dst != 0 && p->dst != p->named_dst) {
+		p->named_dst = p->dst;
+		find_name(sm, p->dst, (p->flags & RADIO_P25_UNIT) == 0, p->dst_name);
+		p->named_src = 0;
+		p->src_name[0] = '\0';
+		any = true;
+	}
+	if (p->src != 0 && p->src != p->named_src) {
+		p->named_src = p->src;
+		find_name(sm, p->src, false, p->src_name);
+		any = true;
+	}
+	return any;
+}
+#endif
+
 static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	const radio_air_ops_t *o = air_ops(sm);
@@ -6498,6 +6522,11 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (air_poll(sm)) {
 		changed(sm);
 	}
+#if CONFIG_P25 && CONFIG_DMR
+	if (sm->view.ch.mode == RADIO_MODE_P25 && p25_names(sm)) {
+		changed(sm);
+	}
+#endif
 	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
 		if (sm->air_keyed) {
 			sm->air_keyed = false;

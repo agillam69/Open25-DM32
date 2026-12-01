@@ -15,6 +15,7 @@ no PC. The PC tools add listening, names and logs while the programming cable is
 | Motorola systems (RMR, MMR): Motorola grants, link control, and patches (regroups): a patch is followed when it carries a listed talk group | dev13-dev16 | system option "Motorola" (on 5 s after a control channel is held) |
 | Whole transmissions: playing from the first voice frame, staying 2 s on the voice channel for the next transmission | dev16 | always |
 | Dead voice channels skipped: a channel where a follow heard nothing of the site (another site's signal on it, or too weak) is skipped for 15 s; another site's voice on it neither keeps nor ends a call | dev17 | always |
+| Call screen: the talk line shows the talk group and its contact name ("TG 10001 Z1 CH2"); a call that plays shows its caller big ("From 315533", with a name from the contacts or ID database), the signal under it; when quiet, the last call ("TG … From …") under "Last activity" | dev18 | always |
 | Talk group hold: 3 s on the last talk group after a call | upstream | system "Hold" |
 | Listen only: no registration, no transmit on these systems | - | system (never turned on) |
 

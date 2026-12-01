@@ -74,6 +74,10 @@ typedef struct {
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
+	// Open25: the last talk group (or unit) and caller heard, with their names from the codeplug contacts and the
+	// ID database ("" none), for the screen. The radio task fills them (radio_sm); radio_p25_poll keeps them
+	uint32_t named_dst, named_src;
+	char dst_name[17], src_name[17];	// CODEPLUG_NAME_LEN + 1
 } radio_p25_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)

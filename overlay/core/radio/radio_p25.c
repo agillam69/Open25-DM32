@@ -867,8 +867,17 @@ bool radio_p25_poll(radio_p25_view_t *v)
 			if (tview.v.unit_call)
 				n.flags |= RADIO_P25_UNIT;
 		}
+		// The caller before the voice's link control gives it: the grant's
+		if (n.trunk == RADIO_P25_TRUNK_VOICE && n.src == 0 &&
+		    n.dst == (tview.v.unit_call ? tview.v.dst : tview.v.tg))
+			n.src = tview.v.src;
 	}
 #endif
+	// The names the radio task looked up stay until it looks up others
+	n.named_dst = v->named_dst;
+	n.named_src = v->named_src;
+	memcpy(n.dst_name, v->dst_name, sizeof n.dst_name);
+	memcpy(n.src_name, v->src_name, sizeof n.src_name);
 	settings_view(&n);
 	bool changed = memcmp(&n, v, sizeof(n)) != 0;
 	*v = n;
