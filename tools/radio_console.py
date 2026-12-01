@@ -26,6 +26,7 @@ import tkinter as tk
 ROOT = Path(__file__).resolve().parents[1]
 
 CMD_SPK_TAP = 0x25
+CMD_P25_MOT = 0x27     # Motorola grants switch (r15-trunk-dev13+): op 0 status, 1 on, 2 off
 TAP_START, TAP_READ, TAP_STOP = 1, 2, 3
 TAP_REC = 4 + 2 + 1 + 80
 RATE = 8000
@@ -261,6 +262,8 @@ class Link(threading.Thread):
         self.tap = player is not None
         self.np = player.np if player else None
         self.log = None
+        self.mot_on_at = None     # when this window last turned the Motorola grants on
+        self.mot_strikes = 0      # restarts soon after turning them on: two, and they stay off
 
     def say(self, **kv):
         self.status.put(kv)
@@ -305,6 +308,7 @@ class Link(threading.Thread):
                 self.say(audio="no audio: this firmware has no speaker tap (needs r15-trunk-dev4)")
         expect = None
         self.scan = None
+        self.mot_enable()
         while not self.stop.is_set():
             while not self.keys.empty():
                 item = self.keys.get_nowait()
@@ -342,6 +346,27 @@ class Link(threading.Thread):
                 self.dl.request(CMD_SPK_TAP, bytes([TAP_STOP]))
             except Exception:
                 pass
+
+    def mot_enable(self):
+        """Turn the radio's Motorola grant decode on (it starts off on every restart). A restart within two minutes
+        of turning it on counts as a strike; after two, it is left off"""
+        now = time.monotonic()
+        if self.mot_on_at is not None and now - self.mot_on_at < 120:
+            self.mot_strikes += 1
+            if self.log:
+                self.log.write(f"radio restarted {now - self.mot_on_at:.0f} s after Motorola grants on "
+                               f"(strike {self.mot_strikes})")
+        if self.mot_strikes >= 2:
+            self.say(audio="Motorola grants left OFF: the radio restarted twice soon after they went on")
+            return
+        try:
+            _, rep = self.dl.request(CMD_P25_MOT, bytes([1]))
+            self.mot_on_at = now
+            if self.log:
+                self.log.write(f"Motorola grants on ({'on' if rep and rep[0] else 'refused'})")
+        except self.rd.DebugLinkError:
+            if self.log:
+                self.log.write("Motorola grants: this firmware has no switch (needs r15-trunk-dev13)")
 
     # --- P25 scan: the VFO in P25 mode, any NAC and any talk group, stepped over a range. A step that decodes P25
     # frames is reported with its NAC, talk group and source from the call's link control; with hold on, a step with

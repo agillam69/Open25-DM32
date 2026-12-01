@@ -501,6 +501,25 @@ class Codeplug:
             out[i + 1] = (name_str(self.img[a:a + 16]), members)
         return out
 
+    def add_rx_list(self, name, contacts):
+        """A new RX group list of contact indices (at most 32); its number"""
+        if len(contacts) > 32:
+            raise CodeplugError("an RX group list holds at most 32 contacts")
+        for i in range(76):
+            if self.img[RXL_COUNTS + i] in (0, 0xFF):
+                a = RXL_DATA + 80 * i
+                body = b"".join(c.to_bytes(2, "little") for c in contacts)
+                self.img[a:a + 80] = name_bytes(name) + body + bytes(64 - len(body))
+                self.img[RXL_COUNTS + i] = len(contacts) + 1
+                self.dirty = True
+                return i + 1
+        raise CodeplugError("all 76 RX group lists are in use")
+
+    def set_channel_rx_list(self, n, lst):
+        c = Channel(self, n)
+        self.img[c.addr + 0x2B] = lst
+        self.dirty = True
+
     # ── zones ──
     def zones(self):
         if self.img[0x806F] > 4:
