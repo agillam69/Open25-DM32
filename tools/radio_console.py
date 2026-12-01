@@ -109,6 +109,8 @@ class Player:
         self.gain = 1.0
         self.muted = False
         self.level = 0.0
+        self.clip = None                     # a recording played back (int16 at RATE), over the live audio
+        self.clip_pos = 0
         self.stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=160, callback=self._cb,
                                       device=device)
         self.stream.start()
@@ -120,6 +122,19 @@ class Player:
             if self.queued > RATE:             # more than a second behind: drop the oldest
                 while self.queued > self.prefill and self.buf:
                     self.queued -= len(self.buf.popleft())
+
+    def play_clip(self, pcm):
+        with self.lock:
+            self.clip, self.clip_pos = pcm, 0
+
+    def stop_clip(self):
+        with self.lock:
+            self.clip = None
+
+    def clip_state(self):
+        """(seconds played, seconds long) of the recording playing, else None"""
+        c = self.clip
+        return None if c is None else (self.clip_pos / RATE, len(c) / RATE)
 
     def _cb(self, out, frames, t, status):
         np = self.np
@@ -146,7 +161,20 @@ class Player:
         if len(pcm):
             self.level = float(np.abs(pcm).max()) / 32768.0
         g = 0.0 if self.muted else self.gain
-        out[:, 0] = np.clip(pcm.astype(np.float32) * g, -32768, 32767).astype(np.int16)
+        mix = pcm.astype(np.float32) * g
+        with self.lock:
+            c = self.clip
+            if c is not None:
+                part = c[self.clip_pos:self.clip_pos + frames]
+                self.clip_pos += len(part)
+                if self.clip_pos >= len(c):
+                    self.clip = None
+        if c is not None and len(part):
+            # the recording over live audio turned down, at the volume slider's level even when live is muted
+            mix *= 0.25
+            mix[:len(part)] += part.astype(np.float32) * max(self.gain, 0.05)
+            self.level = max(self.level, float(np.abs(part).max()) / 32768.0)
+        out[:, 0] = np.clip(mix, -32768, 32767).astype(np.int16)
 
     def close(self):
         self.stream.stop()
@@ -1145,23 +1173,72 @@ class Console:
         self.hist_files = {}
         btns = tk.Frame(box, bg=BG)
         btns.pack(fill="x", padx=4, pady=4)
-        tk.Button(btns, text="Play", width=7, command=self.play_selected).pack(side="left", padx=2)
+        self.play_btn = tk.Button(btns, text="Play", width=7, command=self.play_selected)
+        self.play_btn.pack(side="left", padx=2)
         tk.Button(btns, text="Recordings", width=10,
                   command=lambda: open_path(self.settings.rec_dir())).pack(side="left", padx=2)
         tk.Button(btns, text="Clear", width=7, command=self.clear_history).pack(side="left", padx=2)
+        self.play_name = None
+        self.play_prog = tk.Canvas(box, height=6, bg="#333", highlightthickness=0)
+        self.play_prog.pack(fill="x", padx=6, pady=(0, 2))
+        self.play_bar = self.play_prog.create_rectangle(0, 0, 0, 6, fill="#81c784", width=0)
+        self.playl = tk.Label(box, text="", fg=FG, bg=BG, anchor="w", font=("Segoe UI", 9))
+        self.playl.pack(fill="x", padx=4, pady=(0, 4))
 
     def clear_history(self):
         self.hist_files.clear()
         for i in self.hist.get_children():
             self.hist.delete(i)
 
+    def ensure_player(self):
+        """The audio output, opened if it isn't yet; False (and why, on the audio line) when it can't be"""
+        if self.player is not None:
+            return True
+        try:
+            import numpy as np
+            import sounddevice as sd
+            self.player = Player(sd, np, int(self.settings["audio_buffer_ms"]),
+                                 audio_device(sd, self.settings["audio_device"]))
+            return True
+        except Exception as e:              # noqa: BLE001
+            self.audiol.configure(text=f"no audio on this PC: {e}")
+            return False
+
     def play_selected(self):
         sel = self.hist.selection()
         f = self.hist_files.get(sel[0]) if sel else None
-        if f:
-            open_path(f)
-        elif sel:
-            self.recl.configure(text="that call was not recorded", fg=DIM)
+        if not f:
+            if sel:
+                self.playl.configure(text="that call was not recorded", fg=DIM)
+            return
+        try:
+            import numpy as np
+            pcm = load_wav(f, np)
+        except Exception as e:              # noqa: BLE001
+            self.playl.configure(text=f"can't play {Path(f).name}: {e}", fg=BAD)
+            return
+        if not self.ensure_player():
+            self.playl.configure(text="no audio output to play on", fg=BAD)
+            return
+        self.player.play_clip(pcm)
+        self.play_name = Path(f).stem
+        self.play_btn.configure(text="Stop", command=self.stop_play)
+
+    def stop_play(self):
+        if self.player:
+            self.player.stop_clip()
+
+    def show_play(self):
+        st = self.player.clip_state() if self.player else None
+        if st is None:
+            if self.play_name is not None:
+                self.play_name = None
+                self.playl.configure(text="", fg=FG)
+                self.play_btn.configure(text="Play", command=self.play_selected)
+            return
+        pos, n = st
+        self.playl.configure(text=f"\u25b6 {self.play_name}  {pos:4.1f} / {n:.1f} s", fg="#81c784")
+        self.play_prog.coords(self.play_bar, 0, 0, int(self.play_prog.winfo_width() * pos / max(n, 0.1)), 6)
 
     def history_add(self, row):
         who = (str(row["src"]) + (" " + row["who"] if row["who"] else "")) if row["src"] else ""
@@ -1342,15 +1419,8 @@ class Console:
         if port in Console.open_ports:
             self.linkl.configure(text=f"{port} is already open in another console window", fg=BAD)
             return
-        if not self.no_audio and self.player is None:
-            try:
-                import numpy as np
-                import sounddevice as sd
-                self.player = Player(sd, np, int(self.settings["audio_buffer_ms"]),
-                                     audio_device(sd, self.settings["audio_device"]))
-                self.audiol.configure(text="waiting for the radio")
-            except Exception as e:
-                self.audiol.configure(text=f"no audio on this PC: {e}")
+        if not self.no_audio and self.ensure_player():
+            self.audiol.configure(text="waiting for the radio")
         Console.open_ports.add(port)
         self.link = Link(self.rd, port, self.player, self.frames, self.status, self.settings)
         self.link.start()
@@ -1408,6 +1478,7 @@ class Console:
             self.player.gain = self.vol.get() / 100.0
             self.player.muted = self.muted.get()
             self.meter.coords(self.bar, 0, 0, int(200 * min(1.0, self.player.level)), 8)
+        self.show_play()
         self.win.after(50, self.poll)
 
     def show(self, kv):
@@ -1469,6 +1540,36 @@ class Console:
             self.player.close()
         self.win.destroy()
         self.app.closed(self)
+
+
+def load_wav(path, np):
+    """A WAV file as int16 mono at RATE (other rates resampled, stereo mixed down)"""
+    import wave
+    with wave.open(str(path), "rb") as w:
+        ch, width, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    if width != 2:
+        raise ValueError(f"{width * 8}-bit audio: only 16-bit is played here")
+    pcm = np.frombuffer(raw, dtype="<i2")
+    if ch > 1:
+        pcm = pcm.reshape(-1, ch).mean(axis=1)
+    if rate != RATE and len(pcm):
+        x = np.arange(0, len(pcm), rate / RATE)
+        pcm = np.interp(x, np.arange(len(pcm)), pcm)
+    return np.asarray(pcm).astype(np.int16)
+
+
+def log_error(where, exc_type, exc, tb):
+    """An error nothing caught, into logs/console-errors.txt (the exe has no console to print it on)"""
+    import traceback
+    try:
+        f = home() / "logs" / "console-errors.txt"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "a", encoding="utf-8") as out:
+            out.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {where}\n")
+            out.write("".join(traceback.format_exception(exc_type, exc, tb)))
+    except Exception:                       # noqa: BLE001
+        pass
 
 
 def open_path(path):
@@ -1646,6 +1747,17 @@ class App:
         self.rd, self.args = rd, args
         self.root = tk.Tk()
         self.root.withdraw()            # every console is a Toplevel; the hidden root keeps Tk alive
+        self.root.report_callback_exception = lambda t, e, tb: log_error("window", t, e, tb)
+        sys.excepthook = lambda t, e, tb: log_error("main", t, e, tb)
+        threading.excepthook = lambda a: log_error(f"thread {a.thread.name if a.thread else ''}", a.exc_type,
+                                                   a.exc_value, a.exc_traceback)
+        try:
+            import faulthandler             # a hard crash (in the audio or serial driver) leaves its stack here
+            (home() / "logs").mkdir(parents=True, exist_ok=True)
+            self._fault = open(home() / "logs" / "console-crash.txt", "a", encoding="utf-8")
+            faulthandler.enable(self._fault)
+        except Exception:                   # noqa: BLE001
+            pass
         self.settings = Settings()
         self.consoles = []
 
