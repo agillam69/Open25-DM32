@@ -131,6 +131,80 @@ static volatile uint32_t mot_seen[2], mot_blocks, mot_grants;
 
 void p25_lc_motorola(bool on);	// p25_unit.c: the link control's half of the switch
 
+// Open25: the regroup table (the provider's task writes it, the radio task reads it inside the follower; the two never
+// run the follower at once, and the debug link only copies it out)
+static struct {
+	uint16_t sg;
+	uint16_t ga[P25_MOT_MEMBERS];
+} patches[P25_MOT_PATCHES];
+static uint8_t patch_next;
+
+static void patch_apply(uint16_t sg, const uint16_t ga[3], bool add)
+{
+	int at = -1;
+
+	if (!sg)
+		return;
+	for (uint8_t i = 0; i < P25_MOT_PATCHES; i++)
+		if (patches[i].sg == sg)
+			at = i;
+	if (at < 0) {
+		if (!add)
+			return;
+		at = patch_next;
+		patch_next = (uint8_t)((patch_next + 1) % P25_MOT_PATCHES);
+		memset(&patches[at], 0, sizeof patches[at]);
+		patches[at].sg = sg;
+	}
+	for (uint8_t k = 0; k < 3; k++) {
+		uint16_t g = ga[k];
+		int have = -1, free_at = -1;
+
+		if (!g || g == sg)
+			continue;
+		for (uint8_t m = 0; m < P25_MOT_MEMBERS; m++) {
+			if (patches[at].ga[m] == g)
+				have = m;
+			else if (!patches[at].ga[m] && free_at < 0)
+				free_at = m;
+		}
+		if (add && have < 0 && free_at >= 0)
+			patches[at].ga[free_at] = g;
+		else if (!add && have >= 0)
+			patches[at].ga[have] = 0;
+	}
+	if (!add) {
+		bool any = false;
+		for (uint8_t m = 0; m < P25_MOT_MEMBERS; m++)
+			any = any || patches[at].ga[m];
+		if (!any)
+			patches[at].sg = 0;
+	}
+}
+
+uint8_t p25_tsbk_patch_members(uint16_t sg, uint16_t out[P25_MOT_MEMBERS])
+{
+	uint8_t n = 0;
+
+	for (uint8_t i = 0; sg && i < P25_MOT_PATCHES; i++) {
+		if (patches[i].sg != sg)
+			continue;
+		for (uint8_t m = 0; m < P25_MOT_MEMBERS; m++)
+			if (patches[i].ga[m])
+				out[n++] = patches[i].ga[m];
+		break;
+	}
+	return n;
+}
+
+uint16_t p25_tsbk_patch_entry(uint8_t i, uint16_t out[P25_MOT_MEMBERS])
+{
+	if (i >= P25_MOT_PATCHES)
+		return 0;
+	memcpy(out, patches[i].ga, sizeof patches[i].ga);
+	return patches[i].sg;
+}
+
 void p25_tsbk_motorola(bool on)
 {
 	mot_on = on;
@@ -157,6 +231,13 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	if (m->mfid == P25_MFID_MOTOROLA) {
 		mot_seen[m->opcode / 32u] |= 1u << (m->opcode % 32u);
 		mot_blocks++;
+		if (mot_on && !m->prot && (m->opcode == P25_MOT_GRG_ADD || m->opcode == P25_MOT_GRG_DEL)) {
+			// Supergroup, then three talk groups (OP25: MOT_GRG_ADD_CMD / MOT_GRG_DEL_CMD); still a
+			// manufacturer's block to the caller
+			uint16_t ga[3] = { (uint16_t)arg(blk, 16, 16), (uint16_t)arg(blk, 32, 16), (uint16_t)arg(blk, 48, 16) };
+
+			patch_apply((uint16_t)arg(blk, 0, 16), ga, m->opcode == P25_MOT_GRG_ADD);
+		}
 	}
 	if (mot_on && m->mfid == P25_MFID_MOTOROLA && !m->prot &&
 	    (m->opcode == P25_MOT_GRG_GRANT || m->opcode == P25_MOT_GRG_UPDT)) {

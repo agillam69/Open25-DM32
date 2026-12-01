@@ -1744,6 +1744,76 @@ static void testMotorolaPatch(void)
 	p25_tsbk_motorola(false);
 }
 
+// Open25: Motorola regroups: a patch's supergroup is followed for a channel whose list holds one of its talk groups
+static void mot_regroup(uint8_t b[P25_TSBK_BYTES], uint8_t op, uint16_t sg, uint16_t g1, uint16_t g2, uint16_t g3)
+{
+	p25_tsbk_t m = { .kind = P25_TSBK_GRANT, .opcode = P25_OP_GRP_V_UPDT };	// four 16-bit fields
+
+	m.u.grant.ch = sg;
+	m.u.grant.tg = g1;
+	m.u.grant.ch2 = g2;
+	m.u.grant.tg2 = g3;
+	p25_tsbk_make(&m, b);
+	b[0] = (uint8_t)((b[0] & 0xC0) | op);
+	b[1] = P25_MFID_MOTOROLA;
+	p25_tsbk_seal(b);
+}
+
+static void testMotorolaRegroup(void)
+{
+	static const uint16_t groups[] = { 30581, 30514 };
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .talk_group = 30584, .ngroups = 2, .groups = groups, .ncc = 1, .cc = cc,
+				 .iden_set = 0x0002, .iden = idens };
+	uint8_t b[P25_TSBK_BYTES];
+	uint16_t mem[P25_MOT_MEMBERS];
+	p25_tsbk_t m;
+
+	p25_tsbk_motorola(false);
+	mot_regroup(b, P25_MOT_GRG_ADD, 10001, 30514, 30519, 0);
+	CHECK(!p25_tsbk_parse(b, &m) && p25_tsbk_patch_members(10001, mem) == 0, "off: no regroup learned");
+	p25_tsbk_motorola(true);
+	CHECK(!p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_MFR, "a regroup stays a manufacturer's block");
+	CHECK(p25_tsbk_patch_members(10001, mem) == 2 && mem[0] == 30514 && mem[1] == 30519, "regroup learned");
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(10001, mem) == 2, "the same add twice: no repeats");
+	mot_regroup(b, P25_MOT_GRG_ADD, 10001, 30600, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(10001, mem) == 3 && mem[2] == 30600, "a later add joins");
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	ntunes = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 10002, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "a supergroup that carries none of ours: not followed");
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 10001, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 10001, "the patch carrying 30514 is followed");
+	retune(&f);
+	unit_duid(&f, P25_DUID_TDU);
+	retune(&f);
+	// Removed from the patch: no longer ours
+	mot_regroup(b, P25_MOT_GRG_DEL, 10001, 30514, 30519, 30600);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(10001, mem) == 0, "regroup removed");
+	run_ms(&f, P25_FOLLOW_REJOIN_MS + 100);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 10001, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "after the delete: not followed");
+	p25_follow_end(&f);
+	p25_tsbk_motorola(false);
+}
+
 // Random input: never a crash, never a tune to nothing
 static void testFuzz(void)
 {
@@ -2475,6 +2545,7 @@ int main(void)
 	testFollowOptions();
 	testSiteScan();
 	testMotorolaPatch();
+	testMotorolaRegroup();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();

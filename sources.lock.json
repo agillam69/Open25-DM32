@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev14",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev15",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -88,11 +88,11 @@
       "mode": "100644"
     },
     "core/debuglink/spk_tap.c": {
-      "sha256": "907787e09d019224afd5563a76386f4e2db27bcc0c1dded9353d6a8382642187",
+      "sha256": "25d41808ce1837ee1497f399406ccfc896656fa95293b5f0289f76706722eb2e",
       "mode": "100644"
     },
     "core/debuglink/spk_tap.h": {
-      "sha256": "7be91d1e2fabfda06e535de1e4125cf9a528ea0087129dafcc1d7f9821434e81",
+      "sha256": "45e479b5b931a7b9b5e2d42cd2442daf16ca0b3185b6792011d6532af1ff78fb",
       "mode": "100644"
     },
     "core/dmr/ambe/ambeVoice.c": {
@@ -172,7 +172,7 @@
       "mode": "100644"
     },
     "core/p25/p25_follow.c": {
-      "sha256": "21ff62911180256016440ac98a42980ac7f0f1594d03cef8df73b0ab880acc24",
+      "sha256": "c52b006600c8dee61157df6c27e54c319e30bfd8615e0bb2f993bbfe0eb501b7",
       "mode": "100644"
     },
     "core/p25/p25_follow.h": {
@@ -192,11 +192,11 @@
       "mode": "100644"
     },
     "core/p25/p25_tsbk.c": {
-      "sha256": "f132cb0cd09198ba347e07bcf9cb634cb02375a5f0a758a3f67f00472f67e491",
+      "sha256": "d94da563fd7e79671bc6ba72dac8fa306541a20e09c9e22e2f1d18809ac8389e",
       "mode": "100644"
     },
     "core/p25/p25_tsbk.h": {
-      "sha256": "dc341cf218e18ccd247bd9e55ee9deda5dde2e10a2d5afe2e79fc5a96be752d5",
+      "sha256": "6201d76552a1ee3ed0023f6e4c31583863adb32af67c42ddd253a25f2e23c0fb",
       "mode": "100644"
     },
     "core/p25/p25_unit.c": {
@@ -352,7 +352,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "a1f077cf280e27585a3eed33233306e290534dd3b9039b39bb63a064c683bdca",
+      "sha256": "bf9bd4c11d4e04e0290c00e0a86ac192ea29c2085cc63dbf497ef42f22f1acc0",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "c93888eb8da2d2c898e5ab6050160b4871c9fac7c749906b44086d17786ab63b",
+      "sha256": "1e3b05b8ccd33813e4ffab03c665cdc4e7820f15ff36324d26cad2878ad219f2",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {

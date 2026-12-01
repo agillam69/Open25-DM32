@@ -152,7 +152,7 @@ size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	uint32_t seen[2], blocks, grants;
 
-	if (len < 1 || req[0] > 2 || cap < 18) {
+	if (len < 1 || req[0] > 2 || cap < 18u + P25_MOT_PATCHES * (2u + 2u * P25_MOT_MEMBERS)) {
 		out[0] = DL_ST_BAD_ARG;
 		return 1;
 	}
@@ -165,7 +165,19 @@ size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 	put32(out + 6, seen[1]);
 	put32(out + 10, blocks);
 	put32(out + 14, grants);
-	return 18;
+	size_t o = 18;
+	for (uint8_t i = 0; i < P25_MOT_PATCHES; i++) {
+		uint16_t mem[P25_MOT_MEMBERS];
+		uint16_t sg = p25_tsbk_patch_entry(i, mem);
+
+		out[o++] = (uint8_t)sg;
+		out[o++] = (uint8_t)(sg >> 8);
+		for (uint8_t k = 0; k < P25_MOT_MEMBERS; k++) {
+			out[o++] = (uint8_t)mem[k];
+			out[o++] = (uint8_t)(mem[k] >> 8);
+		}
+	}
+	return o;
 }
 #endif
 

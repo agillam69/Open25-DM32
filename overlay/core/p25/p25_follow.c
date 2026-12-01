@@ -264,6 +264,17 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 	for (uint8_t i = 0; i < c->ngroups; i++)
 		if (c->groups[i] == tg)
 			return true;
+	// Open25: a Motorola supergroup that carries one of ours (a patch: the grant names the supergroup)
+	uint16_t mem[P25_MOT_MEMBERS];
+	uint8_t n = p25_tsbk_patch_members(tg, mem);
+
+	for (uint8_t k = 0; k < n; k++) {
+		if (mem[k] == c->talk_group)
+			return true;
+		for (uint8_t i = 0; i < c->ngroups; i++)
+			if (c->groups[i] == mem[k])
+				return true;
+	}
 	return false;
 }
 

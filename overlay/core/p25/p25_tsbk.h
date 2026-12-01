@@ -92,6 +92,16 @@ enum { P25_RV_ACCEPT, P25_RV_FAIL, P25_RV_DENY, P25_RV_REFUSED };
 void p25_tsbk_motorola(bool on);
 bool p25_tsbk_motorola_on(void);
 void p25_tsbk_motorola_stats(uint32_t seen[2], uint32_t *blocks, uint32_t *grants);
+// Open25: Motorola regroups (patches) heard while the switch is on: opcode 0 adds talk groups to a supergroup,
+// opcode 1 removes them (supergroup, then three talk groups, 0 none). A patched call is granted to the supergroup
+#define P25_MOT_GRG_ADD		0x00
+#define P25_MOT_GRG_DEL		0x01
+#define P25_MOT_PATCHES		8
+#define P25_MOT_MEMBERS		6
+// The talk groups patched into supergroup sg (at most P25_MOT_MEMBERS): how many
+uint8_t p25_tsbk_patch_members(uint16_t sg, uint16_t out[P25_MOT_MEMBERS]);
+// Entry i of the table (0 .. P25_MOT_PATCHES-1): its supergroup (0 none) and members
+uint16_t p25_tsbk_patch_entry(uint8_t i, uint16_t out[P25_MOT_MEMBERS]);
 
 // A voice grant, any of its forms. Group: tg; unit to unit: dst. src 0 where the form has none. The update form names
 // two grants: ch2 / tg2 (ch2 0: none)
