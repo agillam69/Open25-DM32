@@ -352,7 +352,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "21991dc35e692b1a48d6c0a3e3962e5b24ed6ff9fc5c6d18cb6e799052707e98",
+      "sha256": "2590eb198447d20be1ea3aecab04bfcae0962a7b743b3b1fa33acbabba663675",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {

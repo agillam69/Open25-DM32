@@ -460,6 +460,14 @@ static void unit_duid(p25_follow_t *f, uint8_t duid)
 
 	p25_follow_unit(f, &u, now_ms);
 }
+// A unit of this NAC (dev17: a voice channel's units of another NAC than the control channel's are another site's)
+static void unit_nac(p25_follow_t *f, uint8_t duid, uint16_t nac)
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	p25_rx_unit_t u = { .duid = duid, .nac = nac, .nsyms = P25_LDU_SYMS, .air = air };
+
+	p25_follow_unit(f, &u, now_ms);
+}
 static bool cc_alive;	// the control channel keeps sending (a network status block every 200 ms)
 static uint32_t cc_wacn = WACN;	// ... naming this WACN
 static void run_ms(p25_follow_t *f, uint32_t ms)
@@ -1515,7 +1523,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && tunes[ntunes - 1].hz == HZ_VA, "programmed plan used");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	unit_nac(&f, P25_DUID_TDU, 0x5A5);
 	retune(&f);
 	// Hold: only group 100 for 3 s
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
@@ -1528,7 +1536,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "hold: the held group is followed");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	unit_nac(&f, P25_DUID_TDU, 0x5A5);
 	retune(&f);
 	run_ms(&f, 3100);
 	// (the control channel was lost meanwhile: nothing came; feed it again)
@@ -1541,9 +1549,9 @@ static void testFollowOptions(void)
 	// The longest call
 	cfg.call_max_ms = 2000;
 	run_ms(&f, 800);
-	unit_duid(&f, P25_DUID_LDU1);
+	unit_nac(&f, P25_DUID_LDU1, 0x5A5);
 	run_ms(&f, 800);
-	unit_duid(&f, P25_DUID_LDU1);
+	unit_nac(&f, P25_DUID_LDU1, 0x5A5);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "a long call goes on");
 	run_ms(&f, 500);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "the longest call ends");
@@ -1870,13 +1878,6 @@ static void testLinger(void)
 
 // Open25 dev17: a voice channel where nothing of the site was heard is skipped a while; another site's units (a
 // co-channel site's NAC) neither keep a call nor end it
-static void unit_nac(p25_follow_t *f, uint8_t duid, uint16_t nac)
-{
-	static uint8_t air[P25_UNIT_BYTES_MAX];
-	p25_rx_unit_t u = { .duid = duid, .nac = nac, .nsyms = P25_LDU_SYMS, .air = air };
-
-	p25_follow_unit(f, &u, now_ms);
-}
 static void testDeadChannel(void)
 {
 	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
