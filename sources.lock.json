@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev7",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev9",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -84,7 +84,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_p25.c": {
-      "sha256": "faaf37802cfdb67a4a07e6a889910eda2c895ee6c485a9450f7b48c7400249b3",
+      "sha256": "47a3b0bfbf893a1017a5ee02fa4b961b13e0374a7e91fcf0aff7356bd7adf74d",
       "mode": "100644"
     },
     "core/debuglink/spk_tap.c": {
@@ -156,11 +156,11 @@
       "mode": "100644"
     },
     "core/p25/p25_codeplug.c": {
-      "sha256": "03711e431b970d757faf971c26cb880b8264d9bed9f0ed3cb36b6fd69cc759ee",
+      "sha256": "766d2e3bb3cbcba3e23da8bd40a3c8a165d36bd3f477dd0590f7a51adb51431b",
       "mode": "100644"
     },
     "core/p25/p25_codeplug.h": {
-      "sha256": "a37217da65ca495afa753ac514a4c9dd51308935a5f518c4f8c2f2cb30a13c89",
+      "sha256": "60c4630707e53aca821218d187cfc0bf91605f01892c0292404955dc1167c146",
       "mode": "100644"
     },
     "core/p25/p25_engine.c": {
@@ -172,11 +172,11 @@
       "mode": "100644"
     },
     "core/p25/p25_follow.c": {
-      "sha256": "b3c96477bce94d1a47d5d1ed2dbb33eb1577bcad563c26fb2933fe3b7b0460dd",
+      "sha256": "2990e96f68918231ecbe518673e3c2cff62ee1edd304b1c7c333162d31ab3305",
       "mode": "100644"
     },
     "core/p25/p25_follow.h": {
-      "sha256": "d9fbd44d0290a9d3c1e14957a75a06330249375a72dc0c30f337de58d1199fb8",
+      "sha256": "49577df236014866dbbe582ac5273cc6e98c5d4d46f3acc03ed363e14b234b5d",
       "mode": "100644"
     },
     "core/p25/p25_mic_agc.h": {
@@ -216,7 +216,7 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "ca5e4843c21bf6d2f6e8ebf974f8946ddbc567310f46e3ce5f523efebdf7a4a5",
+      "sha256": "6201a58a1dce9b9bea4b5c720324ee79481440e777badce98ff0be071435617c",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
@@ -352,7 +352,11 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "89f21d0b7f1992385fb9157dee029dc332c3e29c3017a5c43e3251de24992867",
+      "sha256": "d89f4aed4064d626dbdf44574e0db809f0a6694ed1ed606072fcc3c9aad8ad80",
+      "mode": "100644"
+    },
+    "tests/vectors/channel-modes.txt": {
+      "sha256": "6088629f7a6c4a94d0d171e0aed2caad4a7247465c761d1d6f5de8f4398d7d8b",
       "mode": "100644"
     },
     "tests/host/p25TxPolicyTest.c": {
@@ -388,7 +392,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "b9227506f99ac50c2d90167e1317621f70a0342dafbe9c79aa281b37b2c84981",
+      "sha256": "a676ea9e9841e3ed3c77ef6b1c332d518e406316ae4f6ff005549ae199ba6550",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {

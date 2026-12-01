@@ -1550,6 +1550,99 @@ static void testFollowOptions(void)
 	p25_follow_end(&f);
 }
 
+// Open25 site scan: idle on a site, the next one heard; now and then one not heard; a dead one goes back; never during
+// a hold; off without the flag
+static uint32_t scan_alive[3];
+static uint32_t scan_tuned;
+
+static void scan_run(p25_follow_t *f, uint32_t ms)
+{
+	for (uint32_t end = now_ms + ms; now_ms < end;) {
+		now_ms += 10;
+		if (ntunes)
+			scan_tuned = tunes[ntunes - 1].hz;
+		uint8_t st = f->view.state;
+		if (now_ms % 200 == 0 && (st == P25_FOLLOW_CONTROL || st == P25_FOLLOW_HUNT)) {
+			for (unsigned i = 0; i < 3; i++) {
+				if (scan_alive[i] && scan_alive[i] == scan_tuned) {
+					uint8_t b[P25_TSBK_BYTES];
+
+					mk_net(b, WACN, SYSID);
+					p25_follow_tsbk(f, b, NAC, now_ms);
+				}
+			}
+		}
+		p25_follow_tick(f, now_ms);
+		if (tune_pending)
+			retune(f);
+	}
+}
+
+static void testSiteScan(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 }, { .hz = 851512500 }, { .hz = 852012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_SITE_SCAN | P25_FOLLOW_ALL_GROUPS, .talk_group = 100, .ncc = 3,
+				 .cc = cc, .iden_set = 0x0002, .iden = idens, .hold_ms = 3000 };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	scan_alive[0] = cc[0].hz;
+	scan_alive[1] = cc[1].hz;
+	scan_alive[2] = 0;			// the third site is out of reach
+	ntunes = 0;
+	now_ms = 0;
+	scan_tuned = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	scan_run(&f, 400);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 0 && v.heard == 1 && v.scans == 0, "first site held");
+	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS - 500);
+	CHECK(view(&f).cc == 0 && view(&f).scans == 0, "idle less than the dwell: stays");
+	scan_run(&f, 1000);
+	v = view(&f);
+	CHECK(v.scans == 1 && v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.heard == 2, "nothing else heard: one "
+	      "not heard yet is tried, and held (cc %u heard %u)", v.cc, v.heard);
+	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS + 300);
+	v = view(&f);
+	CHECK(v.scans == 2 && v.cc == 0 && v.state == P25_FOLLOW_CONTROL, "the next site heard (cc %u)", v.cc);
+	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS + 300);
+	CHECK(view(&f).scans == 3 && view(&f).cc == 1, "and back");
+	// The fourth move explores: the dead site, then back to the last good one
+	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS - 900);	// just past the move: 2500 after the last accept
+	CHECK(view(&f).scans == 4 && view(&f).cc == 2 && view(&f).state == P25_FOLLOW_HUNT, "exploring the third");
+	scan_run(&f, P25_FOLLOW_DWELL_MS + 1000);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.heard == 2 && v.cc_lost == 0, "a dead site: back to the "
+	      "last good one, not a hunt (cc %u state %u)", v.cc, v.state);
+	// A call: no move while on it, nor during the hold after it
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "a call followed");
+	retune(&f);
+	unit_duid(&f, P25_DUID_TDU);
+	retune(&f);
+	unsigned before = view(&f).scans;
+	scan_run(&f, 2900);
+	CHECK(view(&f).scans == before && view(&f).cc == 1, "the hold keeps the site");
+	scan_run(&f, 1000);
+	CHECK(view(&f).scans == before + 1, "after the hold and the dwell: the next site");
+	p25_follow_end(&f);
+
+	// Without the flag: never a move
+	cfg.flags = P25_FOLLOW_ALL_GROUPS;
+	ntunes = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	scan_run(&f, 20000);
+	v = view(&f);
+	CHECK(v.scans == 0 && v.cc == 0 && v.state == P25_FOLLOW_CONTROL, "no site scan without the flag");
+	p25_follow_end(&f);
+}
+
 // Random input: never a crash, never a tune to nothing
 static void testFuzz(void)
 {
@@ -2279,6 +2372,7 @@ int main(void)
 	testChannels();
 	testFollowHand();
 	testFollowOptions();
+	testSiteScan();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();

@@ -155,6 +155,25 @@ static void cc_learn(p25_follow_t *f, uint16_t ch)
 // ── Hunt ──
 static void hunt_try(p25_follow_t *f, uint32_t now);
 
+// Open25 site scan: the control channels that answered
+static bool heard(const p25_follow_t *f, uint8_t i)
+{
+	return i < 32u * (sizeof f->heard_bits / sizeof f->heard_bits[0]) && (f->heard_bits[i / 32u] >> (i % 32u) & 1u);
+}
+
+static void heard_set(p25_follow_t *f, uint8_t i, bool on)
+{
+	if (i >= 32u * (sizeof f->heard_bits / sizeof f->heard_bits[0]) || heard(f, i) == on)
+		return;
+	if (on) {
+		f->heard_bits[i / 32u] |= 1u << (i % 32u);
+		f->view.heard++;
+	} else {
+		f->heard_bits[i / 32u] &= ~(1u << (i % 32u));
+		f->view.heard--;
+	}
+}
+
 static void hunt_next(p25_follow_t *f, uint32_t now)
 {
 	uint8_t n = cc_count(f);
@@ -162,6 +181,7 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 	f->tried++;
 	if (!n)
 		return;
+	heard_set(f, f->view.cc, false);
 	f->view.cc = (uint8_t)(f->view.cc + 1 >= n ? 0 : f->view.cc + 1);
 	hunt_try(f, now);
 }
@@ -215,6 +235,8 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	f->view.fallback = false;
 	f->good = f->view.cc;
 	f->t_good = now;
+	f->t_site = now;
+	heard_set(f, f->view.cc, true);
 	f->acc.t_cc = now;
 	f->acc.heard = true;
 	if (f->view.reg == P25_REG_NO_TX)
@@ -330,6 +352,7 @@ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 	}
 	f->view.state = P25_FOLLOW_CONTROL;
 	f->t_good = now;	// the control channel gets its full time to show up again
+	f->t_site = now;
 	tune(f, f->view.cc_hz, P25_FOLLOW_TUNE_CONTROL, 0);
 }
 
@@ -947,6 +970,57 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 	view_end(f);
 }
 
+// ── Open25 site scan (receive only): idle on a site for P25_FOLLOW_SITE_DWELL_MS, move to the next control channel
+// heard, and now and then try one not heard yet. A move that finds nothing goes back to the last good one (hunt_try's
+// backoff), not a whole hunt. Not while a talk group hold runs, nor with the transmit side on
+static bool site_due(const p25_follow_t *f, uint32_t now)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+
+	if (!(c->flags & P25_FOLLOW_SITE_SCAN) || tx_on(f) || cc_count(f) < 2)
+		return false;
+	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
+		return false;
+	return elapsed(now, f->t_site, P25_FOLLOW_SITE_DWELL_MS);
+}
+
+static void site_next(p25_follow_t *f, uint32_t now)
+{
+	uint8_t n = cc_count(f), cur = f->view.cc, pick = 0xFF;
+	uint32_t here = f->view.cc_hz;
+
+	f->scan_n++;
+	if (f->scan_n % P25_FOLLOW_SITE_EXPLORE != 0) {
+		for (uint8_t k = 1; k < n && pick == 0xFF; k++) {
+			uint8_t i = (uint8_t)((cur + k) % n);
+			uint32_t hz = cc_hz(f, i);
+
+			if (heard(f, i) && hz && hz != here)
+				pick = i;
+		}
+	}
+	for (uint8_t k = 0; k < n && pick == 0xFF; k++) {
+		uint8_t i = (uint8_t)((f->explore + k) % n);
+		uint32_t hz = cc_hz(f, i);
+
+		if (!heard(f, i) && hz && hz != here) {
+			pick = i;
+			f->explore = (uint8_t)((i + 1) % n);
+		}
+	}
+	if (pick == 0xFF) {
+		f->t_site = now;	// nowhere else to go: stay a while longer
+		return;
+	}
+	count(&f->view.scans);
+	f->view.state = P25_FOLLOW_HUNT;
+	f->t_nocc = now;
+	f->backoff = P25_FOLLOW_BACKOFF_MS;
+	f->view.cc = pick;
+	f->tried = (uint8_t)(n - 1);	// this candidate only: failing it, hunt_try goes back to the last good one
+	hunt_try(f, now);
+}
+
 void p25_follow_tick(p25_follow_t *f, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
@@ -975,6 +1049,8 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 		if (elapsed(now, f->t_good, P25_FOLLOW_CC_LOST_MS)) {
 			count(&f->view.cc_lost);
 			hunt_start(f, now);
+		} else if (site_due(f, now)) {
+			site_next(f, now);
 		} else {
 			acc_tick(f, now);
 		}

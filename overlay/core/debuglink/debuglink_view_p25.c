@@ -107,6 +107,7 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 		f->follows, f->enc_skip, f->tdma, f->no_iden);
 	dl_text(t, "p25t.wrong_sys=%u\np25t.hunts=%u\np25t.cc_lost=%u\np25t.voice_lost=%u\np25t.wrong_call=%u\n",
 		f->wrong_sys, f->hunts, f->cc_lost, f->voice_lost, f->wrong_call);
+	dl_text(t, "p25t.scans=%u\np25t.heard=%u\n", f->scans, f->heard);
 	dl_text(t, "p25t.retunes=%u\np25t.untuned=%u\np25t.skips=%u\n", (unsigned)tv.retunes, (unsigned)tv.untuned,
 		(unsigned)tv.skips);
 	// The transmit side (p25-trunking.md 5)

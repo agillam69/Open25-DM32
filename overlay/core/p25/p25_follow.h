@@ -21,6 +21,7 @@
 #define P25_FOLLOW_WACN_ANY	0xFFFFFFu	// any value over 20 bits
 #define P25_FOLLOW_SYSID_ANY	0xFFFFu		// any value over 12 bits
 #define P25_FOLLOW_IDENS	16
+#define P25_FOLLOW_CC_MAX	64	// Open25: control channels a configuration programs at most (P25_CP_CTL_MAX)
 #define P25_FOLLOW_LEARN	4		// control channels learned off air (secondary, adjacent sites)
 
 // Timers, ms
@@ -29,6 +30,8 @@
 #define P25_FOLLOW_CC_LOST_MS	4000	// nothing decoded on the control channel held: hunt again (4 s rides out simulcast error bursts)
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
+#define P25_FOLLOW_SITE_DWELL_MS 2500	// Open25 site scan: idle this long on a site, then the next one heard
+#define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
@@ -40,6 +43,7 @@
 #define P25_FOLLOW_NO_UNIT	0x08	// unit to unit calls to or from unit_id are not followed
 #define P25_FOLLOW_TX		0x10	// the transmit side: register, affiliate, ask for voice channels (unit_id set)
 #define P25_FOLLOW_NO_REG	0x20	// ... without registering or affiliating: PTT asks at once
+#define P25_FOLLOW_SITE_SCAN	0x40	// Open25: idle on a site, move to the next one heard (receive only)
 #define P25_FOLLOW_BLOCKED	0x80	// a blocked system was heard here before: the transmit side starts blocked
 
 // Access timers, ms (docs/spec/p25-trunking.md 5)
@@ -160,6 +164,8 @@ typedef struct {
 	bool sys_ok;		// a network status broadcast verified the control channel held: nothing is sent before
 	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
 		 wrong_call;
+	uint16_t scans;		// Open25: site scan moves
+	uint8_t heard;		// Open25: control channels heard (site scan's candidates)
 	uint8_t op[P25_OPCODES];	// blocks of the standard's table by opcode (saturating at 255)
 	// The transmit side
 	uint8_t reg, req;	// P25_REG_*, P25_REQ_*
@@ -214,6 +220,9 @@ typedef struct {
 	uint16_t learn[P25_FOLLOW_LEARN];
 	uint8_t nlearn;
 	uint8_t good;		// the last control channel that answered, 0xFF none
+	uint32_t t_site;	// Open25 site scan: on this site, or idle again, since
+	uint32_t heard_bits[(P25_FOLLOW_CC_MAX + P25_FOLLOW_LEARN + 31) / 32];	// control channels that answered
+	uint8_t scan_n, explore;	// moves made; the next control channel not heard to try
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
