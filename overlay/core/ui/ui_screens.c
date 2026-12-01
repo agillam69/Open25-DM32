@@ -2303,21 +2303,33 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 		// Open25: under it, the last P25 call: "TG 10001 Z1 CH2 From 315533 Joe"
 		if (v->ch.mode == RADIO_MODE_P25 && v->last_rx_ms && v->p25.named_dst != 0 && !v->monitor &&
 		    L->activity_h >= 2 * sm->h) {
-			char lb[96];
+			// Too wide: words go before numbers are cut (font.h alternates, longest first): the caller's name,
+			// "From", the talk group's name; "TG 30583 320003" last
+			static const uint8_t FORMS[] = { 7, 3, 1, 4, 0 };	// bit 0: talk group name, 1: "From", 2: caller name
+			char lb[200];
 			sbuf_t l;
 			sb_init(&l, lb, sizeof lb);
 			bool unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
-			sb_target(&l, v->p25.named_dst, unit, v->p25.dst_name);
-			if (v->p25.named_src != 0) {
-				sb_chr(&l, ' ');
-				sb_str(&l, TR(MSG_BODY_FROM, "From "));
-				sb_u32(&l, v->p25.named_src, 1);
-				if (v->p25.src_name[0] != '\0' &&
-				    !ui_name_is_id(v->p25.src_name, v->p25.named_src, true)) {
+			bool src_named = v->p25.src_name[0] != '\0' &&
+				!ui_name_is_id(v->p25.src_name, v->p25.named_src, true);
+			sb_str(&l, TEXT_ALT_OPEN);
+			for (unsigned i = 0; i < sizeof FORMS; i++) {
+				uint8_t k = FORMS[i];
+				if (i)
+					sb_str(&l, TEXT_ALT_NEXT);
+				sb_target(&l, v->p25.named_dst, unit, (k & 1u) ? v->p25.dst_name : "");
+				if (v->p25.named_src != 0) {
 					sb_chr(&l, ' ');
-					sb_str(&l, v->p25.src_name);
+					if (k & 2u)
+						sb_str(&l, TR(MSG_BODY_FROM, "From "));
+					sb_u32(&l, v->p25.named_src, 1);
+					if ((k & 4u) && src_named) {
+						sb_chr(&l, ' ');
+						sb_str(&l, v->p25.src_name);
+					}
 				}
 			}
+			sb_str(&l, TEXT_ALT_CLOSE);
 			y += (L->activity_h - 2 * sm->h) / 2;
 			gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
 			gfx_text(sm, 0, y, fit, ui_col.dim);
