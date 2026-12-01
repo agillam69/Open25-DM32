@@ -116,3 +116,19 @@ noise) carrying known AMBE frames and MAC PDUs, checking frames bit for bit and 
 
 The capture itself is not committed (no licence given on the page); `tools/p25p2/` holds the reference model used
 for the table above.
+
+## 6. Decoding on the PC
+
+The radio stays the receiver and the PC decodes. On a two-slot channel the radio demodulates (section 2) and puts
+every slot, both logical channels, into the debug link's Phase 2 slot tap: command 0x26, `core/debuglink/p2_tap.c`.
+Each record is 51 bytes: a sequence number, the superframe place, the ISCH's corrected bits, and 180 dibits as
+received. At 1.7 kB/s that fits the K1 cable beside the speaker tap. Its STATUS gives the scrambling seed (WACN,
+system ID, NAC), the granted slot, the carrier and the talk group.
+
+`tools/p25p2/p2pc.py --port COM17` reads the tap and does the rest: descrambling, DUIDs, FACCH/SACCH MAC (PTT with
+talker, talk group and algorithm; END_PTT; IDLE) and the voice frames. `--frames` writes each 72-bit frame.
+`--replay file.wav --seed WACN,SYSID,NAC` runs the same decoder offline on a recording, through the firmware's exact
+demodulator. On the SigIDWiki recording, every slot with a known superframe place decodes its MAC (172 of 172).
+
+The repository carries no AMBE+2 decoder for the PC. The radio plays the call through its own codec (section 4),
+and `tools/radio_console.py` carries that audio to the PC over the speaker tap.

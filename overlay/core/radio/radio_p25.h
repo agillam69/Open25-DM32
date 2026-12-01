@@ -172,6 +172,8 @@ typedef struct {
 	uint8_t slot;			// the last visit's slot
 	uint32_t wacn;			// ... and the scrambling's seed it used
 	uint16_t sysid, nac;
+	uint32_t voice_hz;		// ... its carrier
+	uint16_t tg;			// ... its talk group (0: a unit to unit call)
 	uint32_t starts, tap_fail, engine_fail;
 	uint32_t samples, syncs, slots, sf_known, isch_bad, lost, shifts;
 	uint32_t ours, duid_bad, v4, v2, frames, enc_frames, mac_ok, mac_rs, mac_crc, ptt, end, idle;

@@ -21,6 +21,9 @@
 #include "dmr/ambe/ambeVoice.h"
 #include "p25/p25p2_call.h"
 #include "p25/p25p2_rx.h"
+#if CONFIG_DEBUGLINK
+#include "debuglink/p2_tap.h"
+#endif
 #endif
 
 // A trunked channel's follower (docs/spec/p25-trunking.md 7) and what it runs on. The provider's task hands it units
@@ -449,8 +452,12 @@ static struct {
 
 static void p2_slot(const uint8_t dib[P25P2_SLOT_SYMS], uint8_t pos, int8_t isch_errs, void *ctx)
 {
-	(void)isch_errs;
 	(void)ctx;
+#if CONFIG_DEBUGLINK
+	p2_tap_put(dib, pos, isch_errs);	// both channels' slots, as received: the PC decodes (docs/p25-phase2.md 6)
+#else
+	(void)isch_errs;
+#endif
 	p25p2_call_slot(&p2.call, dib, pos);
 }
 
@@ -527,13 +534,15 @@ static bool p2_start(p25_mem_t *m, uint8_t slot)
 {
 	const hal_baseband_t *bb = board.baseband;
 	const p25_follow_view_t *v = &m->trunk.f.view;
-	p25_engine_view_t ev;
+	static p25_engine_view_t ev;	// static: the radio task's stack is short (and this runs once a grant)
 
 	p2.st.starts++;
 	p2.st.slot = slot;
 	p2.st.wacn = v->wacn;
 	p2.st.sysid = v->sysid;
 	p2.st.nac = v->nac;
+	p2.st.voice_hz = v->voice_hz;
+	p2.st.tg = v->unit_call ? 0 : v->tg;
 	p25_engine_view(&m->eng, &ev);
 	count(&ev);
 	p2.cfg = m->eng.cfg;
