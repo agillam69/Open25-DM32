@@ -9,7 +9,9 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-_Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its budget");
+// Open25: 512 (upstream 480): the site scan's heard list and times; this fork builds for the DM-32UV only, whose
+// vocoder lend (radio_p25.c) is checked on its own
+_Static_assert(sizeof(p25_follow_t) <= 512, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
