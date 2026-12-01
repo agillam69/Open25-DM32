@@ -1483,6 +1483,85 @@ static void testWacnNeighbor(void)
 	cc_alive = false;
 }
 
+// Phase 2 (P25_FOLLOW_PHASE2): a two-slot grant is followed on its carrier and slot; the caller's receiver keeps it,
+// ends it, or finds it encrypted (docs/p25-phase2.md 4)
+static void testFollowPhase2(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC,
+				 .flags = P25_FOLLOW_SKIP_ENC | P25_FOLLOW_PHASE2 | P25_FOLLOW_ALL_GROUPS, .ncc = 1, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+	unsigned n;
+
+	ntunes = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(view(&f).voice_slot == P25_FOLLOW_SLOT_NONE, "p2: no slot before a call");
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "p2: control channel held");
+	cc_alive = true;
+	// Identifier 2: two slots a carrier, 12.5 kHz. Channel 3 is carrier 1, slot 1
+	mk_iden(b, P25_OP_IDEN_UP_TDMA, 2, 3, 769006250, 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2003, 300, 77);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.tdma == 1 && v.follows == 1 && v.voice_slot == 1 && v.voice_slots == 2 &&
+	      v.voice_hz == 769018750 && ntunes == n + 1 && tunes[n].hz == 769018750 && tunes[n].what == P25_FOLLOW_TUNE_GROUP &&
+	      tunes[n].id == 300, "p2: grant followed: state %u slot %u of %u hz %u", v.state, v.voice_slot, v.voice_slots,
+	      (unsigned)v.voice_hz);
+	// Before the retune nothing of the receiver counts
+	p25_follow_p2_end(&f, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "p2: old channel's end ignored");
+	retune(&f);
+	// Voice keeps it past the voice-lost time; MAC_PTT's source is taken
+	for (unsigned k = 0; k < 4; k++) {
+		run_ms(&f, P25_FOLLOW_VOICE_LOST_MS / 2);
+		p25_follow_p2_alive(&f, now_ms);
+	}
+	p25_follow_p2_ptt(&f, true, 4321, 300, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.src == 77 && v.voice_lost == 0, "p2: kept alive (src %u)", (unsigned)v.src);
+	// MAC_END_PTT: back to the control channel
+	p25_follow_p2_end(&f, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1, "p2: end: back");
+	retune(&f);
+	// Another grant, slot 0 of the same carrier; MAC_PTT says encrypted: left, and skipped
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2002, 301, 78);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.voice_slot == 0 && v.voice_hz == 769018750, "p2: slot 0");
+	retune(&f);
+	p25_follow_p2_ptt(&f, false, 99, 301, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.enc && v.enc_skip == 1 && v.refused == P25_REFUSE_ENC, "p2: encrypted: back");
+	retune(&f);
+	// A call for another group on our slot: left
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2005, 302, 79);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	p25_follow_p2_ptt(&f, true, 5, 999, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.wrong_call == 1, "p2: another group's call: back");
+	retune(&f);
+	// Nothing heard on the slot: the voice-lost time sends it back
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2007, 303, 80);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1 && v.follows == 4, "p2: silent slot: back (lost %u follows %u)",
+	      v.voice_lost, v.follows);
+	cc_alive = false;
+	p25_follow_end(&f);
+}
+
 static void testFollowOptions(void)
 {
 	static const uint16_t groups[] = { 200 };
@@ -2279,6 +2358,7 @@ int main(void)
 	testChannels();
 	testFollowHand();
 	testFollowOptions();
+	testFollowPhase2();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();
