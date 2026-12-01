@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev4",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev5",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -56,7 +56,15 @@
       "mode": "100644"
     },
     "core/codeplug/codeplug.c": {
-      "sha256": "829b2c6ef4c78d0028e59bbd4c667a1247c8224785d04f00c5cde785a5fd5a7e",
+      "sha256": "a5b250a70bb68347870f532e1007bdaddbc0a5efba6af659dac54f5ce4a5d7d4",
+      "mode": "100644"
+    },
+    "core/codeplug/codeplug_kv.c": {
+      "sha256": "03430c787e9376011993f0d1142e30c64329c095f319d14b66f8aa500c08eb50",
+      "mode": "100644"
+    },
+    "core/codeplug/codeplug_kv.h": {
+      "sha256": "3476e2e1c84e3755d034c4e55f16552d92751551d107503791bc1936e07d7aae",
       "mode": "100644"
     },
     "core/config.h": {
@@ -149,6 +157,10 @@
     },
     "core/p25/p25_codeplug.c": {
       "sha256": "38f2e5f303932f0997d14fd5de2d5d18f7bbfae4ebb1f7e03c7e586d25f9917c",
+      "mode": "100644"
+    },
+    "core/p25/p25_codeplug.h": {
+      "sha256": "e3c6f974ede9c1c55086bfd699b79e2811125b1d78fc7ce70d1caba627312d5d",
       "mode": "100644"
     },
     "core/p25/p25_engine.c": {
@@ -295,6 +307,10 @@
       "sha256": "7a183c9212055fee566da9d3e7fc1a6424564cfffaf443bf2e97e31253baea82",
       "mode": "100644"
     },
+    "tests/host/codeplugKvTest.c": {
+      "sha256": "78aab444e48cd23935af0f00785d4a00c98230cac59bd095896560f6df7e4477",
+      "mode": "100644"
+    },
     "tests/host/hrc6000AirTest.c": {
       "sha256": "86b17b6e91d205250f6c75366a650bfa82bba26832414e66dd762b34a74cc79a",
       "mode": "100644"
@@ -368,7 +384,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "d413e235e164eee5445b6c9922093a4546e7da8d54c437c21df34ba8ce072c11",
+      "sha256": "e117e2d232e170c0d0d737264f9a7491fe01bd61e22d3971ab52cb5f32f634bd",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {

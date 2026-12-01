@@ -1015,7 +1015,8 @@ bool codeplug_start_new(void)
 		     flash_write(CONTACT_BASE, NULL, CONTACT_COUNT * CONTACT_SIZE) &&
 		     // The settings area: keys from before the other firmware (it never wrote there) would come back to
 		     // life in a codeplug meant to be clean (docs/spec/codeplug-settings.md 5)
-		     flash_write(EE(CODEPLUG_KV_ADDR), NULL, STORAGE_SECTOR);
+		     flash_write(EE(CODEPLUG_KV_ADDR), NULL, STORAGE_SECTOR) &&
+		     flash_write(EE(CODEPLUG_KV_CONT_ADDR), NULL, STORAGE_SECTOR);	// its continuation (Open25)
 		ev_bad = 0;	// cleared: ours from now on (a failure re-reads it, materialize)
 #if CONFIG_CPS_RFKV_ONLY
 		incompatible_mode_records = false;
