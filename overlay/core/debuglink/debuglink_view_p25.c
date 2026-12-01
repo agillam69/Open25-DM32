@@ -77,6 +77,32 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 #else
 	dl_text(t, "p25v.built=0\n");
 #endif
+#if CONFIG_P25_PHASE2
+	{
+		radio_p25_p2_stats_t p2;
+
+		// Phase 2 voice channels (docs/p25-phase2.md): visits, the receiver, our slot, the voice path
+		radio_p25_p2_stats(&p2);
+		dl_text(t, "p25p2.built=1\np25p2.on=%u\np25p2.voice=%u\np25p2.slot=%u\np25p2.wacn=%u\np25p2.sysid=%u\np25p2.nac=%u\n",
+			p2.on, p2.voice, p2.slot, (unsigned)p2.wacn, p2.sysid, p2.nac);
+		dl_text(t, "p25p2.starts=%u\np25p2.tap_fail=%u\np25p2.engine_fail=%u\np25p2.samples=%u\np25p2.syncs=%u\n",
+			(unsigned)p2.starts, (unsigned)p2.tap_fail, (unsigned)p2.engine_fail, (unsigned)p2.samples,
+			(unsigned)p2.syncs);
+		dl_text(t, "p25p2.slots=%u\np25p2.sf_known=%u\np25p2.isch_bad=%u\np25p2.lost=%u\np25p2.shifts=%u\n",
+			(unsigned)p2.slots, (unsigned)p2.sf_known, (unsigned)p2.isch_bad, (unsigned)p2.lost,
+			(unsigned)p2.shifts);
+		dl_text(t, "p25p2.ours=%u\np25p2.duid_bad=%u\np25p2.v4=%u\np25p2.v2=%u\np25p2.frames=%u\np25p2.enc_frames=%u\n",
+			(unsigned)p2.ours, (unsigned)p2.duid_bad, (unsigned)p2.v4, (unsigned)p2.v2, (unsigned)p2.frames,
+			(unsigned)p2.enc_frames);
+		dl_text(t, "p25p2.mac_ok=%u\np25p2.mac_rs=%u\np25p2.mac_crc=%u\np25p2.ptt=%u\np25p2.end=%u\np25p2.idle=%u\n",
+			(unsigned)p2.mac_ok, (unsigned)p2.mac_rs, (unsigned)p2.mac_crc, (unsigned)p2.ptt, (unsigned)p2.end,
+			(unsigned)p2.idle);
+		dl_text(t, "p25p2.calls=%u\np25p2.played=%u\np25p2.drops=%u\n", (unsigned)p2.calls, (unsigned)p2.played,
+			(unsigned)p2.drops);
+	}
+#else
+	dl_text(t, "p25p2.built=0\n");
+#endif
 #else
 	(void)v;
 	dl_text(t, "p25.built=0\n");
@@ -126,6 +152,9 @@ void debuglink_p25_reset(void)
 {
 #if CONFIG_P25
 	radio_p25_reset_stats();
+#if CONFIG_P25_PHASE2
+	radio_p25_p2_reset_stats();
+#endif
 #if CONFIG_IMBE
 	p25VoiceResetStats();
 #endif

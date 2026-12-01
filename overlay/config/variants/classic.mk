@@ -8,6 +8,8 @@
 # the system.
 CONFIG_P25_TRUNK ?= y
 CONFIG_P25_TRUNK_TX ?= n
+# P25 Phase 2 (two-slot TDMA) voice channels followed and played, receive only
+CONFIG_P25_PHASE2 ?= y
 # The speaker heard on a PC over the K1 cable's debug link (tools/radio_console.py)
 CONFIG_SPK_TAP ?= y
 CONFIG_DMR_TRUNK ?= n

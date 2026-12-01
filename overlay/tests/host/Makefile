@@ -159,6 +159,10 @@ TESTS   += p25p2Test
 P25P2   := $(CORE)/p25/p25p2.c $(CORE)/p25/p25p2_rx.c $(CORE)/p25/p25p2_call.c
 p25p2Test: p25p2Test.c $(P25P2) $(wildcard $(CORE)/p25/p25p2*.h) $(FEC)
 	$(CC) $(CFLAGS) -Wshadow -o $@ p25p2Test.c $(P25P2) $(FEC) -lm
+run: run-p25p2
+run-p25p2: p25p2Test
+	./p25p2Test
+.PHONY: run-p25p2
 
 TESTS += p25RxRegressionTest
 p25RxRegressionTest: p25RxRegressionTest.c $(P25TRUNK) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h) $(ROOT)/hal/hal_air.h
