@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev2",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev3",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -228,7 +228,7 @@
       "mode": "100644"
     },
     "core/ui/ui_screens.c": {
-      "sha256": "d9c8bb234ac0b87446990f94cac84e2a013af88c9dbf2e1a2740d46578866097",
+      "sha256": "91dfce51bbeb008ce3bc15d7210fd599e59bd1defda2ce348f95e6a6aae38a57",
       "mode": "100644"
     },
     "core/ui/ui_screens.h": {
@@ -356,7 +356,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "e587ea6c8913d491ee10b30a3ad9216b7ef52f0ddb07b64cab705493c7a62239",
+      "sha256": "729fd4255fc55e85c86679d6ec12e9d7b8a7e33586affd07511ad39262bd7456",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {
