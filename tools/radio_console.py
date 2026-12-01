@@ -122,6 +122,130 @@ class Player:
         self.stream.close()
 
 
+REFUSE = {"1": "encrypted", "2": "TDMA (Phase 2)", "3": "no channel plan yet"}
+TRUNK_EVENTS = ("p25t.state", "p25t.cc_hz", "p25t.site", "p25t.hunts", "p25t.cc_lost", "p25t.grants",
+                "p25t.follows", "p25t.tg", "p25t.voice_hz", "p25t.refused_tg", "p25t.no_iden", "p25t.voice_lost",
+                "p25t.wrong_sys", "p25.voice", "p25v.frames")
+
+
+class TgNames:
+    """Talk group names from RadioReference exports (trs_tg_<sid>.csv and trs_sites_<sid>.csv in data/ beside this
+    script, or OPEN25_HOME/data): the radio has no room for them. The system is the one whose sites list the control
+    channel the radio holds"""
+
+    def __init__(self):
+        import csv
+        import os
+        base = Path(os.environ.get("OPEN25_HOME") or Path(__file__).resolve().parent) / "data"
+        self.tgs, self.ccs = {}, {}
+        for f in sorted(base.glob("trs_tg_*.csv")) if base.is_dir() else []:
+            sid = f.stem.split("_")[-1]
+            try:
+                self.tgs[sid] = {int(r["Decimal"]): (r["Alpha Tag"], r["Mode"], r["Category"], r["Description"])
+                                 for r in csv.DictReader(open(f, encoding="utf-8-sig"))}
+                sf = base / f"trs_sites_{sid}.csv"
+                if sf.exists():
+                    for r in csv.DictReader(open(sf, encoding="utf-8-sig")):
+                        for x in r["Frequencies"].split(","):
+                            x = x.strip().rstrip("c")
+                            if x:
+                                self.ccs[int(round(float(x) * 1e6))] = sid
+            except (OSError, KeyError, ValueError):
+                continue
+
+    def name(self, tg, cc_hz=0):
+        try:
+            tg = int(tg)
+        except (TypeError, ValueError):
+            return ""
+        sid = self.ccs.get(int(cc_hz or 0))
+        order = ([sid] if sid in self.tgs else []) + [k for k in self.tgs if k != sid]
+        for k in order:
+            t = self.tgs[k].get(tg)
+            if t:
+                return f"{t[0]} [{t[2]}, {t[1]}]"
+        return ""
+
+
+TG_NAMES = None
+
+
+def tg_name(tg, cc_hz=0):
+    global TG_NAMES
+    if TG_NAMES is None:
+        TG_NAMES = TgNames()
+    return TG_NAMES.name(tg, cc_hz)
+
+
+
+class TrunkLog:
+    """Every change of the trunking state into a log file, and the latest view as JSON next to it, so a tool can follow
+    the radio while this window holds the port (logs/ beside this script, or OPEN25_HOME/logs)"""
+
+    def __init__(self, port):
+        import json
+        import os
+        self.json = json
+        base = os.environ.get("OPEN25_HOME") or str(Path(__file__).resolve().parent)
+        self.dir = Path(base) / "logs"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.path = self.dir / f"trunk-{port}-{time.strftime('%Y%m%d-%H%M%S')}.log"
+        self.latest = self.dir / f"trunk-{port}-latest.json"
+        self.f = open(self.path, "a", buffering=1, encoding="utf-8")
+        self.last = {}
+        self.t0 = time.time()
+        self.call_t = None
+        self.call_frames = None
+        self.write("log started")
+
+    def write(self, text):
+        self.f.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+
+    def feed(self, v):
+        cur = {k: str(v.get(k, "")) for k in TRUNK_EVENTS}
+        last = self.last
+        if last:
+            if cur["p25t.state"] != last["p25t.state"]:
+                st = {"0": "off", "1": "HUNT", "2": "CONTROL", "3": "VOICE"}.get(cur["p25t.state"], cur["p25t.state"])
+                extra = ""
+                if cur["p25t.state"] == "3":
+                    self.call_t = time.time()
+                    extra = (f" TG {cur['p25t.tg']} {tg_name(cur['p25t.tg'], cur['p25t.cc_hz'])} on "
+                             f"{int(cur['p25t.voice_hz'] or 0) / 1e6:.5f}")
+                elif last["p25t.state"] == "3" and self.call_t:
+                    extra = (f" (call {time.time() - self.call_t:.1f} s, frames "
+                             f"{int(cur['p25v.frames'] or 0) - int(self.call_frames or 0)})")
+                if cur["p25t.state"] == "3":
+                    self.call_frames = cur["p25v.frames"]
+                self.write(f"{st}{extra}")
+            if cur["p25t.cc_hz"] != last["p25t.cc_hz"] or cur["p25t.site"] != last["p25t.site"]:
+                self.write(f"control channel {int(cur['p25t.cc_hz'] or 0) / 1e6:.5f} site {v.get('p25t.rfss')}-"
+                           f"{cur['p25t.site']} NAC {int(v.get('p25t.nac') or 0):03X} RSSI {v.get('rssi_dbm')}")
+            for k, label in (("p25t.no_iden", "grant dropped: channel plan not known yet"),
+                             ("p25t.cc_lost", "control channel lost"), ("p25t.voice_lost", "voice lost"),
+                             ("p25t.wrong_sys", "wrong system on control channel")):
+                if cur[k] != last[k]:
+                    self.write(f"{label} (count {cur[k]})")
+            if cur["p25t.refused_tg"] != last["p25t.refused_tg"] and cur["p25t.refused_tg"] not in ("", "0"):
+                self.write(f"refused TG {cur['p25t.refused_tg']} {tg_name(cur['p25t.refused_tg'], cur['p25t.cc_hz'])}: "
+                           f"{REFUSE.get(str(v.get('p25t.refused')), v.get('p25t.refused'))}")
+        else:
+            self.write("first view: " + " ".join(f"{k}={cur[k]}" for k in TRUNK_EVENTS))
+        self.last = cur
+        try:
+            snap = dict(v)
+            snap["_time"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            tmp = self.latest.with_suffix(".tmp")
+            tmp.write_text(self.json.dumps(snap), encoding="utf-8")
+            tmp.replace(self.latest)
+        except OSError:
+            pass
+
+    def close(self):
+        self.write("log closed")
+        self.f.close()
+
+
 class Link(threading.Thread):
     """The only user of the serial port: keys first, then the speaker, the screen and the status in turn"""
 
@@ -136,6 +260,7 @@ class Link(threading.Thread):
         self.stop = threading.Event()
         self.tap = player is not None
         self.np = player.np if player else None
+        self.log = None
 
     def say(self, **kv):
         self.status.put(kv)
@@ -146,6 +271,9 @@ class Link(threading.Thread):
             try:
                 self.dl = self.rd.DebugLink(self.port, timeout=1.5)
                 self.say(link=f"connected on {self.port}", ok=True)
+                if self.log is None:
+                    self.log = TrunkLog(self.port)
+                    self.say(logfile=str(self.log.path))
                 self.loop()
             except Exception as e:            # the radio restarted, the cable came out, the port is taken: try again
                 text = str(e)
@@ -161,6 +289,8 @@ class Link(threading.Thread):
                     self.dl.s.close()
                 except Exception:
                     pass
+        if self.log:
+            self.log.close()
         self.say(link=f"disconnected from {self.port}", ok=False)
 
     def loop(self):
@@ -198,11 +328,13 @@ class Link(threading.Thread):
                 info, data, _ = self.dl.screenshot(tries=2)
                 w, h, rows = rd.to_rgb(info, data, crop=True)
                 self.frames.put((w, h, b"".join(rows)))
-                next_shot = time.monotonic() + 0.25     # from the end of the read: the link gets time for the rest
+                next_shot = time.monotonic() + 0.4      # from the end of the read: the link gets time for the rest
             elif now >= next_view:
-                v = self.dl.view(["core", "channel", "p25_trunk"])
+                v = self.dl.view(["core", "channel", "p25", "p25_trunk"])
+                if self.log:
+                    self.log.feed(v)
                 self.say(view=v)
-                next_view = now + 2.0
+                next_view = now + 0.5
             else:
                 time.sleep(0.03)
         if self.tap:
@@ -645,6 +777,8 @@ class Console:
             self.linkl.configure(text=kv["link"], fg=FG if kv.get("ok") else BAD)
         if "audio" in kv:
             self.audiol.configure(text=kv["audio"])
+        if "logfile" in kv:
+            self.audiol.configure(text=self.audiol.cget("text") + "   log: " + kv["logfile"])
         self.scan_show(kv)
         if "found" in kv:
             hits = kv["found"]
@@ -664,9 +798,14 @@ class Console:
                 lines.append(f"trunk: {state}   CC {cc:.4f} MHz")
                 tg = v.get("p25t.tg", "0")
                 if str(tg) != "0":
-                    lines.append(f"TG {tg}  from {v.get('p25t.src', '?')}")
-                lines.append(f"blocks {v.get('p25t.blocks')}  CRC failed {v.get('p25t.crc_fail')}  "
-                             f"follows {v.get('p25t.follows')}")
+                    lines.append(f"TG {tg} {tg_name(tg, v.get('p25t.cc_hz'))}  from {v.get('p25t.src', '?')}")
+                lines.append(f"site {v.get('p25t.rfss')}-{v.get('p25t.site')}  grants {v.get('p25t.grants')} "
+                             f"(TDMA {v.get('p25t.tdma')})  followed {v.get('p25t.follows')}  "
+                             f"voice frames {v.get('p25v.frames', '?')}")
+                if str(v.get("p25t.refused_tg", "0")) != "0":
+                    lines.append(f"last refused TG {v.get('p25t.refused_tg')} "
+                                 f"{tg_name(v.get('p25t.refused_tg'), v.get('p25t.cc_hz'))}: "
+                                 f"{REFUSE.get(str(v.get('p25t.refused')), v.get('p25t.refused'))}")
             self.info.configure(text="\n".join(lines))
 
     def close(self):
