@@ -1,0 +1,38 @@
+# What runs on the radio, and what needs the PC
+
+Open25 on the DM-32UV is a standalone receiver: everything in the first table works out and about, with no cable and
+no PC. The PC tools add listening, names and logs while the programming cable is in, and they program the radio.
+
+## On the radio (no PC needed)
+
+| Feature | Since | Set where |
+|---|---|---|
+| P25 Phase 1 trunking: follows the control channel's voice grants | dev5 | the channel's system (codeplug) |
+| Up to 64 control channels per system, a second 4 KB settings block for more systems | dev5 | codeplug |
+| Follow every talk group of the system, or only the channel's talk group and RX group list | dev7 | channel: Follow all; RX group list |
+| Skip encrypted calls | upstream | system option |
+| Site scan: idle 2.5 s on a site, then the next site heard; tries new sites now and then | dev9-dev11 | system option "Scan sites" |
+| Motorola systems (RMR, MMR): Motorola grants, link control, and patches (regroups): a patch is followed when it carries a listed talk group | dev13-dev16 | system option "Motorola" (on 5 s after a control channel is held) |
+| Whole transmissions: playing from the first voice frame, staying 2 s on the voice channel for the next transmission | dev16 | always |
+| Talk group hold: 3 s on the last talk group after a call | upstream | system "Hold" |
+| Listen only: no registration, no transmit on these systems | - | system (never turned on) |
+
+Phase 2 (TDMA) voice is not decoded on the radio: those calls are refused and shown as such. RMR's SES, Police and
+FRV are Phase 2; CFA is Phase 1.
+
+## Needs the PC (programming cable in)
+
+| Feature | Tool |
+|---|---|
+| Hear the radio on the PC (the cable takes the speaker jack) | `radio_console.py` |
+| The radio's screen and keypad on the PC | `radio_console.py` |
+| Talk group names (RadioReference exports in `data/trs_tg_<sid>.csv`) | `radio_console.py` |
+| Who is talking: radio ID names (`data/radio_ids.csv`) | `radio_console.py` |
+| Trunk log: calls, sites, refusals, patches (`logs/`) | `radio_console.py` |
+| P25 frequency scan (VFO sweep) | `radio_console.py` |
+| Phase 2 (TDMA) decode on the PC (in progress) | `tools/p25p2/p2pc.py` |
+| Codeplug: read, edit systems / channels / zones, write | `codeplug_editor.py` |
+| Firmware updates | `rfoundry flash` |
+
+Older firmware (dev13-dev15) needed the console to turn the Motorola decode on at each connect; from dev16 the codeplug
+option does it on the radio.

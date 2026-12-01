@@ -70,7 +70,7 @@ def find_debuglink(extra):
 class Player:
     """8 kHz mono out of a jitter buffer: starts after a short fill, plays silence when it runs dry"""
 
-    def __init__(self, sd, np, prefill_ms=240):
+    def __init__(self, sd, np, prefill_ms=120):
         self.np = np
         self.buf = collections.deque()
         self.lock = threading.Lock()
