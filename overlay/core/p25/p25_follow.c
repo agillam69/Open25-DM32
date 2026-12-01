@@ -9,9 +9,9 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-// Open25: 528 (upstream 480): the site scan's heard list and times, the linger; this fork builds for the DM-32UV only, whose
-// vocoder lend (radio_p25.c) is checked on its own
-_Static_assert(sizeof(p25_follow_t) <= 528, "the trunking follower grew past its budget");
+// Open25: 544 (upstream 480): the site scan's heard list and times, the linger, the dead voice channel; this fork builds
+// for the DM-32UV only, whose vocoder lend (radio_p25.c) is checked on its own
+_Static_assert(sizeof(p25_follow_t) <= 544, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -311,6 +311,12 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 			f->t_left = now;
 		return false;
 	}
+	// Open25: a voice channel this site's signal did not reach a moment ago (a co-channel site covers it, or it is too
+	// weak here): its grants are skipped for a while instead of leaving the control channel for nothing again
+	if (f->dead_ch && ch == f->dead_ch && !elapsed(now, f->t_dead, P25_FOLLOW_DEAD_MS)) {
+		refuse(f, P25_REFUSE_DEAD, tg);
+		return false;
+	}
 	if (has_svc && (svc & P25_SVC_PROTECTED) && (c->flags & P25_FOLLOW_SKIP_ENC)) {
 		count(&f->view.enc_skip);
 		refuse(f, P25_REFUSE_ENC, tg);
@@ -339,6 +345,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	f->view.src = src;
 	f->left_ch = ch;
 	f->t_call = f->t_good = now;
+	f->voiced = f->foreign = false;
 	count(&f->view.follows);
 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
 	return true;
@@ -902,6 +909,10 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	// as it does here
 	if (p25_unit_sys_no_tx(u))
 		sys_block(f);
+	// Open25: on a voice channel, a unit of a NAC other than the control channel's is a co-channel site's (another
+	// site of the system reusing the frequency, heard over a weak one): it neither keeps the call nor ends it
+	if (f->view.state == P25_FOLLOW_VOICE)
+		f->foreign = f->view.nac != P25_NAC_ANY && u->nac != P25_NAC_ANY && u->nac != f->view.nac;
 	switch (u->duid) {
 	case P25_DUID_TSDU: {
 		uint8_t n = u->nsyms <= p25_blocks_syms(1) ? 1 : u->nsyms <= p25_blocks_syms(2) ? 2 : 3;
@@ -950,15 +961,16 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	case P25_DUID_HDU:
 	case P25_DUID_LDU1:
 	case P25_DUID_LDU2:
-		if (f->view.state == P25_FOLLOW_VOICE) {
+		if (f->view.state == P25_FOLLOW_VOICE && !f->foreign) {
 			f->t_good = now;
+			f->voiced = true;
 			f->linger = false;	// the next transmission, on the same channel: heard from its start
 		}
 		break;
 	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
-		// (on our own voice channel the caller ends it: p25_follow_talk_end)
-		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK) {
+		// (on our own voice channel the caller ends it: p25_follow_talk_end). Another site's terminator is not ours
+		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK && !f->foreign) {
 			if (f->cfg->linger_ms && !f->view.unit_call) {
 				if (!f->linger) {
 					f->linger = true;
@@ -977,7 +989,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 {
-	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK)
+	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK || f->foreign)
 		return;
 	view_begin(f);
 	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call && c->lc.tgid != f->view.tg) {
@@ -1099,6 +1111,10 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 				leave(f, LEAVE_TERM, now);
 		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
 			count(&f->view.voice_lost);
+			if (!f->voiced && !f->view.unit_call) {
+				f->dead_ch = f->left_ch;
+				f->t_dead = now;
+			}
 			leave(f, LEAVE_OTHER, now);
 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {
 			leave(f, LEAVE_OTHER, now);

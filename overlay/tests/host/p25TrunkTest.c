@@ -1868,6 +1868,82 @@ static void testLinger(void)
 	p25_follow_end(&f);
 }
 
+// Open25 dev17: a voice channel where nothing of the site was heard is skipped a while; another site's units (a
+// co-channel site's NAC) neither keep a call nor end it
+static void unit_nac(p25_follow_t *f, uint8_t duid, uint16_t nac)
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	p25_rx_unit_t u = { .duid = duid, .nac = nac, .nsyms = P25_LDU_SYMS, .air = air };
+
+	p25_follow_unit(f, &u, now_ms);
+}
+static void testDeadChannel(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_ALL_GROUPS, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 0x0002,
+				 .iden = idens };
+	uint8_t b[P25_TSBK_BYTES];
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	ntunes = 0;
+	now_ms = 0;
+	cc_alive = true;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).nac == NAC, "held");
+
+	// Followed, and only another site's voice there: lost, and the channel is dead
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "followed");
+	for (int k = 0; k < 8; k++) {
+		run_ms(&f, 180);
+		unit_nac(&f, P25_DUID_LDU1, NAC + 1);
+	}
+	unit_nac(&f, P25_DUID_TDU, NAC + 1);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 1, "a co-channel site's voice does not keep "
+	      "the call, and its terminator does not end it: lost after 1 s");
+	uint16_t follows = view(&f).follows;
+	run_ms(&f, 2000);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 301, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).follows == follows &&
+	      view(&f).refused == P25_REFUSE_DEAD && view(&f).refused_tg == 301, "the dead channel's next grant: skipped");
+
+	// Another channel: followed, and heard
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 302, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 302, "another channel: followed");
+	unit_nac(&f, P25_DUID_LDU1, NAC);
+	unit_nac(&f, P25_DUID_TDU, NAC + 1);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "another site's terminator: not ours");
+	unit_nac(&f, P25_DUID_TDU, NAC);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 1, "ours: back");
+
+	// After the dead time, the channel is followed again; a call heard there is lost without killing the channel
+	run_ms(&f, P25_FOLLOW_DEAD_MS);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 303, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 303, "after the dead time: followed again");
+	unit_nac(&f, P25_DUID_LDU1, NAC);
+	run_ms(&f, 1200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 2, "voice heard, then lost");
+	run_ms(&f, 1600);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 304, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 304, "a channel heard is not dead");
+	p25_follow_end(&f);
+	cc_alive = false;
+}
+
 // Random input: never a crash, never a tune to nothing
 static void testFuzz(void)
 {
@@ -2601,6 +2677,7 @@ int main(void)
 	testMotorolaPatch();
 	testMotorolaRegroup();
 	testLinger();
+	testDeadChannel();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();

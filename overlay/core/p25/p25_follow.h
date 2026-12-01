@@ -34,6 +34,7 @@
 #define P25_FOLLOW_SITE_PROBE_MS 1500	// ... a site scan move's candidate gets this long to answer (a hunt's: DWELL)
 #define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
+#define P25_FOLLOW_DEAD_MS	15000	// Open25: a voice channel where a follow heard nothing of the site: its grants skipped
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
@@ -119,6 +120,7 @@ enum {
 	P25_REFUSE_ENC,		// encrypted, and cfg says skip
 	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel: not playable here
 	P25_REFUSE_NO_IDEN,	// its channel identifier is not known (yet)
+	P25_REFUSE_DEAD,	// Open25: its voice channel was dead here a moment ago (P25_FOLLOW_DEAD_MS)
 };
 // Registration and affiliation (view.reg)
 enum {
@@ -233,6 +235,10 @@ typedef struct {
 	bool have_id;		// the candidate's system identity matched
 	bool probe;		// Open25: the candidate is a site scan move's
 	bool linger;		// Open25: on the voice channel after a terminator, waiting for the next transmission
+	bool voiced;		// Open25: a voice unit of the held site's NAC heard since the follow began
+	bool foreign;		// Open25: the last unit on the voice channel was of another NAC (a co-channel site)
+	uint16_t dead_ch;	// Open25: a voice channel followed with nothing of the site heard, skipped until
+	uint32_t t_dead;	// ... t_dead + P25_FOLLOW_DEAD_MS
 	uint32_t t_linger;
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;

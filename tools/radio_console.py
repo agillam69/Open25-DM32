@@ -123,7 +123,7 @@ class Player:
         self.stream.close()
 
 
-REFUSE = {"1": "encrypted", "2": "TDMA (Phase 2)", "3": "no channel plan yet"}
+REFUSE = {"1": "encrypted", "2": "TDMA (Phase 2)", "3": "no channel plan yet", "4": "voice channel dead here (skipped 15 s)"}
 TRUNK_EVENTS = ("p25t.state", "p25t.cc_hz", "p25t.site", "p25t.hunts", "p25t.cc_lost", "p25t.grants",
                 "p25t.follows", "p25t.tg", "p25t.voice_hz", "p25t.refused_tg", "p25t.no_iden", "p25t.voice_lost",
                 "p25t.wrong_sys", "p25.voice", "p25v.frames", "p25t.scans", "p25t.heard")
