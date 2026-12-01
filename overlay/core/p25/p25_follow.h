@@ -45,6 +45,7 @@
 #define P25_FOLLOW_TX		0x10	// the transmit side: register, affiliate, ask for voice channels (unit_id set)
 #define P25_FOLLOW_NO_REG	0x20	// ... without registering or affiliating: PTT asks at once
 #define P25_FOLLOW_SITE_SCAN	0x40	// Open25: idle on a site, move to the next one heard (receive only)
+#define P25_FOLLOW_PHASE2	0x100	// grants on two-slot (TDMA) channels are followed: the caller receives Phase 2
 #define P25_FOLLOW_BLOCKED	0x80	// a blocked system was heard here before: the transmit side starts blocked
 
 // Access timers, ms (docs/spec/p25-trunking.md 5)
@@ -72,14 +73,14 @@ typedef struct {
 	uint32_t spacing_hz;	// a multiple of 5 Hz, at most 327675
 	int32_t tx_off_hz;	// the subscriber's transmit frequency minus its receive frequency
 	uint8_t slots;		// channels per carrier (TDMA), 0 or 1 = FDMA
-	bool tdma;		// not playable here: grants on it are refused
+	bool tdma;		// two-slot: grants on it are followed only with P25_FOLLOW_PHASE2
 } p25_follow_iden_t;
 
 typedef struct {
 	uint32_t wacn;		// P25_FOLLOW_WACN_ANY: any
 	uint16_t sysid;		// P25_FOLLOW_SYSID_ANY: any
 	uint16_t nac;		// of the control channel; P25_NAC_ANY: any
-	uint8_t flags;		// P25_FOLLOW_*
+	uint16_t flags;		// P25_FOLLOW_*
 	uint32_t unit_id;	// ours; 0 none
 	uint16_t talk_group;	// 0 none
 	uint8_t ngroups;	// more talk groups followed
@@ -111,11 +112,12 @@ typedef struct {
 } p25_follow_hooks_t;
 
 enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
+#define P25_FOLLOW_SLOT_NONE	0xFF
 // Why the last grant we wanted was not followed
 enum {
 	P25_REFUSE_NONE,
 	P25_REFUSE_ENC,		// encrypted, and cfg says skip
-	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel: not playable here
+	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel, and no P25_FOLLOW_PHASE2 (or no slot count)
 	P25_REFUSE_NO_IDEN,	// its channel identifier is not known (yet)
 };
 // Registration and affiliation (view.reg)
@@ -154,6 +156,8 @@ typedef struct {
 	uint16_t sysid;		// 0xFFFF until heard
 	uint8_t rfss, site;	// 0xFF until heard
 	uint32_t cc_hz, voice_hz;
+	uint8_t voice_slot;	// the voice channel's TDMA slot (0, 1), P25_FOLLOW_SLOT_NONE on an FDMA one
+	uint8_t voice_slots;	// ... and its carrier's slot count (1: FDMA)
 	// The call followed (now, or last)
 	bool unit_call, enc;
 	uint16_t tg;
@@ -245,6 +249,12 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now);
 // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)
 void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now);
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);
+// On a two-slot voice channel (P25_FOLLOW_PHASE2) the caller's Phase 2 receiver stands in for units and calls: our
+// slot carried voice or a MAC PDU of a call going on (the voice timer starts again); MAC_PTT's fields (an encrypted
+// call is left with P25_FOLLOW_SKIP_ENC, another talk group's call is left); the call ended (MAC_END_PTT, MAC_IDLE)
+void p25_follow_p2_alive(p25_follow_t *f, uint32_t now);
+void p25_follow_p2_ptt(p25_follow_t *f, bool clear, uint32_t src, uint16_t group, uint32_t now);
+void p25_follow_p2_end(p25_follow_t *f, uint32_t now);
 // One block whose CRC held, from a control channel of this NAC (p25_follow_unit calls it for each)
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now);
 // Timers: call at least every 100 ms
@@ -254,7 +264,7 @@ void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out);
 
 // ── The transmit side (cfg.flags P25_FOLLOW_TX) ──
 // Whether PTT can ask for a voice channel now, from a view: P25_TALK_*
-uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags);
+uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint16_t flags);
 // PTT pressed (down) or released. Pressed: a voice request for cfg.talk_group goes out (from the control channel; on
 // a voice channel the follower goes back first); its grant to us tunes P25_FOLLOW_TUNE_TALK and sets view.req to
 // P25_REQ_TALK. Released before the grant: the request is dropped
