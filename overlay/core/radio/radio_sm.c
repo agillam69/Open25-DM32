@@ -39,6 +39,9 @@
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
+#if CONFIG_SPK_TAP
+#include "debuglink/spk_tap.h"
+#endif
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
 #endif
@@ -7834,10 +7837,14 @@ static void host_audio_watch(radio_sm_t *sm, uint32_t now_ms)
 static const hal_audio_t *pcm_audio(void)
 {
 #if CONFIG_NET_USRP || CONFIG_APRS_RX
-	return audio_mux_wrap(board.audio);
+	const hal_audio_t *a = audio_mux_wrap(board.audio);
 #else
-	return board.audio;
+	const hal_audio_t *a = board.audio;
 #endif
+#if CONFIG_SPK_TAP
+	a = spk_tap_wrap(a);	// the speaker heard on a host over the debug link (Open25)
+#endif
+	return a;
 }
 #endif
 

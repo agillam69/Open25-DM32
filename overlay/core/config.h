@@ -351,6 +351,13 @@
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+#ifndef CONFIG_SPK_TAP
+#define CONFIG_SPK_TAP			0	// the speaker tap on the debug link (Open25, spk_tap.h)
+#endif
+#if CONFIG_SPK_TAP && !CONFIG_DEBUGLINK
+#error "CONFIG_SPK_TAP needs CONFIG_DEBUGLINK"
+#endif
+
 // The trunked transmit side (register, affiliate, voice requests); 0: every trunked channel listens only
 #ifndef CONFIG_P25_TRUNK_TX
 #define CONFIG_P25_TRUNK_TX		CONFIG_P25_TRUNK

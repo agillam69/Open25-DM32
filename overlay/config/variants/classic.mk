@@ -8,6 +8,8 @@
 # the system.
 CONFIG_P25_TRUNK ?= y
 CONFIG_P25_TRUNK_TX ?= n
+# The speaker heard on a PC over the K1 cable's debug link (tools/radio_console.py)
+CONFIG_SPK_TAP ?= y
 CONFIG_DMR_TRUNK ?= n
 CONFIG_DMR_GPS ?= n
 CONFIG_DMR_SMS ?= n

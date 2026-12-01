@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev3",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev4",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -40,11 +40,11 @@
       "mode": "100644"
     },
     "config/features.mk": {
-      "sha256": "e7dfc7395a60eb41d9f4498b3b9d43a3da69af4a44e651ce9c85935d5baa4917",
+      "sha256": "45e618acb601cbb1a02eb8c49a391dafedfe1ec672c354aa1124ccff2f095ae5",
       "mode": "100644"
     },
     "config/variants/classic.mk": {
-      "sha256": "08a37f4de19237f49ad8bc2e4def4edcc9aed3f9d7ca707cb3e0a94f8811d6da",
+      "sha256": "bed9c9dcc8f4bc5b2f7ba83726403cc9abcfa4dbd1181d4e9562944654b881e4",
       "mode": "100644"
     },
     "core/air/air_session.c": {
@@ -60,11 +60,15 @@
       "mode": "100644"
     },
     "core/config.h": {
-      "sha256": "35eafb1c25af6b68b7dbf1b87edeeb474fe84edab6b9bf16584e9840e9256f62",
+      "sha256": "f0580cea07ea21510f41d22b6e25319c8c7109ef55ddf25ab9fbb35cc088d618",
       "mode": "100644"
     },
     "core/cps/cps_openfw.c": {
       "sha256": "7a546ecb7290f791a7dec987bdcb4fc31392b7ad81d43450694d6adc3210d5b1",
+      "mode": "100644"
+    },
+    "core/debuglink/debuglink.c": {
+      "sha256": "68b111bebe6976876c5cffb2aae7de95908ff63d92061a471ede94ec382d5eba",
       "mode": "100644"
     },
     "core/debuglink/debuglink_chipreg.c": {
@@ -73,6 +77,14 @@
     },
     "core/debuglink/debuglink_view_p25.c": {
       "sha256": "faaf37802cfdb67a4a07e6a889910eda2c895ee6c485a9450f7b48c7400249b3",
+      "mode": "100644"
+    },
+    "core/debuglink/spk_tap.c": {
+      "sha256": "2b9a66a6b6a25dcc54516f127b3c5aa340865b1f14ad81ee167ffab8ccc90fbb",
+      "mode": "100644"
+    },
+    "core/debuglink/spk_tap.h": {
+      "sha256": "fc2f61a21f2322da0614638b6b19483fb46a36c7067e6de84ff6afc32a378dad",
       "mode": "100644"
     },
     "core/dmr/ambe/ambeVoice.c": {
@@ -200,7 +212,7 @@
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "48921c43f865f944ea0fe1922e6d7b4e10436cda4fdbfadf0478d7d468b00c20",
+      "sha256": "d4a752da35e2347797d07eec6a9ab266bb5e67a2f23483d20a4d54f0a6470f57",
       "mode": "100644"
     },
     "core/settings/settings.h": {
@@ -356,7 +368,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "729fd4255fc55e85c86679d6ec12e9d7b8a7e33586affd07511ad39262bd7456",
+      "sha256": "d413e235e164eee5445b6c9922093a4546e7da8d54c437c21df34ba8ce072c11",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {
