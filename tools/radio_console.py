@@ -70,7 +70,7 @@ def find_debuglink(extra):
 class Player:
     """8 kHz mono out of a jitter buffer: starts after a short fill, plays silence when it runs dry"""
 
-    def __init__(self, sd, np, prefill_ms=120):
+    def __init__(self, sd, np, prefill_ms=160):
         self.np = np
         self.buf = collections.deque()
         self.lock = threading.Lock()
@@ -335,6 +335,7 @@ class Link(threading.Thread):
                 self.say(audio="no audio: this firmware has no speaker tap (needs r15-trunk-dev4)")
         expect = None
         self.scan = None
+        self.audio_at = 0.0
         self.next_patch = 0.0
         self.patches = {}
         self.mot_enable()
@@ -357,12 +358,16 @@ class Link(threading.Thread):
                     self.frames.put((w, h, b"".join(rows)))
                     next_shot = time.monotonic() + 1.5
                 continue
-            if now >= next_shot:
+            if now >= next_shot and now - self.audio_at < 1.5:
+                # A screenshot holds the cable for a good part of a second, longer than the radio's audio ring
+                # (640 ms): while a call plays the screen waits, so the speech isn't cut
+                next_shot = now + 0.3
+            elif now >= next_shot:
                 info, data, _ = self.dl.screenshot(tries=2)
                 w, h, rows = rd.to_rgb(info, data, crop=True)
                 self.frames.put((w, h, b"".join(rows)))
                 next_shot = time.monotonic() + 0.4      # from the end of the read: the link gets time for the rest
-            elif now >= self.next_patch:
+            elif now >= self.next_patch and now - self.audio_at >= 1.5:
                 self.next_patch = now + 10.0
                 self.patch_poll()
             elif now >= next_view:
@@ -501,6 +506,8 @@ class Link(threading.Thread):
     def read_audio(self, expect):
         _, r = self.dl.request(CMD_SPK_TAP, bytes([TAP_READ]))
         written, dropped, n = struct.unpack_from("<IIB", r)
+        if n:
+            self.audio_at = time.monotonic()    # audio flowing: the screen waits (see loop)
         o = 9
         for _ in range(n):
             seq, pred, idx = struct.unpack_from("<IhB", r, o)
