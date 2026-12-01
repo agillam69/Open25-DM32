@@ -45,9 +45,8 @@ except FileNotFoundError as e:
     sys.exit(1 if fails else 0)
 quiet = max(max(abs(s) for s in v.frame(SILENCE)[0]) for _ in range(10))
 v.reset()
-voiced = [rng.randrange(2) for _ in range(49)]
-voiced[:7] = [0, 1, 0, 1, 0, 0, 0]  # a mid pitch
-loud = max(max(abs(s) for s in v.decode(voiced)) for _ in range(10))
+# Random parameters: some frames carry a high gain, and those must sound (the loudest of 50)
+loud = max(max(abs(s) for s in v.decode([rng.randrange(2) for _ in range(49)])) for _ in range(50))
 check(quiet < 1000, f"silence plays quiet (peak {quiet})")
-check(loud > quiet and loud > 300, f"a voiced frame plays (peak {loud})")
+check(loud > 10 * quiet and loud > 1000, f"frames with speech parameters play (loudest peak {loud})")
 sys.exit(1 if fails else 0)
