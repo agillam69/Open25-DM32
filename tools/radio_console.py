@@ -142,18 +142,26 @@ class Link(threading.Thread):
 
     def run(self):
         while not self.stop.is_set():
+            self.dl = None
             try:
                 self.dl = self.rd.DebugLink(self.port, timeout=1.5)
-                self.say(link=f"connected on {self.port}")
+                self.say(link=f"connected on {self.port}", ok=True)
                 self.loop()
-            except Exception as e:            # the radio restarted, the cable came out: try again
-                self.say(link=f"no link: {e}")
-                time.sleep(2)
+            except Exception as e:            # the radio restarted, the cable came out, the port is taken: try again
+                text = str(e)
+                if "Access is denied" in text or "PermissionError" in text or "in use" in text.lower():
+                    text = (f"{self.port} is in use by another program (another console, the CPS, the flasher). "
+                            "Close it; this window connects by itself once the port is free")
+                elif "no answer" in text:
+                    text = f"no radio answers on {self.port} (radio off, wrong port, or stock firmware): trying again"
+                self.say(link=text, ok=False)
+                self.stop.wait(3)
             finally:
                 try:
                     self.dl.s.close()
                 except Exception:
                     pass
+        self.say(link=f"disconnected from {self.port}", ok=False)
 
     def loop(self):
         rd = self.rd
@@ -166,14 +174,26 @@ class Link(threading.Thread):
                 self.tap = False
                 self.say(audio="no audio: this firmware has no speaker tap (needs r15-trunk-dev4)")
         expect = None
+        self.scan = None
         while not self.stop.is_set():
             while not self.keys.empty():
-                name, gesture = self.keys.get_nowait()
-                self.dl.key(name, gesture)
+                item = self.keys.get_nowait()
+                if item[0] == "cmd":
+                    self.command(*item[1:])
+                else:
+                    self.dl.key(*item)
                 next_shot = 0.0
             if self.tap:
                 expect = self.read_audio(expect)
             now = time.monotonic()
+            if self.scan:
+                self.scan_step(now)
+                if now >= next_shot:            # the screen more slowly while scanning: the link is busy
+                    info, data, _ = self.dl.screenshot(tries=1)
+                    w, h, rows = rd.to_rgb(info, data, crop=True)
+                    self.frames.put((w, h, b"".join(rows)))
+                    next_shot = time.monotonic() + 1.5
+                continue
             if now >= next_shot:
                 info, data, _ = self.dl.screenshot(tries=2)
                 w, h, rows = rd.to_rgb(info, data, crop=True)
@@ -190,6 +210,79 @@ class Link(threading.Thread):
                 self.dl.request(CMD_SPK_TAP, bytes([TAP_STOP]))
             except Exception:
                 pass
+
+    # --- P25 scan: the VFO in P25 mode, any NAC and any talk group, stepped over a range. A step that decodes P25
+    # frames is reported with its NAC, talk group and source from the call's link control; with hold on, a step with
+    # a call on it stays until the call has been quiet for a while, so it is heard
+
+    def command(self, what, arg=None):
+        d = self.dl
+        if what == "scan":
+            lo, hi, step, dwell, hold = arg
+            d.vfo(True)
+            d.dmr_fields(mode="p25")
+            d.p25_settings_update(rx_nac=0xF7E, rx_tgid=0)
+            self.scan = {"lo": lo, "hi": hi, "step": step, "dwell": dwell, "hold": hold, "hz": lo, "pass": 1,
+                         "t": 0.0, "base": None, "holding": False, "quiet": 0.0}
+            self.tune(lo)
+        elif what == "stop_scan":
+            if self.scan:
+                self.say(scan_state=f"stopped at {self.scan['hz'] / 1e6:.4f} MHz (the VFO stays there)")
+            self.scan = None
+        elif what == "tune":
+            self.scan = None
+            d.vfo(True)
+            d.dmr_fields(mode="p25")
+            d.p25_settings_update(rx_nac=0xF7E, rx_tgid=0)
+            d.vfo_set(arg)
+            self.say(scan_state=f"listening on {arg / 1e6:.4f} MHz, any NAC, any talk group")
+        elif what == "channel":
+            self.scan = None
+            d.vfo(False)
+            self.say(scan_state="back on the channel")
+
+    def p25_now(self):
+        v = self.dl.view(["core", "p25"])
+        return {"rssi": v.get("rssi_dbm"), "units": int(v.get("p25.units") or 0), "voice": int(v.get("p25.voice") or 0),
+                "rx": v.get("p25.rx") == "1", "nac": int(v.get("p25.nac") or 0), "tg": int(v.get("p25.dst") or 0),
+                "src": int(v.get("p25.src") or 0), "enc": v.get("p25.enc") == "1", "unit": v.get("p25.unit") == "1"}
+
+    def tune(self, hz):
+        s = self.scan
+        s["hz"] = hz
+        self.dl.vfo_set(hz)
+        s["base"] = self.p25_now()
+        s["t"] = time.monotonic() + s["dwell"]
+        s["holding"] = False
+        self.say(scan_pos=(hz, s["pass"]))
+
+    def scan_step(self, now):
+        s = self.scan
+        if now < s["t"]:
+            time.sleep(0.02)
+            return
+        cur = self.p25_now()
+        b = s["base"]
+        units, voice = cur["units"] - b["units"], cur["voice"] - b["voice"]
+        if units > 0 or voice > 0:
+            self.say(scan_hit={"hz": s["hz"], "units": units, "voice": voice, **cur})
+        talking = cur["rx"] or voice > 0
+        if s["hold"] and talking:
+            # A call: stay while it goes on (counted from the last frame heard), so the speaker plays it
+            s["holding"] = True
+            s["quiet"] = now
+            s["base"] = cur
+            s["t"] = now + 0.5
+            return
+        if s["holding"] and now - s["quiet"] < 3.0:
+            s["base"] = cur
+            s["t"] = now + 0.5
+            return
+        nxt = s["hz"] + s["step"]
+        if nxt > s["hi"]:
+            nxt = s["lo"]
+            s["pass"] += 1
+        self.tune(nxt)
 
     def read_audio(self, expect):
         _, r = self.dl.request(CMD_SPK_TAP, bytes([TAP_READ]))
@@ -220,134 +313,399 @@ KEYBOARD = {"Up": "up", "Down": "down", "Left": "left", "Right": "right", "Retur
             "M": "monitor"}
 KEYBOARD.update({str(d): str(d) for d in range(10)})
 
+BG, FG, DIM, BAD = "#1d1f21", "#e6e6e6", "#9a9a9a", "#e57373"
+CABLE_WORDS = ("prolific", "ch340", "ch341", "ftdi", "cp210", "usb serial", "usb-serial", "usb-to-serial", "pl2303")
+
+
+def list_ports():
+    """[(device, description, is a USB serial cable)], cables first"""
+    try:
+        from serial.tools import list_ports as lp
+        found = [(p.device, p.description or p.device) for p in lp.comports()]
+    except Exception:
+        found = []
+    rows = [(d, desc, any(w in desc.lower() for w in CABLE_WORDS)) for d, desc in found]
+    num = lambda d: int("".join(c for c in d if c.isdigit()) or 0)
+    return sorted(rows, key=lambda r: (not r[2], num(r[0])))
+
+
+def probe(rd, port):
+    """The radio's version text on a port, or None. Only cable ports are probed: a Bluetooth port can hang or
+    start a pairing"""
+    try:
+        dl = rd.DebugLink(port, timeout=0.6)
+    except Exception:
+        return None
+    try:
+        v = dl.version() if hasattr(dl, "version") else None
+        return v if v else "radio"
+    except Exception:
+        return None
+    finally:
+        try:
+            dl.s.close()
+        except Exception:
+            pass
+
+
+class Console:
+    """One window per radio. All windows share the process; a port is used by one window at a time"""
+
+    open_ports = set()
+
+    def __init__(self, app, rd, port=None, no_audio=False, scale=2):
+        self.app, self.rd, self.scale, self.no_audio = app, rd, scale, no_audio
+        self.link = None
+        self.player = None
+        self.photo = None
+        self.frames, self.status = queue.Queue(), queue.Queue()
+        self.win = tk.Toplevel(app.root)
+        self.win.configure(bg=BG)
+        self.win.title("DM-32 console")
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+
+        top = tk.Frame(self.win, bg=BG)
+        top.grid(row=0, column=0, columnspan=2, sticky="we", padx=12, pady=(10, 0))
+        tk.Label(top, text="Port", fg=FG, bg=BG).pack(side="left")
+        self.port_var = tk.StringVar()
+        self.port_menu = tk.OptionMenu(top, self.port_var, "")
+        self.port_menu.configure(width=34)
+        self.port_menu.pack(side="left", padx=6)
+        tk.Button(top, text="Refresh", command=self.refresh_ports).pack(side="left")
+        tk.Button(top, text="Find radios", command=self.find).pack(side="left", padx=4)
+        self.conn_btn = tk.Button(top, text="Connect", width=10, command=self.toggle)
+        self.conn_btn.pack(side="left", padx=4)
+        tk.Button(top, text="New window", command=lambda: app.new_console()).pack(side="left", padx=4)
+
+        self.screen = tk.Label(self.win, bg="black", bd=0, width=220 * scale // 8, height=310 * scale // 16)
+        self.screen.grid(row=1, column=0, rowspan=3, padx=12, pady=12)
+        self.info = tk.Label(self.win, text="", fg=FG, bg=BG, justify="left", anchor="w", font=("Consolas", 10))
+        self.info.grid(row=4, column=0, sticky="we", padx=12)
+        self.linkl = tk.Label(self.win, text="pick a port and Connect", fg=DIM, bg=BG, anchor="w", justify="left",
+                              wraplength=560, font=("Segoe UI", 9))
+        self.linkl.grid(row=5, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 8))
+
+        pad = tk.Frame(self.win, bg=BG)
+        pad.grid(row=1, column=1, padx=(0, 12), pady=12, sticky="n")
+        for r, row in enumerate(KEYPAD):
+            for c, (label, name) in enumerate(row):
+                b = tk.Button(pad, text=label, width=7, command=lambda n=name: self.send(n))
+                b.grid(row=r, column=c, padx=2, pady=2)
+                b.bind("<Button-3>", lambda e, n=name: self.send(n, rd.LONG))
+        tk.Button(pad, text="Monitor", width=24, command=lambda: self.send("monitor")).grid(
+            row=6, column=0, columnspan=3, pady=(6, 2))
+        tk.Label(pad, text="right click: long press", fg=DIM, bg=BG, font=("Segoe UI", 8)).grid(
+            row=7, column=0, columnspan=3)
+
+        audio = tk.Frame(self.win, bg=BG)
+        audio.grid(row=2, column=1, padx=(0, 12), sticky="n")
+        tk.Label(audio, text="PC volume", fg=FG, bg=BG).grid(row=0, column=0, sticky="w")
+        self.vol = tk.Scale(audio, from_=0, to=400, orient="horizontal", length=200, showvalue=False, bg=BG,
+                            fg=FG, highlightthickness=0)
+        self.vol.set(100)
+        self.vol.grid(row=1, column=0)
+        self.muted = tk.BooleanVar(value=False)
+        tk.Checkbutton(audio, text="Mute", variable=self.muted, fg=FG, bg=BG, selectcolor="#333",
+                       activebackground=BG).grid(row=2, column=0, sticky="w")
+        self.meter = tk.Canvas(audio, width=200, height=8, bg="#333", highlightthickness=0)
+        self.meter.grid(row=3, column=0, pady=4)
+        self.bar = self.meter.create_rectangle(0, 0, 0, 8, fill="#4caf50", width=0)
+        self.audiol = tk.Label(audio, text="", fg=DIM, bg=BG, wraplength=200, justify="left",
+                               font=("Segoe UI", 8))
+        self.audiol.grid(row=4, column=0, sticky="w")
+
+        self.build_scan()
+        self.win.bind("<Key>", self.on_key)
+        self.refresh_ports(prefer=port)
+        if port:
+            self.connect()
+        self.poll()
+
+    # --- P25 scan ---
+
+    def build_scan(self):
+        from tkinter import ttk
+        box = tk.LabelFrame(self.win, text=" P25 scan ", fg=FG, bg=BG)
+        box.grid(row=6, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 10))
+        self.scan_vars = {}
+        for i, (key, label, default, w) in enumerate((("lo", "From MHz", "165.0000", 9), ("hi", "To MHz", "167.6000", 9),
+                                                      ("step", "Step kHz", "12.5", 5), ("dwell", "Dwell ms", "400", 5))):
+            tk.Label(box, text=label, fg=FG, bg=BG).grid(row=0, column=2 * i, sticky="e", padx=(6, 2))
+            v = tk.StringVar(value=default)
+            tk.Entry(box, textvariable=v, width=w).grid(row=0, column=2 * i + 1, sticky="w")
+            self.scan_vars[key] = v
+        self.hold = tk.BooleanVar(value=True)
+        tk.Checkbutton(box, text="Stop on calls", variable=self.hold, fg=FG, bg=BG, selectcolor="#333",
+                       activebackground=BG).grid(row=0, column=8, padx=6)
+        btns = tk.Frame(box, bg=BG)
+        btns.grid(row=1, column=0, columnspan=9, sticky="w", pady=4, padx=4)
+        tk.Button(btns, text="Scan", width=9, command=self.scan_start).pack(side="left", padx=2)
+        tk.Button(btns, text="Stop", width=9, command=lambda: self.cmd("stop_scan")).pack(side="left", padx=2)
+        tk.Button(btns, text="Listen here", width=11, command=self.scan_listen).pack(side="left", padx=2)
+        tk.Button(btns, text="Back to channel", width=14, command=lambda: self.cmd("channel")).pack(side="left", padx=2)
+        tk.Button(btns, text="Clear list", width=9, command=self.scan_clear).pack(side="left", padx=2)
+        self.scan_state = tk.Label(box, text="sweeps the band in P25 mode with any NAC and any talk group; "
+                                   "double click a row to listen there", fg=DIM, bg=BG, anchor="w")
+        self.scan_state.grid(row=2, column=0, columnspan=9, sticky="we", padx=4)
+        cols = ("freq", "hits", "calls", "tg", "src", "nac", "enc", "rssi", "last")
+        self.tree = ttk.Treeview(box, columns=cols, show="headings", height=7)
+        for c, label, w in zip(cols, ("MHz", "P25 seen", "voice", "last TG", "from", "NAC", "encrypted", "RSSI",
+                                      "last heard"), (80, 65, 55, 65, 75, 50, 70, 50, 75)):
+            self.tree.heading(c, text=label)
+            self.tree.column(c, width=w, anchor="center")
+        self.tree.grid(row=3, column=0, columnspan=9, sticky="we", padx=4, pady=(2, 6))
+        self.tree.bind("<Double-1>", lambda e: self.scan_listen())
+        self.hits = {}
+
+    def cmd(self, what, arg=None):
+        if not self.link:
+            self.scan_state.configure(text="connect to a radio first", fg=BAD)
+            return
+        self.link.keys.put(("cmd", what, arg))
+
+    def scan_start(self):
+        try:
+            v = {k: float(x.get()) for k, x in self.scan_vars.items()}
+            lo, hi = int(round(v["lo"] * 1e6)), int(round(v["hi"] * 1e6))
+            step, dwell = int(round(v["step"] * 1e3)), v["dwell"] / 1000.0
+            if not (lo < hi and 2500 <= step <= 1000000 and 0.1 <= dwell <= 10):
+                raise ValueError
+        except ValueError:
+            self.scan_state.configure(text="check the range: From below To, step 2.5 kHz or more, dwell 100 ms or more",
+                                      fg=BAD)
+            return
+        n = (hi - lo) // step + 1
+        self.scan_state.configure(text=f"scanning {n} frequencies, about {n * (dwell + 0.25):.0f} s a pass", fg=FG)
+        self.cmd("scan", (lo, hi, step, dwell, self.hold.get()))
+
+    def scan_listen(self):
+        sel = self.tree.selection()
+        if not sel:
+            self.scan_state.configure(text="pick a row in the list first", fg=BAD)
+            return
+        self.cmd("tune", int(sel[0]))
+
+    def scan_clear(self):
+        self.hits.clear()
+        for i in self.tree.get_children():
+            self.tree.delete(i)
+
+    def scan_show(self, kv):
+        if "scan_pos" in kv:
+            hz, n = kv["scan_pos"]
+            self.scan_state.configure(text=f"pass {n}: {hz / 1e6:.4f} MHz", fg=FG)
+        if "scan_state" in kv:
+            self.scan_state.configure(text=kv["scan_state"], fg=FG)
+        if "scan_hit" in kv:
+            h = kv["scan_hit"]
+            hz = h["hz"]
+            row = self.hits.setdefault(hz, {"hits": 0, "calls": 0, "tg": "", "src": "", "enc": ""})
+            row["hits"] += 1
+            if h["voice"] > 0 or h["rx"]:
+                row["calls"] += 1
+                if h["tg"]:
+                    row["tg"] = ("unit " if h["unit"] else "") + str(h["tg"])
+                if h["src"]:
+                    row["src"] = str(h["src"])
+                row["enc"] = "yes" if h["enc"] else "no"
+            vals = (f"{hz / 1e6:.4f}", row["hits"], row["calls"], row["tg"], row["src"], f"{h['nac']:03X}",
+                    row["enc"], h["rssi"], time.strftime("%H:%M:%S"))
+            if self.tree.exists(str(hz)):
+                self.tree.item(str(hz), values=vals)
+            else:
+                self.tree.insert("", "end", iid=str(hz), values=vals)
+            if h["voice"] > 0 or h["rx"]:
+                self.scan_state.configure(text=f"call on {hz / 1e6:.4f} MHz: TG {row['tg'] or '?'} from "
+                                          f"{row['src'] or '?'}" + (" (encrypted: no audio)" if h["enc"] else ""),
+                                          fg=FG)
+
+    # --- ports ---
+
+    def refresh_ports(self, prefer=None):
+        self.ports = list_ports()
+        menu = self.port_menu["menu"]
+        menu.delete(0, "end")
+        labels = {}
+        for dev, desc, cable in self.ports:
+            busy = " (open in another window)" if dev in Console.open_ports and dev != self.port() else ""
+            label = f"{dev}: {desc}{busy}"
+            labels[dev] = label
+            menu.add_command(label=label, command=lambda l=label: self.port_var.set(l))
+        cur = prefer or self.port()
+        if cur not in labels:
+            cur = next((d for d, _, cable in self.ports if cable and d not in Console.open_ports), None)
+            cur = cur or next((d for d, _, _ in self.ports if d not in Console.open_ports), None)
+        self.port_var.set(labels.get(cur, cur or ""))
+        if not self.ports:
+            self.linkl.configure(text="no COM ports found: plug in the programming cable, then Refresh", fg=BAD)
+
+    def port(self):
+        v = self.port_var.get() if hasattr(self, "port_var") else ""
+        return v.split(":", 1)[0].strip() or None
+
+    def find(self):
+        """Ask each free cable port whether a radio answers"""
+        if self.link:
+            self.linkl.configure(text="Disconnect first to search", fg=DIM)
+            return
+        cables = [d for d, _, cable in self.ports if cable and d not in Console.open_ports]
+        if not cables:
+            self.linkl.configure(text="no free USB serial cable ports to search (Bluetooth ports are skipped)", fg=BAD)
+            return
+        self.linkl.configure(text="searching " + ", ".join(cables) + " ...", fg=DIM)
+
+        def work():
+            hits = [p for p in cables if probe(self.rd, p)]
+            self.status.put({"found": hits, "searched": cables})
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- link ---
+
+    def toggle(self):
+        if self.link:
+            self.disconnect()
+        else:
+            self.connect()
+
+    def connect(self):
+        port = self.port()
+        if not port:
+            self.linkl.configure(text="pick a port first", fg=BAD)
+            return
+        if port in Console.open_ports:
+            self.linkl.configure(text=f"{port} is already open in another console window", fg=BAD)
+            return
+        if not self.no_audio and self.player is None:
+            try:
+                import numpy as np
+                import sounddevice as sd
+                self.player = Player(sd, np)
+                self.audiol.configure(text="waiting for the radio")
+            except Exception as e:
+                self.audiol.configure(text=f"no audio on this PC: {e}")
+        Console.open_ports.add(port)
+        self.link = Link(self.rd, port, self.player, self.frames, self.status)
+        self.link.start()
+        self.conn_btn.configure(text="Disconnect")
+        self.port_menu.configure(state="disabled")
+        self.win.title(f"DM-32 console - {port}")
+        self.linkl.configure(text=f"connecting to {port} ...", fg=DIM)
+
+    def disconnect(self):
+        if not self.link:
+            return
+        link, self.link = self.link, None
+        link.stop.set()
+        link.join(timeout=3)
+        Console.open_ports.discard(link.port)
+        self.conn_btn.configure(text="Connect")
+        self.port_menu.configure(state="normal")
+        self.win.title("DM-32 console")
+        self.linkl.configure(text=f"disconnected from {link.port}", fg=DIM)
+
+    def send(self, name, gesture=None):
+        if self.link:
+            self.link.keys.put((name, self.rd.PRESS if gesture is None else gesture))
+
+    def on_key(self, e):
+        if isinstance(e.widget, tk.Entry):
+            return
+        name = KEYBOARD.get(e.keysym) or KEYBOARD.get(e.char)
+        if name:
+            self.send(name)
+
+    # --- drawing ---
+
+    def poll(self):
+        if not self.win.winfo_exists():
+            return
+        try:
+            while True:
+                w, h, rgb = self.frames.get_nowait()
+                photo = tk.PhotoImage(data=b"P6 %d %d 255\n" % (w, h) + rgb, format="PPM")
+                if self.scale > 1:
+                    photo = photo.zoom(self.scale)
+                self.photo = photo
+                self.screen.configure(image=photo, width=photo.width(), height=photo.height())
+        except queue.Empty:
+            pass
+        try:
+            while True:
+                self.show(self.status.get_nowait())
+        except queue.Empty:
+            pass
+        if self.player:
+            self.player.gain = self.vol.get() / 100.0
+            self.player.muted = self.muted.get()
+            self.meter.coords(self.bar, 0, 0, int(200 * min(1.0, self.player.level)), 8)
+        self.win.after(50, self.poll)
+
+    def show(self, kv):
+        if "link" in kv and (self.link or not kv.get("ok", True)):
+            self.linkl.configure(text=kv["link"], fg=FG if kv.get("ok") else BAD)
+        if "audio" in kv:
+            self.audiol.configure(text=kv["audio"])
+        self.scan_show(kv)
+        if "found" in kv:
+            hits = kv["found"]
+            if hits:
+                self.refresh_ports(prefer=hits[0])
+                self.linkl.configure(text="radio found on " + ", ".join(hits) + ": press Connect", fg=FG)
+            else:
+                self.linkl.configure(text="no radio answered on " + ", ".join(kv["searched"]) +
+                                     " (is it on, with Open25 firmware, and the port not open elsewhere?)", fg=BAD)
+        if "view" in kv:
+            v = kv["view"]
+            state = {"0": "off", "1": "finding system", "2": "control channel", "3": "voice"}.get(
+                str(v.get("p25t.state")), str(v.get("p25t.state", "-")))
+            lines = [f"{v.get('ch.name') or v.get('channel_name', '')}   RSSI {v.get('rssi_dbm', '?')} dBm"]
+            if str(v.get("p25t.on")) == "1":
+                cc = int(v.get("p25t.cc_hz") or 0) / 1e6
+                lines.append(f"trunk: {state}   CC {cc:.4f} MHz")
+                tg = v.get("p25t.tg", "0")
+                if str(tg) != "0":
+                    lines.append(f"TG {tg}  from {v.get('p25t.src', '?')}")
+                lines.append(f"blocks {v.get('p25t.blocks')}  CRC failed {v.get('p25t.crc_fail')}  "
+                             f"follows {v.get('p25t.follows')}")
+            self.info.configure(text="\n".join(lines))
+
+    def close(self):
+        self.disconnect()
+        if self.player:
+            self.player.close()
+        self.win.destroy()
+        self.app.closed(self)
+
+
+class App:
+    def __init__(self, rd, args):
+        self.rd, self.args = rd, args
+        self.root = tk.Tk()
+        self.root.withdraw()            # every console is a Toplevel; the hidden root keeps Tk alive
+        self.consoles = []
+
+    def new_console(self, port=None):
+        self.consoles.append(Console(self, self.rd, port, self.args.no_audio, self.args.scale))
+
+    def closed(self, c):
+        self.consoles.remove(c)
+        if not self.consoles:
+            self.root.destroy()
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", default="COM17")
+    ap.add_argument("--port", action="append",
+                    help="connect to this port at start; give it again for more radios, each in its own window")
     ap.add_argument("--scale", type=int, default=2)
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--rfoundry-tools")
     a = ap.parse_args()
     rd = find_debuglink(a.rfoundry_tools)
-
-    player = None
-    audio_note = "audio off"
-    if not a.no_audio:
-        try:
-            import numpy as np
-            import sounddevice as sd
-            player = Player(sd, np)
-            audio_note = "waiting for the radio"
-        except Exception as e:
-            audio_note = f"no audio on this PC: {e}"
-
-    frames, status = queue.Queue(), queue.Queue()
-    link = Link(rd, a.port, player, frames, status)
-
-    root = tk.Tk()
-    root.title("DM-32 console")
-    root.configure(bg="#1d1f21")
-    fg, dim = "#e6e6e6", "#9a9a9a"
-
-    screen = tk.Label(root, bg="black", bd=0)
-    screen.grid(row=0, column=0, rowspan=3, padx=12, pady=12)
-    info = tk.Label(root, text="", fg=fg, bg="#1d1f21", justify="left", anchor="w", font=("Consolas", 10))
-    info.grid(row=3, column=0, sticky="we", padx=12)
-    linkl = tk.Label(root, text="connecting...", fg=dim, bg="#1d1f21", anchor="w", font=("Segoe UI", 9))
-    linkl.grid(row=4, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 8))
-
-    pad = tk.Frame(root, bg="#1d1f21")
-    pad.grid(row=0, column=1, padx=(0, 12), pady=12, sticky="n")
-
-    def send(name, gesture=None):
-        link.keys.put((name, rd.PRESS if gesture is None else gesture))
-
-    for r, row in enumerate(KEYPAD):
-        for c, (label, name) in enumerate(row):
-            b = tk.Button(pad, text=label, width=7, command=lambda n=name: send(n))
-            b.grid(row=r, column=c, padx=2, pady=2)
-            b.bind("<Button-3>", lambda e, n=name: send(n, rd.LONG))    # right click: a long press
-    tk.Button(pad, text="Monitor", width=24, command=lambda: send("monitor")).grid(row=6, column=0, columnspan=3,
-                                                                                 pady=(6, 2))
-    tk.Label(pad, text="right click: long press", fg=dim, bg="#1d1f21", font=("Segoe UI", 8)).grid(
-        row=7, column=0, columnspan=3)
-
-    audio = tk.Frame(root, bg="#1d1f21")
-    audio.grid(row=1, column=1, padx=(0, 12), sticky="n")
-    tk.Label(audio, text="PC volume", fg=fg, bg="#1d1f21").grid(row=0, column=0, sticky="w")
-    vol = tk.Scale(audio, from_=0, to=400, orient="horizontal", length=200, showvalue=False, bg="#1d1f21",
-                   fg=fg, highlightthickness=0)
-    vol.set(100)
-    vol.grid(row=1, column=0, columnspan=2)
-    muted = tk.BooleanVar(value=False)
-    tk.Checkbutton(audio, text="Mute", variable=muted, fg=fg, bg="#1d1f21", selectcolor="#333",
-                   activebackground="#1d1f21").grid(row=2, column=0, sticky="w")
-    meter = tk.Canvas(audio, width=200, height=8, bg="#333", highlightthickness=0)
-    meter.grid(row=3, column=0, columnspan=2, pady=4)
-    bar = meter.create_rectangle(0, 0, 0, 8, fill="#4caf50", width=0)
-    audiol = tk.Label(audio, text=audio_note, fg=dim, bg="#1d1f21", wraplength=200, justify="left",
-                      font=("Segoe UI", 8))
-    audiol.grid(row=4, column=0, columnspan=2, sticky="w")
-
-    def on_key(e):
-        name = KEYBOARD.get(e.keysym) or KEYBOARD.get(e.char)
-        if name:
-            send(name)
-    root.bind("<Key>", on_key)
-
-    img = {"photo": None}
-
-    def poll():
-        try:
-            while True:
-                w, h, rgb = frames.get_nowait()
-                photo = tk.PhotoImage(data=b"P6 %d %d 255\n" % (w, h) + rgb, format="PPM")
-                if a.scale > 1:
-                    photo = photo.zoom(a.scale)
-                img["photo"] = photo
-                screen.configure(image=photo)
-        except queue.Empty:
-            pass
-        try:
-            while True:
-                kv = status.get_nowait()
-                if "link" in kv:
-                    linkl.configure(text=kv["link"])
-                if "audio" in kv:
-                    audiol.configure(text=kv["audio"])
-                if "view" in kv:
-                    v = kv["view"]
-                    state = {"0": "off", "1": "finding system", "2": "control channel", "3": "voice"}.get(
-                        str(v.get("p25t.state")), str(v.get("p25t.state", "-")))
-                    lines = [f"{v.get('ch.name') or v.get('channel_name', '')}   RSSI {v.get('rssi_dbm', '?')} dBm"]
-                    if str(v.get("p25t.on")) == "1":
-                        cc = int(v.get("p25t.cc_hz") or 0) / 1e6
-                        lines.append(f"trunk: {state}   CC {cc:.4f} MHz")
-                        tg = v.get("p25t.tg", "0")
-                        if str(tg) != "0":
-                            lines.append(f"TG {tg}  from {v.get('p25t.src', '?')}")
-                        lines.append(f"blocks {v.get('p25t.blocks')}  CRC failed {v.get('p25t.crc_fail')}  "
-                                      f"follows {v.get('p25t.follows')}")
-                    info.configure(text="\n".join(lines))
-        except queue.Empty:
-            pass
-        if player:
-            player.gain = vol.get() / 100.0
-            player.muted = muted.get()
-            meter.coords(bar, 0, 0, int(200 * min(1.0, player.level)), 8)
-        root.after(50, poll)
-
-    def close():
-        link.stop.set()
-        link.join(timeout=3)
-        if player:
-            player.close()
-        root.destroy()
-
-    root.protocol("WM_DELETE_WINDOW", close)
-    link.start()
-    poll()
-    root.mainloop()
+    app = App(rd, a)
+    for p in a.port or [None]:
+        app.new_console(p)
+    app.root.mainloop()
 
 
 if __name__ == "__main__":
