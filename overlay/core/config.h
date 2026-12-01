@@ -359,6 +359,9 @@
 #endif
 
 // The trunked transmit side (register, affiliate, voice requests); 0: every trunked channel listens only
+#ifndef CONFIG_P25_PHASE2
+#define CONFIG_P25_PHASE2		0	// P25 Phase 2 receive on trunked voice channels (Open25, docs/p25-phase2.md)
+#endif
 #ifndef CONFIG_P25_TRUNK_TX
 #define CONFIG_P25_TRUNK_TX		CONFIG_P25_TRUNK
 #endif
@@ -578,6 +581,9 @@
 #endif
 #if CONFIG_P25_TRUNK && !CONFIG_P25
 #error "CONFIG_P25_TRUNK needs CONFIG_P25"
+#endif
+#if CONFIG_P25_PHASE2 && !(CONFIG_P25_TRUNK && CONFIG_DMR)
+#error "CONFIG_P25_PHASE2 needs CONFIG_P25_TRUNK and CONFIG_DMR"
 #endif
 #if CONFIG_P25_TRUNK_TX && !CONFIG_P25_TRUNK
 #error "CONFIG_P25_TRUNK_TX needs CONFIG_P25_TRUNK"

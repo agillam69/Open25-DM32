@@ -163,6 +163,25 @@ void radio_p25_tx_clear(void);
 
 void radio_p25_stats(radio_p25_stats_t *out);
 void radio_p25_reset_stats(void);
+#if CONFIG_P25_PHASE2
+// Phase 2 voice channels (docs/p25-phase2.md): visits, the receiver's and the call's counters (core/p25/p25p2_rx.h,
+// p25p2_call.h), and the frames played
+typedef struct {
+	bool on;			// on a two-slot voice channel now
+	bool voice;			// ... a call playing
+	uint8_t slot;			// the last visit's slot
+	uint32_t wacn;			// ... and the scrambling's seed it used
+	uint16_t sysid, nac;
+	uint32_t voice_hz;		// ... its carrier
+	uint16_t tg;			// ... its talk group (0: a unit to unit call)
+	uint32_t starts, tap_fail, engine_fail;
+	uint32_t samples, syncs, slots, sf_known, isch_bad, lost, shifts;
+	uint32_t ours, duid_bad, v4, v2, frames, enc_frames, mac_ok, mac_rs, mac_crc, ptt, end, idle;
+	uint32_t calls, played, drops;	// calls and frames handed to the voice path; frames dropped (its queue full)
+} radio_p25_p2_stats_t;
+void radio_p25_p2_stats(radio_p25_p2_stats_t *out);
+void radio_p25_p2_reset_stats(void);
+#endif
 
 // The transmit side above as radio_sm.c drives every air-framed mode
 extern const radio_air_ops_t radio_p25_air;
