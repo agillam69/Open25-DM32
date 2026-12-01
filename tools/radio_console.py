@@ -125,7 +125,7 @@ class Player:
 REFUSE = {"1": "encrypted", "2": "TDMA (Phase 2)", "3": "no channel plan yet"}
 TRUNK_EVENTS = ("p25t.state", "p25t.cc_hz", "p25t.site", "p25t.hunts", "p25t.cc_lost", "p25t.grants",
                 "p25t.follows", "p25t.tg", "p25t.voice_hz", "p25t.refused_tg", "p25t.no_iden", "p25t.voice_lost",
-                "p25t.wrong_sys", "p25.voice", "p25v.frames")
+                "p25t.wrong_sys", "p25.voice", "p25v.frames", "p25t.scans", "p25t.heard")
 
 
 class TgNames:
@@ -802,6 +802,8 @@ class Console:
                 lines.append(f"site {v.get('p25t.rfss')}-{v.get('p25t.site')}  grants {v.get('p25t.grants')} "
                              f"(TDMA {v.get('p25t.tdma')})  followed {v.get('p25t.follows')}  "
                              f"voice frames {v.get('p25v.frames', '?')}")
+                if v.get("p25t.scans") is not None:
+                    lines.append(f"site scan: {v.get('p25t.scans')} moves, {v.get('p25t.heard')} sites heard")
                 if str(v.get("p25t.refused_tg", "0")) != "0":
                     lines.append(f"last refused TG {v.get('p25t.refused_tg')} "
                                  f"{tg_name(v.get('p25t.refused_tg'), v.get('p25t.cc_hz'))}: "
