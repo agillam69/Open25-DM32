@@ -1814,6 +1814,60 @@ static void testMotorolaRegroup(void)
 	p25_tsbk_motorola(false);
 }
 
+// Open25: the linger: after a group call's terminator the follower stays on the voice channel for linger_ms; the next
+// transmission there keeps it; silence ends it on the terminator's terms; off (0) leaves at once
+static void testLinger(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_ALL_GROUPS, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 0x0002,
+				 .iden = idens, .linger_ms = 2000 };
+	uint8_t b[P25_TSBK_BYTES];
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	ntunes = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	unit_duid(&f, P25_DUID_LDU1);
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && f.linger, "a terminator: lingering on the voice channel");
+	unsigned tuned = ntunes;
+	run_ms(&f, 1500);
+	unit_duid(&f, P25_DUID_HDU);
+	unit_duid(&f, P25_DUID_LDU1);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && !f.linger && ntunes == tuned, "the next transmission there: kept, "
+	      "no retune");
+	run_ms(&f, 500);
+	unit_duid(&f, P25_DUID_TDU);
+	run_ms(&f, 1900);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && f.linger && view(&f).voice_lost == 0, "silence inside the linger: "
+	      "no voice loss counted");
+	run_ms(&f, 200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 0, "the linger ends: back");
+	p25_follow_end(&f);
+
+	cfg.linger_ms = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	unit_duid(&f, P25_DUID_TDU);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "no linger: back at the terminator");
+	p25_follow_end(&f);
+}
+
 // Random input: never a crash, never a tune to nothing
 static void testFuzz(void)
 {
@@ -2546,6 +2600,7 @@ int main(void)
 	testSiteScan();
 	testMotorolaPatch();
 	testMotorolaRegroup();
+	testLinger();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();

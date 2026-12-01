@@ -41,6 +41,8 @@ typedef struct {
 	bool ptt, talk_end;
 	uint8_t ptt_seq, ptt_done;
 	bool nogo_kept;			// this system's control channels are in nogo_hz
+	bool mot_auto;			// Open25: the system's Motorola option: the switch goes on after a while held
+	uint32_t t_cc;			// ... a control channel held since (0 not yet)
 } p25_trunk_t;
 _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
 _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTROL == P25_FOLLOW_CONTROL &&
@@ -376,6 +378,9 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 		c->flags |= P25_FOLLOW_TX;
 	if (l->sys.options & P25_TSYS_NO_REG)
 		c->flags |= P25_FOLLOW_NO_REG;
+	c->linger_ms = 2000;	// Open25: a conversation's next transmission is heard from its start
+	t->mot_auto = (l->sys.options & P25_TSYS_MOTOROLA) != 0;
+	t->t_cc = 0;
 	if (l->sys.options & P25_TSYS_SITE_SCAN)
 		c->flags |= P25_FOLLOW_SITE_SCAN;
 	c->ncc = l->ctl_count;
@@ -420,7 +425,9 @@ static void trunk_service(p25_mem_t *m)
 		uint32_t hz = t->hz;
 		p25_engine_cfg_t c = m->eng.cfg;
 
-		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
+		// Open25: a group call the follower took is played from its first voice frame: the grant was checked, and the
+		// follower leaves a call whose link control names another group. Only our own talk call keeps the gate
+		c.rx_tgid = t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
 		t->done = want;
 		// A frequency the radio can't receive stays untuned: the follower hears nothing there and moves on
 		if (hz != 0 && board_in_band(hz, false) && !radio_listen_band(hz)) {
@@ -448,6 +455,13 @@ static void trunk_service(p25_mem_t *m)
 		p25_follow_ptt(&t->f, t->ptt, now);
 	}
 	p25_follow_tick(&t->f, now);
+	// Open25: the Motorola switch from the codeplug, 5 s after a control channel is first held (not during start-up)
+	if (t->mot_auto && !p25_tsbk_motorola_on()) {
+		if (t->f.view.state == P25_FOLLOW_CONTROL && !t->t_cc)
+			t->t_cc = now ? now : 1u;
+		if (t->t_cc && now - t->t_cc >= 5000u)
+			p25_tsbk_motorola(true);
+	}
 	leave(&t->in_radio);
 	// The copy other tasks read (radio_p25_trunk_view); the provider's task may be writing the follower's view, which
 	// p25_follow_view waits out

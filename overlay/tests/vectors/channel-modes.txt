@@ -45,12 +45,12 @@ p25unit 4E61BC00 0 BC614E
 p25unit 0100 2F5C9C 2F5C9C
 #
 # p25tsys <block> <WACN> <system ID> <control NAC> <options> <hold s> <roam dBm as a byte>
-# (Open25: options bit 3, scan sites, is kept: an all-ones byte reads as F)
+# (Open25: options bits 3 scan sites and 4 Motorola are kept: an all-ones byte reads as 1F)
 p25tsys - 0 0 F7E 0 0 0
 p25tsys 00000000000000000000 0 0 F7E 0 0 0
 p25tsys 45230B1F01938201059C B2345 11F 293 1 5 9C
 p25tsys FFFFFFFFFF0000000000 FFFFFF FFFF F7E 0 0 0
-p25tsys FFFFFFFFFFFFFFFFFFFF FFFFFF FFFF F7E F FF FF
+p25tsys FFFFFFFFFFFFFFFFFFFF FFFFFF FFFF F7E 1F FF FF
 p25tsys 00000000000000040000 0 0 F7E 4 0 0
 p25tsys 452301 12345 0 F7E 0 0 0
 #

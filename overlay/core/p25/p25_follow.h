@@ -92,6 +92,8 @@ typedef struct {
 	uint32_t voice_lost_ms;	// no voice for this long on a voice channel: back; 0 default
 	uint32_t call_max_ms;	// on a voice channel at most; 0 default
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
+	uint32_t linger_ms;	// Open25: after a group call's terminator, stay on its voice channel this long for the
+				// next transmission (a conversation keeps its channel); 0: back at once
 } p25_follow_cfg_t;
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
@@ -230,6 +232,8 @@ typedef struct {
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id;		// the candidate's system identity matched
 	bool probe;		// Open25: the candidate is a site scan move's
+	bool linger;		// Open25: on the voice channel after a terminator, waiting for the next transmission
+	uint32_t t_linger;
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	p25_follow_iden_e iden[P25_FOLLOW_IDENS];

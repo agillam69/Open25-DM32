@@ -9,9 +9,9 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-// Open25: 512 (upstream 480): the site scan's heard list and times; this fork builds for the DM-32UV only, whose
+// Open25: 528 (upstream 480): the site scan's heard list and times, the linger; this fork builds for the DM-32UV only, whose
 // vocoder lend (radio_p25.c) is checked on its own
-_Static_assert(sizeof(p25_follow_t) <= 512, "the trunking follower grew past its budget");
+_Static_assert(sizeof(p25_follow_t) <= 528, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -349,6 +349,8 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
 {
 	bool keep = why == LEAVE_TERM || why == LEAVE_ENC;
+
+	f->linger = false;
 
 	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC) {
 		f->hold_tg = f->view.tg;
@@ -948,14 +950,24 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	case P25_DUID_HDU:
 	case P25_DUID_LDU1:
 	case P25_DUID_LDU2:
-		if (f->view.state == P25_FOLLOW_VOICE)
+		if (f->view.state == P25_FOLLOW_VOICE) {
 			f->t_good = now;
+			f->linger = false;	// the next transmission, on the same channel: heard from its start
+		}
 		break;
 	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
 		// (on our own voice channel the caller ends it: p25_follow_talk_end)
-		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK)
-			leave(f, LEAVE_TERM, now);
+		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK) {
+			if (f->cfg->linger_ms && !f->view.unit_call) {
+				if (!f->linger) {
+					f->linger = true;
+					f->t_linger = now;
+				}
+			} else {
+				leave(f, LEAVE_TERM, now);
+			}
+		}
 		break;
 	default:
 		break;
@@ -1082,6 +1094,9 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 				f->view.req = P25_REQ_IDLE;
 				leave(f, LEAVE_OTHER, now);
 			}
+		} else if (f->linger) {
+			if (elapsed(now, f->t_linger, c->linger_ms))
+				leave(f, LEAVE_TERM, now);
 		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
 			count(&f->view.voice_lost);
 			leave(f, LEAVE_OTHER, now);
