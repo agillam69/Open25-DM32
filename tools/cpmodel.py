@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Open25-DM32 Contributors
+"""A codeplug image as the editor sees it: channels, contacts and zones (open-firmware-cps.md 7) and the trunked
+systems, their control channels, sites and plan rows and the channel tags of the settings area
+(codeplug-settings.md, channel-modes.md 2 and 7, p25-codeplug.md).
+
+The image is the flat file cps_client.py reads and writes (file offset = flash address, the EEPROM image at 0).
+Saving lays the settings area over its two 4 KB blocks the way rfkv_pack.py does: everything but the system entries
+in the first block, the entries in the second (r15-trunk-dev5 firmware and later), any overflow back in the first.
+
+Nothing here turns transmitting on: new systems are listen only and new trunked channels receive only.
+"""
+import struct
+import zlib
+
+# ── the image ──
+IMAGE_SIZE = 0x120000
+CHANNEL_SIZE = 56
+CHANNELS_PER_BANK = 128
+CHANNELS_MAX = 1024
+CONTACT_BASE = 0xA7620          # contact 1: flash image 0x87620 + the 128 KB offset
+CONTACT_SIZE = 24
+CONTACTS_MAX = 1024
+ZONE_BITMAP = 0x8010
+ZONE_DATA = 0x8030
+ZONES_MAX = 68
+RXL_COUNTS = 0xAD620            # RX group lists: flash image 0x8D620 + the 128 KB offset
+RXL_DATA = 0xAD6A0
+
+# ── the settings area ──
+AREA, CONT, SECTOR, HDR = 0xE000, 0xF000, 0x1000, 16
+ROOM = SECTOR - HDR
+K_SYS, K_ENT, K_SEC, K_TAG = 0x0100, 0x0200, 0x0300, 0x0400
+ENTRY_KEYS = 256
+
+KIND_NAMES = {2: "P25 conv", 3: "P25 trunk", 4: "NXDN", 1: "DMR trunk"}
+SYS_TYPES = {1: "DMR Tier III", 2: "NXDN", 3: "P25 trunked", 4: "P25"}
+CLS_CHANNEL, CLS_SITE, CLS_PLAN = 0, 1, 2
+KIND_P25_TRUNK = 3
+TAG_TX, TAG_BASE_OWN, TAG_FALLBACK = 0x01, 0x02, 0x04
+FOLLOW_ALL = 0x01
+OPT_SKIP_ENC, OPT_PLAN_ONLY, OPT_NO_REG = 0x01, 0x02, 0x04
+SYS_TX = 0x02
+
+
+class CodeplugError(Exception):
+    pass
+
+
+# ── encodings ──
+def name_check(name):
+    """channel-modes.md 2.2: FNV-1a over the 16 stored name octets, from the first 0x00/0xFF on taken as 0"""
+    raw = name.encode("ascii", "replace")[:16] if isinstance(name, str) else bytes(name[:16])
+    h, end = 2166136261, False
+    for i in range(16):
+        c = 0 if end or i >= len(raw) else raw[i]
+        if c == 0xFF:
+            c = 0
+        end = end or c == 0
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    return (h ^ (h >> 16)) & 0xFFFF
+
+
+def name_bytes(name, n=16):
+    raw = name.encode("ascii", "replace")[:n]
+    return raw + b"\xff" * (n - len(raw))
+
+
+def name_str(b):
+    return bytes(b).split(b"\xff")[0].split(b"\0")[0].decode("ascii", "replace")
+
+
+def bcd_freq(hz):
+    units = int(round(hz / 10))
+    if not 0 < units < 10 ** 8:
+        raise CodeplugError(f"frequency {hz} Hz out of range")
+    return int(str(units), 16).to_bytes(4, "little")
+
+
+def freq_hz(b):
+    s = f"{int.from_bytes(bytes(b), 'little'):08x}"
+    return int(s) * 10 if s.isdigit() else 0
+
+
+def bcd_id(n):
+    return int(f"{n:08d}", 16).to_bytes(4, "big")
+
+
+def id_of(b):
+    s = bytes(b).hex()
+    return int(s) if s.isdigit() else 0
+
+
+def parse_area(b):
+    """[(key, value)] of a valid settings block and its continuation offset; (None, 0) if not one"""
+    b = bytes(b)
+    if b[:4] != b"RFKV" or b[4] != 1:
+        return None, 0
+    hdr, n = b[5], struct.unpack_from("<H", b, 6)[0]
+    if hdr < HDR or hdr + n > SECTOR or zlib.crc32(b[hdr:hdr + n]) != struct.unpack_from("<I", b, 8)[0]:
+        return None, 0
+    out, at = [], 0
+    while at < n:
+        if n - at < 4:
+            return None, 0
+        k, ln = struct.unpack_from("<HH", b, hdr + at)
+        if ln > n - at - 4:
+            return None, 0
+        out.append((k, bytes(b[hdr + at + 4:hdr + at + 4 + ln])))
+        at += 4 + ln
+    return out, struct.unpack_from("<I", b, 12)[0]
+
+
+def build_area(entries, cont_off):
+    data = b"".join(struct.pack("<HH", k, len(v)) + v for k, v in entries)
+    if len(data) > ROOM:
+        raise CodeplugError(f"{len(data)} bytes of settings do not fit a block's {ROOM}")
+    return b"RFKV" + bytes([1, HDR]) + struct.pack("<HII", len(data), zlib.crc32(data), cont_off) + data + \
+        b"\xff" * (ROOM - len(data))
+
+
+def kv_size(entries):
+    return sum(4 + len(v) for _, v in entries)
+
+
+# ── records ──
+class System:
+    """A system record (channel-modes.md 7.1); P25 trunked's block (p25-codeplug.md 3) as fields, other types raw"""
+
+    def __init__(self, n, v=None):
+        self.n = n
+        v = bytearray(v or b"")
+        if len(v) < 28:
+            v += bytes(28 - len(v))
+        self.type, self.flags, self.sharing, self.idlen = v[0], v[1], v[2], v[3]
+        self.own_id = struct.unpack_from("<I", v, 4)[0]
+        self.fb_chan, self.fb_check = struct.unpack_from("<HH", v, 8)
+        self.name = name_str(v[12:28])
+        blk = bytes(v[28:])
+        self.raw_block = blk
+        if self.type == KIND_P25_TRUNK:
+            b = bytearray(blk) + bytes(max(0, 10 - len(blk)))
+            self.wacn = int.from_bytes(b[0:3], "little")
+            self.sysid = struct.unpack_from("<H", b, 3)[0]
+            nac = struct.unpack_from("<H", b, 5)[0]
+            self.nac = nac & 0xFFF if nac & 0x8000 else None
+            self.options, self.hold_s = b[7], b[8]
+            self.roam_dbm = struct.unpack_from("<b", b, 9)[0]
+            self.tail = bytes(b[10:]) if len(blk) > 10 else b""
+
+    @classmethod
+    def new_p25(cls, n, name):
+        s = cls(n, bytes([KIND_P25_TRUNK, 0, 0, 5]) + bytes(24))
+        s.name = name
+        s.wacn, s.sysid, s.nac = 0xFFFFFF, 0xFFFF, None
+        s.options, s.hold_s, s.roam_dbm, s.tail = OPT_SKIP_ENC, 2, 0, b""
+        return s
+
+    @property
+    def listen_only(self):
+        return not self.flags & SYS_TX
+
+    def encode(self):
+        head = bytes([self.type, self.flags & ~SYS_TX & 0xFF, self.sharing, self.idlen]) + \
+            struct.pack("<IHH", self.own_id, self.fb_chan, self.fb_check) + name_bytes(self.name)
+        if self.type != KIND_P25_TRUNK:
+            return head + self.raw_block
+        nac = 0 if self.nac is None else 0x8000 | (self.nac & 0xFFF)
+        return head + (self.wacn & 0xFFFFFF).to_bytes(3, "little") + struct.pack(
+            "<HHBBb", self.sysid & 0xFFFF, nac, self.options, self.hold_s, self.roam_dbm) + self.tail
+
+
+class Entry:
+    """A system entry (channel-modes.md 7.2)"""
+
+    def __init__(self, v):
+        v = bytes(v)
+        self.sys, self.cls, self.group, self.flags = v[0], v[1], v[2], v[3]
+        self.body = bytearray(v[4:])
+
+    def encode(self):
+        return bytes([self.sys, self.cls, self.group, self.flags]) + bytes(self.body)
+
+    # class 0 channel
+    @classmethod
+    def control(cls, sysn, rx_hz, tx_hz=0, chan=0, group=0):
+        return cls(bytes([sysn, CLS_CHANNEL, group, 1]) + struct.pack("<HII", chan, rx_hz, tx_hz))
+
+    @property
+    def is_control(self):
+        return self.cls == CLS_CHANNEL and self.flags & 1
+
+    def chan_fields(self):
+        b = bytes(self.body) + bytes(max(0, 10 - len(self.body)))
+        return struct.unpack_from("<HII", b, 0)
+
+    def set_chan_fields(self, chan, rx_hz, tx_hz):
+        tail = bytes(self.body[10:])
+        self.body = bytearray(struct.pack("<HII", chan, rx_hz, tx_hz) + tail)
+
+    # class 1 site
+    def site_fields(self):
+        b = bytes(self.body) + b"\xff\xff"
+        return b[0], b[1]
+
+    # class 2 plan row
+    def plan_fields(self):
+        b = bytes(self.body) + bytes(max(0, 18 - len(self.body)))
+        base, spacing, off, bw = struct.unpack_from("<IIiI", b, 0)
+        return base, spacing, off, bw, b[16], b[17]
+
+    @classmethod
+    def plan(cls, sysn, iden, base, spacing, off, bw, tdma=0, slots=0):
+        return cls(bytes([sysn, CLS_PLAN, iden, 0]) + struct.pack("<IIiIBB", base, spacing, off, bw, tdma, slots))
+
+    @classmethod
+    def site(cls, sysn, group, rfss=0xFF, site=0xFF):
+        return cls(bytes([sysn, CLS_SITE, group, 0, rfss, site]))
+
+
+class Channel:
+    def __init__(self, cp, n):
+        self.cp, self.n = cp, n
+        self.bitmap, self.addr = channel_addr(n)
+
+    @property
+    def used(self):
+        i = (self.n - 1) % CHANNELS_PER_BANK
+        return bool(self.cp.img[self.bitmap + i // 8] >> (i % 8) & 1)
+
+    @property
+    def rec(self):
+        return self.cp.img[self.addr:self.addr + CHANNEL_SIZE]
+
+    @property
+    def name(self):
+        return name_str(self.rec[0:16])
+
+    @property
+    def rx_hz(self):
+        return freq_hz(self.rec[0x10:0x14])
+
+    @property
+    def tx_hz(self):
+        return freq_hz(self.rec[0x14:0x18])
+
+    @property
+    def dmr(self):
+        return self.rec[0x18] == 1
+
+    @property
+    def rx_only(self):
+        return bool(self.rec[0x33] & 0x04)
+
+    @property
+    def contact(self):
+        return int.from_bytes(self.rec[0x2E:0x30], "little")
+
+    @property
+    def rx_list(self):
+        return self.rec[0x2B]
+
+    @property
+    def tag(self):
+        return self.cp.tags.get(self.n)
+
+    def live_tag(self):
+        """The tag when it is this channel's (its name check matches), else None"""
+        t = self.tag
+        if t is None or len(t) < 5 or t[0] in (0, 0xFF):
+            return None
+        return t if struct.unpack_from("<H", t, 2)[0] == name_check(self.name) else None
+
+    @property
+    def kind(self):
+        t = self.live_tag()
+        return t[0] if t else None
+
+    @property
+    def system(self):
+        t = self.live_tag()
+        return t[1] if t and t[1] != 0xFF else None
+
+    def params_at(self):
+        t = self.live_tag()
+        return 9 if t and t[4] & TAG_FALLBACK else 5
+
+    @property
+    def follow_all(self):
+        t = self.live_tag()
+        at = self.params_at()
+        return bool(t and len(t) > at and t[at] & FOLLOW_ALL)
+
+    def mode_text(self):
+        k = self.kind
+        if k:
+            return KIND_NAMES.get(k, f"kind {k}")
+        return "DMR" if self.dmr else "FM"
+
+
+def channel_addr(number):
+    i = number - 1
+    bank = i // CHANNELS_PER_BANK
+    bitmap = 0x3780 if bank == 0 else 0x9B1B0 + (bank - 1) * (16 + CHANNELS_PER_BANK * CHANNEL_SIZE)
+    return bitmap, bitmap + 16 + (i % CHANNELS_PER_BANK) * CHANNEL_SIZE
+
+
+# ── the codeplug ──
+class Codeplug:
+    def __init__(self, img):
+        self.img = bytearray(img)
+        if len(self.img) < IMAGE_SIZE:
+            self.img += b"\xff" * (IMAGE_SIZE - len(self.img))
+        first, off = parse_area(self.img[AREA:AREA + SECTOR])
+        if first is None:
+            first, off = [], 0
+            self.had_area = False
+        else:
+            self.had_area = True
+        cont = []
+        if off == CONT:
+            cont, _ = parse_area(self.img[CONT:CONT + SECTOR])
+            if cont is None:
+                raise CodeplugError("the settings area names a second block at 0xF000 that isn't valid")
+        seen, keys = set(), []
+        for k, v in first + cont:          # the firmware's view: the first block's copy of a key wins
+            if k not in seen:
+                seen.add(k)
+                keys.append((k, v))
+        self.systems = {}
+        self.entries = []
+        self.tags = {}
+        self.other = []
+        for k, v in keys:
+            if K_SYS <= k < K_SYS + 0xFF:
+                if v and v[0] not in (0, 0xFF):
+                    self.systems[k - K_SYS] = System(k - K_SYS, v)
+            elif K_ENT <= k < K_ENT + ENTRY_KEYS:
+                if len(v) >= 4:
+                    self.entries.append(Entry(v))
+            elif K_TAG <= k < K_TAG + CHANNELS_MAX:
+                self.tags[k - K_TAG + 1] = bytearray(v)
+            else:
+                self.other.append((k, v))
+        # entries of systems that are gone go (channel-modes.md 7.2)
+        self.entries = [e for e in self.entries if e.sys in self.systems]
+        self.dirty = False
+
+    @classmethod
+    def load(cls, path):
+        with open(path, "rb") as f:
+            return cls(f.read())
+
+    # ── channels ──
+    def channel(self, n):
+        return Channel(self, n)
+
+    def channels(self):
+        return [c for c in (Channel(self, n) for n in range(1, CHANNELS_MAX + 1)) if c.used]
+
+    def free_channel(self):
+        for n in range(1, CHANNELS_MAX + 1):
+            if not Channel(self, n).used:
+                return n
+        raise CodeplugError("all 1024 channels are in use")
+
+    def _set_used(self, n, used):
+        c = Channel(self, n)
+        i = (n - 1) % CHANNELS_PER_BANK
+        if used:
+            self.img[c.bitmap + i // 8] |= 1 << (i % 8)
+        else:
+            self.img[c.bitmap + i // 8] &= ~(1 << (i % 8)) & 0xFF
+
+    def _tag(self, n, kind, sysn, flags, params):
+        self.tags[n] = bytearray([kind, sysn]) + struct.pack("<H", name_check(Channel(self, n).name)) + \
+            bytes([flags]) + bytes(params)
+
+    def add_trunk_channel(self, name, sysn, contact=0, zone=None, follow_all=True):
+        """A new trunked channel on system sysn: the base record a receive-only DMR stand-in on the system's first
+        control channel (channel-modes.md 2.3), the tag kind 3, receive only"""
+        if sysn not in self.systems:
+            raise CodeplugError(f"no system {sysn}")
+        n = self.free_channel()
+        ccs = self.control_channels(sysn)
+        hz = ccs[0].chan_fields()[1] if ccs else 150000000
+        r = bytearray(CHANNEL_SIZE)
+        r[0:16] = name_bytes(name)
+        r[0x10:0x14] = bcd_freq(hz)
+        r[0x14:0x18] = bcd_freq(hz)
+        r[0x18] = 1                                 # DMR
+        r[0x20:0x24] = b"\xff\xff\xff\xff"
+        r[0x28] = 0x16
+        r[0x2C] = 1
+        r[0x2E:0x30] = contact.to_bytes(2, "little")
+        r[0x33] = 0x04                              # receive only
+        c = Channel(self, n)
+        self.img[c.addr:c.addr + CHANNEL_SIZE] = r
+        self._set_used(n, True)
+        self._tag(n, KIND_P25_TRUNK, sysn, 0, [FOLLOW_ALL if follow_all else 0])
+        if zone is not None:
+            self.zone_add(zone, n)
+        self.dirty = True
+        return n
+
+    def make_trunked(self, n, sysn, follow_all=True):
+        """An existing channel onto system sysn: its record made the receive-only DMR stand-in, a new tag"""
+        c = Channel(self, n)
+        a = c.addr
+        self.img[a + 0x18] = 1
+        self.img[a + 0x33] |= 0x04
+        ccs = self.control_channels(sysn)
+        if ccs:
+            hz = ccs[0].chan_fields()[1]
+            self.img[a + 0x10:a + 0x14] = bcd_freq(hz)
+            self.img[a + 0x14:a + 0x18] = bcd_freq(hz)
+        self._tag(n, KIND_P25_TRUNK, sysn, 0, [FOLLOW_ALL if follow_all else 0])
+        self.dirty = True
+
+    def set_channel_system(self, n, sysn):
+        t = Channel(self, n).live_tag()
+        if t is None:
+            raise CodeplugError(f"channel {n} is not a trunked channel")
+        t[1] = sysn
+        self.dirty = True
+
+    def set_follow_all(self, n, on):
+        c = Channel(self, n)
+        t = c.live_tag()
+        if t is None:
+            return False
+        at = c.params_at()
+        if len(t) <= at:
+            t += bytes(at + 1 - len(t))
+        t[at] = (t[at] | FOLLOW_ALL) if on else (t[at] & ~FOLLOW_ALL & 0xFF)
+        t[4] &= ~TAG_TX & 0xFF                     # receive only
+        self.dirty = True
+        return True
+
+    def rename_channel(self, n, name):
+        c = Channel(self, n)
+        live = c.live_tag() is not None
+        self.img[c.addr:c.addr + 16] = name_bytes(name)
+        if live:
+            struct.pack_into("<H", self.tags[n], 2, name_check(name))
+        self.dirty = True
+
+    def set_channel_contact(self, n, contact):
+        c = Channel(self, n)
+        self.img[c.addr + 0x2E:c.addr + 0x30] = contact.to_bytes(2, "little")
+        self.dirty = True
+
+    def delete_channel(self, n):
+        c = Channel(self, n)
+        self.img[c.addr:c.addr + CHANNEL_SIZE] = b"\xff" * CHANNEL_SIZE
+        self._set_used(n, False)
+        self.tags.pop(n, None)
+        for slot, _, members in self.zones():
+            if n in members:
+                self._zone_write(slot, [m for m in members if m != n])
+        self.dirty = True
+
+    # ── contacts ──
+    def contacts(self):
+        out = {}
+        for i in range(CONTACTS_MAX):
+            a = CONTACT_BASE + i * CONTACT_SIZE
+            r = self.img[a:a + CONTACT_SIZE]
+            if r[0] == 0xFF or r[0x14] == 0xFF:
+                continue
+            out[i + 1] = (name_str(r[0:16]), id_of(r[0x10:0x14]), r[0x14])
+        return out
+
+    def add_contact(self, name, tg, call_type=0):
+        for i, (nm, ident, t) in self.contacts().items():
+            if ident == tg and t == call_type:
+                return i
+        for i in range(CONTACTS_MAX):
+            a = CONTACT_BASE + i * CONTACT_SIZE
+            if self.img[a] == 0xFF or self.img[a + 0x14] == 0xFF:
+                self.img[a:a + CONTACT_SIZE] = name_bytes(name) + bcd_id(tg) + bytes([call_type, 0, 0, 0xFF])
+                self.dirty = True
+                return i + 1
+        raise CodeplugError("all 1024 contacts are in use")
+
+    def rx_lists(self):
+        """{n: (name, [contact indices])} of the RX group lists in use (open-firmware-cps.md 7.3.6)"""
+        out = {}
+        for i in range(76):
+            cnt = self.img[RXL_COUNTS + i]
+            if cnt in (0, 0xFF):
+                continue
+            a = RXL_DATA + 80 * i
+            members = []
+            for k in range(min(cnt - 1, 32)):
+                v = int.from_bytes(self.img[a + 16 + 2 * k:a + 18 + 2 * k], "little")
+                if v in (0, 0xFFFF):
+                    break
+                members.append(v)
+            out[i + 1] = (name_str(self.img[a:a + 16]), members)
+        return out
+
+    # ── zones ──
+    def zones(self):
+        if self.img[0x806F] > 4:
+            return []                               # the old 16-channel layout: not edited here
+        out = []
+        for z in range(ZONES_MAX):
+            if not self.img[ZONE_BITMAP + z // 8] & (1 << (z % 8)):
+                continue
+            base = ZONE_DATA + z * 0xB0
+            if self.img[base] == 0xFF:
+                continue
+            members = []
+            for k in range(80):
+                v = int.from_bytes(self.img[base + 16 + 2 * k:base + 18 + 2 * k], "little")
+                if v in (0, 0xFFFF):
+                    break
+                members.append(v)
+            out.append((z, name_str(self.img[base:base + 16]), members))
+        return out
+
+    def _zone_write(self, slot, members):
+        base = ZONE_DATA + slot * 0xB0
+        body = b"".join(m.to_bytes(2, "little") for m in members[:80])
+        self.img[base + 16:base + 0xB0] = body + bytes(160 - len(body))
+        self.dirty = True
+
+    def zone_add(self, slot, n):
+        for z, _, members in self.zones():
+            if z == slot:
+                if n in members:
+                    return
+                if len(members) >= 80:
+                    raise CodeplugError("that zone is full (80 channels)")
+                self._zone_write(slot, members + [n])
+                return
+        raise CodeplugError(f"no zone in slot {slot}")
+
+    def add_zone(self, name):
+        if self.img[0x806F] > 4 and any(self.img[ZONE_BITMAP + z // 8] & (1 << (z % 8)) for z in range(ZONES_MAX)):
+            raise CodeplugError("this codeplug uses the old 16-channel zone layout")
+        used = {z for z, _, _ in self.zones()}
+        for z in range(ZONES_MAX):
+            if z not in used:
+                base = ZONE_DATA + z * 0xB0
+                self.img[base:base + 0xB0] = name_bytes(name) + bytes(160)
+                self.img[ZONE_BITMAP + z // 8] |= 1 << (z % 8)
+                self.dirty = True
+                return z
+        raise CodeplugError("all 68 zones are in use")
+
+    # ── systems ──
+    def new_system(self, name):
+        for n in range(255):
+            if n not in self.systems:
+                self.systems[n] = System.new_p25(n, name)
+                self.dirty = True
+                return n
+        raise CodeplugError("all 255 systems are in use")
+
+    def delete_system(self, n, channels_too=False):
+        self.systems.pop(n, None)
+        self.entries = [e for e in self.entries if e.sys != n]
+        for ch in self.channels():
+            if ch.system == n and ch.kind:
+                if channels_too:
+                    self.delete_channel(ch.n)
+                else:
+                    self.tags.pop(ch.n, None)
+        self.dirty = True
+
+    def system_channels(self, n):
+        return [c for c in self.channels() if c.kind and c.system == n]
+
+    def _of(self, n, cls, control=None):
+        return [e for e in self.entries if e.sys == n and e.cls == cls and
+                (control is None or bool(e.is_control) == control)]
+
+    def control_channels(self, n):
+        return self._of(n, CLS_CHANNEL, True)
+
+    def sites(self, n):
+        return self._of(n, CLS_SITE)
+
+    def plan_rows(self, n):
+        return self._of(n, CLS_PLAN)
+
+    def replace(self, n, cls, new, control=None):
+        """System n's entries of a class swapped for new, kept where the first of them stood"""
+        old = self._of(n, cls, control)
+        rest = [e for e in self.entries if e not in old]
+        at = self.entries.index(old[0]) if old else len(rest)
+        self.entries = rest[:at] + list(new) + rest[at:]
+        self.dirty = True
+
+    # ── space ──
+    def layout(self):
+        """(first block keys, second block keys) as save() writes them"""
+        rest = [(K_SYS + n, s.encode()) for n, s in sorted(self.systems.items())]
+        rest += [(K_TAG + n - 1, bytes(t)) for n, t in sorted(self.tags.items())]
+        rest += list(self.other)
+        rest.sort(key=lambda kv: kv[0])
+        ents = sorted(self.entries, key=lambda e: e.sys)       # each system's order kept (a stable sort)
+        if len(ents) > ENTRY_KEYS:
+            raise CodeplugError(f"{len(ents)} system entries: the format has {ENTRY_KEYS} keys for them")
+        moved = [(K_ENT + i, e.encode()) for i, e in enumerate(ents)]
+        second = []
+        for kv in moved:
+            if kv_size(second) + 4 + len(kv[1]) <= ROOM:
+                second.append(kv)
+            else:
+                rest.append(kv)
+        if kv_size(rest) > ROOM:
+            raise CodeplugError(f"the settings need {kv_size(rest) + kv_size(second)} bytes; the two blocks hold "
+                                f"{2 * ROOM}")
+        return rest, second
+
+    def usage(self):
+        try:
+            a, b = self.layout()
+            return {"first": HDR + kv_size(a), "second": HDR + kv_size(b), "block": SECTOR,
+                    "entries": len(self.entries), "entry_keys": ENTRY_KEYS, "ok": True}
+        except CodeplugError as e:
+            return {"ok": False, "error": str(e), "entries": len(self.entries), "entry_keys": ENTRY_KEYS}
+
+    # ── saving ──
+    def image(self):
+        first, second = self.layout()
+        img = bytearray(self.img)
+        img[AREA:AREA + SECTOR] = build_area(first, CONT if second else 0)
+        img[CONT:CONT + SECTOR] = build_area(second, 0) if second else b"\xff" * SECTOR
+        # The radio's view of the result must be what was meant
+        again = Codeplug(img)
+        assert {n: s.encode() for n, s in again.systems.items()} == {n: s.encode() for n, s in self.systems.items()}
+        assert sorted(e.encode() for e in again.entries) == sorted(e.encode() for e in self.entries)
+        assert {n: bytes(t) for n, t in again.tags.items()} == {n: bytes(t) for n, t in self.tags.items()}
+        return img
+
+    def save(self, path):
+        img = self.image()
+        with open(path, "wb") as f:
+            f.write(img)
+        self.dirty = False
+        return img
+
+
+def mhz(hz):
+    return f"{hz / 1e6:.5f}".rstrip("0").rstrip(".") if hz else ""
+
+
+def parse_mhz(s):
+    s = s.strip().lower().replace("mhz", "").strip()
+    if not s:
+        return 0
+    v = float(s)
+    return int(round(v * 1e6)) if v < 10000 else int(round(v))
