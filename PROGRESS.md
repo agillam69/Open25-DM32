@@ -22,15 +22,23 @@ copying or moving this repository. Making the repository private does not change
 ## Repository baseline and migration
 
 Work started on `fix/trunk-rx-group-list` at `cca83e3`. It already contained the receive-only trunking and dev16
-work described below. The owner requested merging this work into the public fork's `main` and creating a new
-**private** repository named `agillam69/Open25-Radio-Console` for continued development. Preserve the public fork,
-source history, and Phase 2 research branches; do not force-push or delete them.
+work described below. Implementation and handover commit `9f03ae8` was pushed to that work branch and fast-forwarded
+into `agillam69/Open25-DM32` on `main`, as explicitly selected by the owner. No history was rewritten.
 
-The intended remote layout after migration is `origin` for the private development repository and `fork` for
-`agillam69/Open25-DM32`. Changing remotes does not require deleting or physically moving the working directory.
-The existing checkout is also the running console's source path, so a physical move would require an explicitly
-coordinated restart. Check Git remotes and GitHub visibility to verify migration rather than assuming it completed
-because this document describes the requested layout.
+On December 1, 2026, `agillam69/Open25-Radio-Console` was created as a standalone repository and verified **PRIVATE**
+through GitHub. The public fork was preserved. The complete reachable history for `main`, `fix/trunk-rx-group-list`,
+`feature/p25-trunking`, `feature/p25-phase2`, and `feature/p25-phase2-dev12` was pushed to the private repository,
+along with the seven existing source tags. Phase 2 branches were preserved, not merged into the application.
+GitHub issues, pull requests, release assets, repository secrets, and local radio data were not migrated.
+
+The verified remote layout is `origin` for the private development repository and `fork` for
+`agillam69/Open25-DM32`. Local `main` tracks `origin/main`, and GitHub CLI resolves this checkout to the private
+repository. Both main branches contain the documented implementation; subsequent personal development should
+normally be pushed only to the private origin unless the owner requests another public sync.
+
+The working directory was deliberately not deleted or physically moved. It is also the running console's source
+path, so a physical move would require an explicitly coordinated restart. The console and local data remain in
+place; only the Git development destination changed. License and attribution files were preserved.
 
 ## Inherited firmware work, not revalidated in this session
 
