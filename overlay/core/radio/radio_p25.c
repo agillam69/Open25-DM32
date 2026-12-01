@@ -378,7 +378,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 		c->flags |= P25_FOLLOW_TX;
 	if (l->sys.options & P25_TSYS_NO_REG)
 		c->flags |= P25_FOLLOW_NO_REG;
-	c->linger_ms = 2000;	// Open25: a conversation's next transmission is heard from its start
+	c->linger_ms = (l->sys.options & P25_TSYS_LINGER) ? 2000u : 0u;	// Open25: the next transmission from its start
 	t->mot_auto = (l->sys.options & P25_TSYS_MOTOROLA) != 0;
 	t->t_cc = 0;
 	if (l->sys.options & P25_TSYS_SITE_SCAN)

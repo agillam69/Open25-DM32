@@ -156,11 +156,11 @@
       "mode": "100644"
     },
     "core/p25/p25_codeplug.c": {
-      "sha256": "458fb0e8153c025487e4933a99ecb9b15f85b482ea48eb1e52a25beaddd1bc7f",
+      "sha256": "1bef919674bab552b1f8555551dca9b8b373c702fad49d271a18e63d8ee8045b",
       "mode": "100644"
     },
     "core/p25/p25_codeplug.h": {
-      "sha256": "98e5e05ecd485f9937aae4b13a2a896bdb2c40e816eed8c29b3088657fd0c5f9",
+      "sha256": "b46033547f1f7f54206030b2a670521006980efa96bd23ec96fd7db20d6cdf7c",
       "mode": "100644"
     },
     "core/p25/p25_engine.c": {
@@ -216,7 +216,7 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "929be4f4a64b0bf9fd35dac1a174282d5ba47cc9b9c7ac6299a3c469603fd96c",
+      "sha256": "1b78946bdc01966d8942bf02c9f5507434a1c090a4db044477dc631fbfd2f361",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
@@ -356,7 +356,7 @@
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
-      "sha256": "9b6ab7bac6b11278d96896693cb3e3d473ad0ac30ed4061be674472e9538ecb4",
+      "sha256": "62e2ff065d49eb3cbafdf256e724522498057b511e3e07f7dcc9a15039a95a95",
       "mode": "100644"
     },
     "tests/host/p25TxPolicyTest.c": {

@@ -70,6 +70,7 @@ bool p25_conv_save(uint16_t number, const channel_t *ch, const p25_conv_t *conv)
 #define P25_CP_SYSID_ANY	0xFFFFu
 #define P25_TSYS_SKIP_ENC	0x01u	// options: skip encrypted calls
 #define P25_TSYS_PLAN_ONLY	0x02u	// options: use only the programmed identifier plan
+#define P25_TSYS_LINGER		0x20u	// Open25 options: stay 2 s on a group call's voice channel for the next transmission
 #define P25_TSYS_MOTOROLA	0x10u	// Open25 options: read Motorola grants, link control and regroups (on a while after
 					// a control channel is held)
 #define P25_TSYS_SITE_SCAN	0x08u	// Open25 options: scan the sites heard while idle (receive only)

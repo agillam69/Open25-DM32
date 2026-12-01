@@ -223,7 +223,7 @@ class Editor(tk.Tk):
         form = ttk.LabelFrame(right, text="System", padding=6)
         form.pack(fill="x")
         self.sv = {k: tk.StringVar() for k in ("name", "wacn", "sysid", "nac", "hold", "roam", "own")}
-        self.sb = {k: tk.BooleanVar() for k in ("skip_enc", "plan_only", "no_reg", "site_scan", "motorola")}
+        self.sb = {k: tk.BooleanVar() for k in ("skip_enc", "plan_only", "no_reg", "site_scan", "motorola", "linger")}
         rows = [("Name", "name", 18), ("WACN (hex, blank = any)", "wacn", 8), ("System ID (hex, blank = any)", "sysid", 6),
                 ("Control channel NAC (hex, blank = any)", "nac", 6), ("Hold after a call (s)", "hold", 4),
                 ("Change site below (dBm, 0 = radio's)", "roam", 4), ("Unit ID on this system (0 = radio's)", "own", 10)]
@@ -240,6 +240,8 @@ class Editor(tk.Tk):
             row=r, column=3, sticky="w")
         ttk.Checkbutton(form, text="Motorola system: grants, patches (dev16+)", variable=self.sb["motorola"]).grid(
             row=r + 2, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(form, text="Stay on the voice channel for replies (dev16+)", variable=self.sb["linger"]).grid(
+            row=r + 2, column=2, columnspan=2, sticky="w")
         ttk.Label(form, text="Listen only: this editor never turns transmit on.", foreground="#666").grid(
             row=r + 1, column=0, columnspan=3, sticky="w", pady=(4, 0))
         ttk.Button(form, text="Apply", command=self.apply_system).grid(row=r + 1, column=3, sticky="e")
@@ -380,6 +382,7 @@ class Editor(tk.Tk):
             self.sb["no_reg"].set(bool(s.options & M.OPT_NO_REG))
             self.sb["site_scan"].set(bool(s.options & M.OPT_SITE_SCAN))
             self.sb["motorola"].set(bool(s.options & M.OPT_MOTOROLA))
+            self.sb["linger"].set(bool(s.options & M.OPT_LINGER))
         for i, e in enumerate(self.cp.control_channels(n)):
             chan, rx, tx = e.chan_fields()
             self.cc_tree.insert("", "end", iid=str(i), values=(
@@ -467,7 +470,7 @@ class Editor(tk.Tk):
                 s.roam_dbm = max(-128, min(0, int(self.sv["roam"].get() or 0)))
                 s.options = (M.OPT_SKIP_ENC if self.sb["skip_enc"].get() else 0) | \
                     (M.OPT_PLAN_ONLY if self.sb["plan_only"].get() else 0) | \
-                    (M.OPT_NO_REG if self.sb["no_reg"].get() else 0) |                     (M.OPT_SITE_SCAN if self.sb["site_scan"].get() else 0) |                     (M.OPT_MOTOROLA if self.sb["motorola"].get() else 0)
+                    (M.OPT_NO_REG if self.sb["no_reg"].get() else 0) |                     (M.OPT_SITE_SCAN if self.sb["site_scan"].get() else 0) |                     (M.OPT_MOTOROLA if self.sb["motorola"].get() else 0) |                     (M.OPT_LINGER if self.sb["linger"].get() else 0)
         except ValueError as e:
             messagebox.showerror("System", str(e), parent=self)
             return
