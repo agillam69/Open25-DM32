@@ -1681,8 +1681,15 @@ static void testMotorolaPatch(void)
 				 .iden_set = 0x0002, .iden = idens };
 	uint8_t b[P25_TSBK_BYTES];
 	p25_tsbk_t m;
+	uint32_t seen[2], blocks, grants, blocks0, grants0;
 
+	p25_tsbk_motorola_stats(seen, &blocks0, &grants0);
 	mot_block(b, P25_OP_GRP_V_GRANT, P25_MOT_GRG_GRANT, 0x100A, 30514, 0, 0, 0);
+	CHECK(!p25_tsbk_motorola_on() && !p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_MFR, "off at start: a "
+	      "manufacturer's block");
+	p25_tsbk_motorola_stats(seen, &blocks, &grants);
+	CHECK((seen[0] & (1u << P25_MOT_GRG_GRANT)) && blocks == blocks0 + 1 && grants == grants0, "heard, not read");
+	p25_tsbk_motorola(true);
 	CHECK(p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_GRANT && m.opcode == P25_OP_GRP_V_GRANT && m.mfid == 0x90 &&
 	      m.u.grant.ch == 0x100A && m.u.grant.tg == 30514 && m.u.grant.src == 0x1234 && m.u.grant.has_svc,
 	      "Motorola patch grant read as a group grant");
@@ -1708,8 +1715,7 @@ static void testMotorolaPatch(void)
 	mot_block(b, P25_OP_GRP_V_GRANT, P25_MOT_GRG_GRANT, 0x100A, 30514, 0, 0, 0);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 30514 && tunes[ntunes - 1].hz == HZ_VA &&
-	      view(&f).grants == 1 && view(&f).mot_grants == 1 && view(&f).mot_ops[0] == (1u << P25_MOT_GRG_GRANT),
-	      "a patch's call followed, the Motorola block recorded");
+	      view(&f).grants == 1, "a patch's call followed");
 	retune(&f);
 	unit_duid(&f, P25_DUID_TDU);
 	retune(&f);
@@ -1718,6 +1724,9 @@ static void testMotorolaPatch(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).enc_skip == 1, "an encrypted patch is skipped");
 	p25_follow_end(&f);
+	p25_tsbk_motorola_stats(seen, &blocks, &grants);
+	CHECK(grants == grants0 + 4 && (seen[0] & 0x2Cu) == 0x2Cu, "grants read counted (%u)", (unsigned)(grants - grants0));
+	p25_tsbk_motorola(false);
 }
 
 // Random input: never a crash, never a tune to nothing

@@ -124,6 +124,22 @@ static int16_t offset(uint32_t sign, uint32_t mag)
 	return (int16_t)(sign ? (int32_t)mag : -(int32_t)mag);
 }
 
+// Open25: the Motorola grants' switch and what was heard (read and written by the provider's task and the debug link's;
+// single words, a torn read only skews a count)
+static volatile bool mot_on;
+static volatile uint32_t mot_seen[2], mot_blocks, mot_grants;
+
+void p25_tsbk_motorola(bool on) { mot_on = on; }
+bool p25_tsbk_motorola_on(void) { return mot_on; }
+
+void p25_tsbk_motorola_stats(uint32_t seen[2], uint32_t *blocks, uint32_t *grants)
+{
+	seen[0] = mot_seen[0];
+	seen[1] = mot_seen[1];
+	*blocks = mot_blocks;
+	*grants = mot_grants;
+}
+
 bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 {
 	memset(m, 0, sizeof *m);
@@ -132,13 +148,18 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
 	m->opcode = blk[0] & 0x3F;
 	m->mfid = blk[1];
 	// 0x00 is the standard's; 0x01 is taken as the same table (unverified)
-	if (m->mfid == P25_MFID_MOTOROLA && !m->prot &&
+	if (m->mfid == P25_MFID_MOTOROLA) {
+		mot_seen[m->opcode / 32u] |= 1u << (m->opcode % 32u);
+		mot_blocks++;
+	}
+	if (mot_on && m->mfid == P25_MFID_MOTOROLA && !m->prot &&
 	    (m->opcode == P25_MOT_GRG_GRANT || m->opcode == P25_MOT_GRG_UPDT)) {
 		// Open25: a Motorola system grants a patched talk group's calls with its own grant and update, laid out as
 		// the standard's group grant and update, the supergroup in the talk group's place (OP25 and SDRTrunk read
 		// them so). Read as those: a scanner that follows every group, or the supergroup, hears the patch
 		bool grant = m->opcode == P25_MOT_GRG_GRANT;
 
+		mot_grants++;
 		m->opcode = grant ? P25_OP_GRP_V_GRANT : P25_OP_GRP_V_UPDT;
 		m->kind = P25_TSBK_GRANT;
 		if (grant) {

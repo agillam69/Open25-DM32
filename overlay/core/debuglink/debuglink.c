@@ -870,6 +870,10 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 	case DL_CMD_SPK_TAP:
 		return spk_tap_cmd(req, len, out, cap);
 #endif
+#if CONFIG_SPK_TAP && CONFIG_P25_TRUNK
+	case DL_CMD_P25_MOT:
+		return p25_mot_cmd(req, len, out, cap);
+#endif
 	case DL_CMD_CODEPLUG:
 #if CONFIG_CPS_FAST
 		return cps_fast_cmd(req, len, out, cap, hal_millis());

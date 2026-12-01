@@ -145,6 +145,30 @@ static void arm(void)
 	}
 }
 
+#if CONFIG_P25_TRUNK
+#include "p25/p25_tsbk.h"
+
+size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+{
+	uint32_t seen[2], blocks, grants;
+
+	if (len < 1 || req[0] > 2 || cap < 18) {
+		out[0] = DL_ST_BAD_ARG;
+		return 1;
+	}
+	if (req[0] != 0)
+		p25_tsbk_motorola(req[0] == 1);
+	p25_tsbk_motorola_stats(seen, &blocks, &grants);
+	out[0] = DL_ST_OK;
+	out[1] = p25_tsbk_motorola_on() ? 1u : 0u;
+	put32(out + 2, seen[0]);
+	put32(out + 6, seen[1]);
+	put32(out + 10, blocks);
+	put32(out + 14, grants);
+	return 18;
+}
+#endif
+
 size_t spk_tap_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	if (len < 1 || cap < 16) {

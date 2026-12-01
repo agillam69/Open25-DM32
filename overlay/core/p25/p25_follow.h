@@ -166,8 +166,6 @@ typedef struct {
 	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
 		 wrong_call;
 	uint16_t scans;		// Open25: site scan moves
-	uint32_t mot_ops[2];	// Open25: bit n: a Motorola (MFID 0x90) block of opcode n was heard
-	uint16_t mot_grants;	// Open25: Motorola patch grants and updates read
 	uint8_t heard;		// Open25: control channels heard (site scan's candidates)
 	uint8_t op[P25_OPCODES];	// blocks of the standard's table by opcode (saturating at 255)
 	// The transmit side

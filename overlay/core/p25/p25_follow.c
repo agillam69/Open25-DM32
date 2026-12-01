@@ -9,9 +9,9 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-// Open25: 544 (upstream 480): the site scan's heard list and times, the Motorola block record; this fork builds for the DM-32UV only, whose
+// Open25: 512 (upstream 480): the site scan's heard list and times; this fork builds for the DM-32UV only, whose
 // vocoder lend (radio_p25.c) is checked on its own
-_Static_assert(sizeof(p25_follow_t) <= 544, "the trunking follower grew past its budget");
+_Static_assert(sizeof(p25_follow_t) <= 512, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -699,10 +699,6 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			hunt_next(f, now);
 		return;
 	}
-	if (m.mfid == P25_MFID_MOTOROLA)
-		f->view.mot_ops[(blk[0] & 0x3F) / 32u] |= 1u << ((blk[0] & 0x3F) % 32u);
-	if (m.kind == P25_TSBK_GRANT && m.mfid == P25_MFID_MOTOROLA)
-		count(&f->view.mot_grants);
 	if (m.kind == P25_TSBK_MFR) {
 		count(&f->view.mfr);
 	} else if (f->view.op[m.opcode] != UINT8_MAX) {

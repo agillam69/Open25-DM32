@@ -87,6 +87,11 @@ enum { P25_RV_ACCEPT, P25_RV_FAIL, P25_RV_DENY, P25_RV_REFUSED };
 #define P25_MFID_MOTOROLA	0x90
 #define P25_MOT_GRG_GRANT	0x02	// Open25: Motorola's patch (supergroup) voice grant: the group grant's layout
 #define P25_MOT_GRG_UPDT	0x03	// ... and its update: the group update's layout
+// Open25: whether those are read as grants: off at start (a switch the debug link sets while the radio runs; a
+// restart turns it off again). Motorola blocks heard are counted either way: bit n of seen, opcode n
+void p25_tsbk_motorola(bool on);
+bool p25_tsbk_motorola_on(void);
+void p25_tsbk_motorola_stats(uint32_t seen[2], uint32_t *blocks, uint32_t *grants);
 
 // A voice grant, any of its forms. Group: tg; unit to unit: dst. src 0 where the form has none. The update form names
 // two grants: ch2 / tg2 (ch2 0: none)

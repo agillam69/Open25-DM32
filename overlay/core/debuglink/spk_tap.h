@@ -28,4 +28,9 @@ enum {
 const hal_audio_t *spk_tap_wrap(const hal_audio_t *hw);
 size_t spk_tap_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 
+// Open25: command 0x27, the Motorola grants' switch (p25_tsbk_motorola). Request: op (0 status, 1 on, 2 off).
+// Reply: status, on (1), seen (8: two LE words, bit n opcode n), Motorola blocks (4), grants read (4)
+#define DL_CMD_P25_MOT	0x27
+size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
+
 #endif
