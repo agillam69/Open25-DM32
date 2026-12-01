@@ -402,12 +402,26 @@ void p25_ldu_voice_put(uint8_t *unit, uint8_t n, const uint8_t imbe[P25_IMBE_BYT
 }
 
 // ── Link control words (5.5, figure 5-6) ──
+// Open25: Motorola's group voice link control (MFID 0x90, LCF 0: a regrouped call's, the supergroup in the talk
+// group's place, the standard group layout as OP25 reads it) read as a group's, while the Motorola switch is on
+// (p25_tsbk_motorola, which sets this one too)
+void p25_lc_motorola(bool on);
+static volatile bool lc_mot;
+
+void p25_lc_motorola(bool on) { lc_mot = on; }
+
 bool p25_lc_parse(const uint8_t raw[P25_LC_BYTES], p25_lc_t *lc)
 {
 	memset(lc, 0, sizeof(*lc));
 	lc->lcf = raw[0];
 	lc->mfid = raw[1];
 	lc->src = ((uint32_t)raw[6] << 16) | ((uint32_t)raw[7] << 8) | raw[8];
+	if (lc->mfid == 0x90 && lc_mot && lc->lcf == P25_LCF_GROUP) {
+		lc->encrypted = (raw[2] & 0x40) != 0;
+		lc->emergency = (raw[2] & 0x80) != 0;
+		lc->tgid = (uint16_t)((raw[4] << 8) | raw[5]);
+		return true;
+	}
 	if (lc->mfid != 0)
 		return false;		// a manufacturer's own format
 	lc->encrypted = (raw[2] & 0x40) != 0;

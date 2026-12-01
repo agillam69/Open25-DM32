@@ -1689,6 +1689,21 @@ static void testMotorolaPatch(void)
 	      "manufacturer's block");
 	p25_tsbk_motorola_stats(seen, &blocks, &grants);
 	CHECK((seen[0] & (1u << P25_MOT_GRG_GRANT)) && blocks == blocks0 + 1 && grants == grants0, "heard, not read");
+	{
+		// Motorola's group voice link control: a group's while the switch is on
+		uint8_t raw[P25_LC_BYTES] = { 0x00, 0x90, 0x00, 0x00, 0x27, 0x11, 0x12, 0x34, 0x56 };
+		p25_lc_t lc;
+
+		CHECK(!p25_lc_parse(raw, &lc) && lc.mfid == 0x90, "Motorola LC: a manufacturer's while off");
+		p25_tsbk_motorola(true);
+		CHECK(p25_lc_parse(raw, &lc) && lc.tgid == 10001 && lc.src == 0x123456 && !lc.encrypted,
+		      "Motorola group LC read as a group's (tg %u)", lc.tgid);
+		raw[2] = 0x40;
+		CHECK(p25_lc_parse(raw, &lc) && lc.encrypted, "its protection bit kept");
+		raw[0] = 0x03;
+		CHECK(!p25_lc_parse(raw, &lc), "another Motorola LC format stays a manufacturer's");
+		p25_tsbk_motorola(false);
+	}
 	p25_tsbk_motorola(true);
 	CHECK(p25_tsbk_parse(b, &m) && m.kind == P25_TSBK_GRANT && m.opcode == P25_OP_GRP_V_GRANT && m.mfid == 0x90 &&
 	      m.u.grant.ch == 0x100A && m.u.grant.tg == 30514 && m.u.grant.src == 0x1234 && m.u.grant.has_svc,

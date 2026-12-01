@@ -129,7 +129,13 @@ static int16_t offset(uint32_t sign, uint32_t mag)
 static volatile bool mot_on;
 static volatile uint32_t mot_seen[2], mot_blocks, mot_grants;
 
-void p25_tsbk_motorola(bool on) { mot_on = on; }
+void p25_lc_motorola(bool on);	// p25_unit.c: the link control's half of the switch
+
+void p25_tsbk_motorola(bool on)
+{
+	mot_on = on;
+	p25_lc_motorola(on);
+}
 bool p25_tsbk_motorola_on(void) { return mot_on; }
 
 void p25_tsbk_motorola_stats(uint32_t seen[2], uint32_t *blocks, uint32_t *grants)
