@@ -1148,9 +1148,15 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 			// "TG 10001 Z1 C…", "TG 10001"
 			bool unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
 			const char *nm = v->p25.named_dst == v->p25.dst ? v->p25.dst_name : "";
-			int ax = gfx_text_width(f, GLYPH_ARROW);
-			size_t room = ax < gfx_width() ? (size_t)((gfx_width() - ax) / f->w) : 0;
-			sb_talk_alts(&b, v->p25.dst, unit, nm, "", room, label_first);
+			if (nm[0] != '\0' && !ui_name_is_id(nm, v->p25.dst, unit)) {
+				int ax = gfx_text_width(f, GLYPH_ARROW);
+				size_t room = ax < gfx_width() ? (size_t)((gfx_width() - ax) / f->w) : 0;
+				sb_talk_alts(&b, v->p25.dst, unit, nm, "", room, label_first);
+			} else {
+				sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
+				sb_str(&b, unit ? " ID " : " TG ");
+				sb_u32(&b, v->p25.dst, 1);
+			}
 #else
 			sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
 			sb_str(&b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
@@ -2135,7 +2141,7 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 // talk group is on the talk line. False with no caller yet (the link control not read): air_call_line then
 static bool air_from_line(const air_call_t *c, const font_t *f, int y)
 {
-	if (!c->played || c->src == 0)
+	if (!c->played || c->enc || c->src == 0)
 		return false;
 	char buf[80], fit[48];
 	sbuf_t b;
@@ -2147,7 +2153,7 @@ static bool air_from_line(const air_call_t *c, const font_t *f, int y)
 #endif
 	sb_str(&b, TEXT_ALT_OPEN);
 	sb_str(&b, TR(MSG_BODY_FROM, "From "));
-	if (nm[0] != ' ') {
+	if (nm[0] != '\0') {
 		sb_str(&b, nm);
 		sb_chr(&b, ' ');
 		sb_u32(&b, c->src, 1);
@@ -2166,19 +2172,6 @@ static bool air_from_line(const air_call_t *c, const font_t *f, int y)
 	gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
 	gfx_text(f, 0, y, fit, ui_col.rx);
 	return true;
-}
-
-// The signal as a small meter line: the meter, then "-87 dBm" at the right
-static void signal_line(const font_t *f, int y, int16_t dbm)
-{
-	char buf[16];
-	sbuf_t b;
-	sb_init(&b, buf, sizeof buf);
-	sb_i32(&b, dbm);
-	sb_str(&b, " dBm");
-	int w = gfx_width(), tw = gfx_text_width(f, buf);
-	gfx_text(f, w - tw, y, buf, ui_col.fg);
-	draw_meter(0, y + f->h / 4, w - tw - f->w, f->h / 2, dbm);
 }
 #endif
 
@@ -2203,10 +2196,10 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_AIR
 		air_call_t ac;
 		bool air_rx = air_call(v, &ac);
-		// Open25: a call that plays with its caller known: the caller big, the signal under it
-		if (air_rx && air_from_line(&ac, big, y)) {
-			if (two)
-				signal_line(sm, y2, v->rssi_dbm);
+		// Open25: a call that plays with its caller known: the caller big (in place of the meter; the status strip
+		// keeps the signal), who calls where under it
+		if (two && air_rx && air_from_line(&ac, big, y)) {
+			air_call_line(&ac, sm, y2);	// "ID 315533 > TG 10001": the talk group under the caller
 			break;
 		}
 		if (!two && air_rx) {
@@ -2319,7 +2312,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 				sb_chr(&l, ' ');
 				sb_str(&l, TR(MSG_BODY_FROM, "From "));
 				sb_u32(&l, v->p25.named_src, 1);
-				if (v->p25.src_name[0] != ' ' &&
+				if (v->p25.src_name[0] != '\0' &&
 				    !ui_name_is_id(v->p25.src_name, v->p25.named_src, true)) {
 					sb_chr(&l, ' ');
 					sb_str(&l, v->p25.src_name);
