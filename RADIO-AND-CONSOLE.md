@@ -31,7 +31,11 @@ FRV are Phase 2; CFA is Phase 1.
 | Who is talking: radio ID names (`data/radio_ids.csv`) | `radio_console.py` |
 | Trunk log: calls, sites, refusals, patches (`logs/`) | `radio_console.py` |
 | P25 frequency scan (VFO sweep) | `radio_console.py` |
-| Phase 2 (TDMA) decode on the PC (in progress) | `tools/p25p2/p2pc.py` |
+| Call history: talk group, name, talker, length; double click plays the recording | `radio_console.py` (Calls panel) |
+| Call recording: one WAV per call, `recordings/<date>/`, index `recordings/calls.csv`; all calls, only listed talk groups, or all but them; shortest kept | `radio_console.py` (Record menu, Settings > Recording) |
+| Settings: audio output and buffer, screen zoom and refresh (normal / slow / off), keypad, history, always on top | `radio_console.py` (Console > Settings) |
+| Phase 2 (TDMA) decode on the PC: plays and records like the rest; needs the Phase 2 firmware build | `radio_console.py` (Phase 2 menu), or `tools/p25p2/p2pc.py` alone |
+| The console as one program, no Python needed: `Open25Console.exe` (`--selftest` checks its parts) | `tools/build_console_exe.py` |
 | Codeplug: read, edit systems / channels / zones, write | `codeplug_editor.py` |
 | Firmware updates | `rfoundry flash` |
 

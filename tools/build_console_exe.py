@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Open25-DM32 Contributors
+"""Build the radio console as one Windows program, Open25Console.exe (PyInstaller).
+
+    python tools/build_console_exe.py [--out C:/o25/dist] [--rfoundry-tools C:/o25/upstream/tools]
+
+Bundled: the console, RadioFoundry's rfoundry_debug.py (the debug link), pyserial, numpy, sounddevice, and the Phase 2
+decoder (tools/p25p2: p2pc.py, p2model.py, ambe.py, and p2mbe.dll when it has been built there). Not bundled: the
+talk group lists and radio names (data/), logs, recordings and settings: the exe uses OPEN25_HOME, else C:/o25 when it
+exists, else its own folder. Run "Open25Console.exe --selftest" to check the parts load (logs/selftest.txt).
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default="C:/o25/dist")
+    ap.add_argument("--work", default="C:/o25/build-exe")
+    ap.add_argument("--rfoundry-tools", default="C:/o25/upstream/tools")
+    a = ap.parse_args()
+    p2 = HERE / "p25p2"
+    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "Open25Console",
+           "--paths", a.rfoundry_tools, "--hidden-import", "rfoundry_debug",
+           "--hidden-import", "serial.tools.list_ports", "--hidden-import", "sounddevice", "--hidden-import", "numpy",
+           "--distpath", a.out, "--workpath", a.work, "--specpath", a.work]
+    for f in ("p2pc.py", "p2model.py", "ambe.py"):
+        cmd += ["--add-data", f"{p2 / f};p25p2"]
+    dll = p2 / "p2mbe.dll"
+    if dll.is_file():
+        cmd += ["--add-binary", f"{dll};p25p2"]
+    else:
+        print("note: tools/p25p2/p2mbe.dll is not built: the exe will have no Phase 2 voice")
+    cmd.append(str(HERE / "radio_console.py"))
+    sys.exit(subprocess.call(cmd))
+
+
+if __name__ == "__main__":
+    main()

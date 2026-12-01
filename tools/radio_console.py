@@ -12,6 +12,14 @@ RF chip routes itself. Receive only: the console has no PTT.
 
 Needs pyserial, numpy and sounddevice, and RadioFoundry's tools/rfoundry_debug.py (found in build/upstream/tools,
 C:/o25/upstream/tools, or --rfoundry-tools).
+
+Console features (none of them change the radio or its codeplug):
+  * Calls: a history of the calls heard (talk group, name, talker, length); each can be recorded to its own WAV
+    (recordings/<date>/, with calls.csv as the index): all calls, or only / all but listed talk groups.
+  * Phase 2 (TDMA): with firmware that has the Phase 2 slot tap (the Phase 2 build), the PC decodes the radio's
+    two-slot voice channels (tools/p25p2, mbelib as p2mbe.dll) and plays and records them like the rest.
+  * Settings (Console > Settings): recording, audio output and buffer, screen zoom and refresh, panels, Phase 2.
+    Kept in console_settings.json beside the logs.
 """
 from pathlib import Path
 import argparse
@@ -24,12 +32,26 @@ import time
 import tkinter as tk
 
 ROOT = Path(__file__).resolve().parents[1]
+FROZEN = getattr(sys, "frozen", False)
+BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+
+
+def home():
+    """Where data/, logs/, recordings/ and the settings live: OPEN25_HOME, else beside this script (for the exe:
+    C:/o25 when that folder exists, else beside the exe)"""
+    import os
+    if os.environ.get("OPEN25_HOME"):
+        return Path(os.environ["OPEN25_HOME"])
+    if FROZEN:
+        return Path("C:/o25") if Path("C:/o25").is_dir() else Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
 
 CMD_SPK_TAP = 0x25
 CMD_P25_MOT = 0x27     # Motorola grants switch (r15-trunk-dev13+): op 0 status, 1 on, 2 off
 TAP_START, TAP_READ, TAP_STOP = 1, 2, 3
 TAP_REC = 4 + 2 + 1 + 80
 RATE = 8000
+QUIET = 300            # a speaker block whose peak stays under this is silence
 
 STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
         107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
@@ -59,7 +81,14 @@ def ima_decode(pred, idx, data):
 
 
 def find_debuglink(extra):
-    for d in ([Path(extra)] if extra else []) + [ROOT / "build/upstream/tools", Path("C:/o25/upstream/tools")]:
+    if FROZEN and not extra:
+        try:
+            import rfoundry_debug       # bundled into the exe
+            return rfoundry_debug
+        except ImportError:
+            pass
+    for d in ([Path(extra)] if extra else []) + [ROOT / "build/upstream/tools", Path("C:/o25/upstream/tools"),
+                                                 home() / "upstream/tools"]:
         if (d / "rfoundry_debug.py").is_file():
             sys.path.insert(0, str(d))
             import rfoundry_debug
@@ -70,7 +99,7 @@ def find_debuglink(extra):
 class Player:
     """8 kHz mono out of a jitter buffer: starts after a short fill, plays silence when it runs dry"""
 
-    def __init__(self, sd, np, prefill_ms=160):
+    def __init__(self, sd, np, prefill_ms=160, device=None):
         self.np = np
         self.buf = collections.deque()
         self.lock = threading.Lock()
@@ -80,7 +109,8 @@ class Player:
         self.gain = 1.0
         self.muted = False
         self.level = 0.0
-        self.stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=160, callback=self._cb)
+        self.stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=160, callback=self._cb,
+                                      device=device)
         self.stream.start()
 
     def push(self, samples):
@@ -137,7 +167,7 @@ class TgNames:
     def __init__(self):
         import csv
         import os
-        base = Path(os.environ.get("OPEN25_HOME") or Path(__file__).resolve().parent) / "data"
+        base = home() / "data"
         self.tgs, self.ccs = {}, {}
         for f in sorted(base.glob("trs_tg_*.csv")) if base.is_dir() else []:
             sid = f.stem.split("_")[-1]
@@ -180,7 +210,7 @@ def unit_name(uid):
         import csv
         import os
         UNIT_NAMES = {}
-        f = Path(os.environ.get("OPEN25_HOME") or Path(__file__).resolve().parent) / "data" / "radio_ids.csv"
+        f = home() / "data" / "radio_ids.csv"
         try:
             for r in csv.DictReader(open(f, encoding="utf-8-sig")):
                 try:
@@ -203,6 +233,293 @@ def tg_name(tg, cc_hz=0):
 
 
 
+SETTINGS = {
+    # Recording
+    "rec_on": False, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_min_s": 1.0, "rec_tail_s": 2.5,
+    # Audio
+    "audio_device": "", "audio_buffer_ms": 160,
+    # Interface
+    "scale": 0, "screen": "normal", "keypad": True, "history": True, "on_top": False,
+    # Phase 2
+    "p2_on": False, "p2_both": False, "p2_mbe": "",
+}
+SCREEN_EVERY = {"normal": 0.4, "slow": 2.0, "off": None}
+
+
+class Settings(dict):
+    """The console's options, shared by its windows, kept in console_settings.json"""
+
+    def __init__(self):
+        super().__init__(SETTINGS)
+        self.path = home() / "console_settings.json"
+        try:
+            import json
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+            for k, v in saved.items():
+                d = SETTINGS.get(k, None)
+                if k not in SETTINGS:
+                    continue
+                if type(v) is type(d) or (isinstance(d, (int, float)) and not isinstance(d, bool)
+                                          and isinstance(v, (int, float)) and not isinstance(v, bool)):
+                    self[k] = v
+        except (OSError, ValueError):
+            pass
+
+    def save(self):
+        import json
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(dict(self), indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+    def rec_dir(self):
+        return Path(self["rec_dir"]) if self["rec_dir"] else home() / "recordings"
+
+
+def parse_tgs(text):
+    """ "30584, 30580-30589 1001" -> a test for talk groups; None for an empty list """
+    singles, ranges = set(), []
+    for part in str(text).replace(";", ",").replace(" ", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if "-" in part:
+                a, b = part.split("-", 1)
+                ranges.append((int(a), int(b)))
+            else:
+                singles.add(int(part))
+        except ValueError:
+            continue
+    if not singles and not ranges:
+        return None
+    return lambda tg: tg in singles or any(a <= tg <= b for a, b in ranges)
+
+
+def safe(text, n=40):
+    keep = "".join(c if c.isalnum() or c in " -_.+" else " " for c in str(text))
+    return "_".join(keep.split())[:n].strip("_.")
+
+
+class Calls:
+    """The calls heard, from the radio's view (a P25 trunked call: VOICE; a conventional one: P25 receive) and the
+    Phase 2 decoder, with the audio of each: a call ends rec_tail_s after its last audio once it is no longer active.
+    Each call goes to the window's history; with recording on (and its talk group passing the filter) its audio goes
+    to recordings/<date>/<time>_TG<tg>_<name>.wav, and a line to recordings/calls.csv. Runs in the link thread;
+    events go to the window through say()"""
+
+    PRE_S = 1.0      # audio kept from before the radio's view shows the call (the view is read twice a second)
+
+    def __init__(self, settings, say):
+        self.st, self.say = settings, say
+        self.meta = {}           # kind -> (tg, src, cc_hz) while active
+        self.cur = None          # the call in hand
+        self.pre = collections.deque()
+        self.pre_n = 0
+        self.last_audio = 0.0
+
+    def active(self):
+        if "p2" in self.meta:
+            return self.meta["p2"]
+        return self.meta.get("p1")
+
+    def set_meta(self, kind, active, tg=0, src=0, cc_hz=0):
+        def num(x):
+            try:
+                return int(x or 0)
+            except (TypeError, ValueError):
+                return 0
+        if active:
+            self.meta[kind] = (num(tg), num(src), num(cc_hz))
+        else:
+            self.meta.pop(kind, None)
+        self.tick()
+
+    def audio(self, pcm, loud=True):
+        now = time.monotonic()
+        if loud:
+            self.last_audio = now
+        if self.cur:
+            self.cur["samples"] += len(pcm)
+            if self.cur["wav"]:
+                self.cur["wav"].writeframes(pcm.tobytes())
+        else:
+            self.pre.append(pcm)
+            self.pre_n += len(pcm)
+            while self.pre_n > RATE * self.PRE_S and self.pre:
+                self.pre_n -= len(self.pre.popleft())
+        self.tick()
+
+    def tick(self):
+        now = time.monotonic()
+        meta = self.active()
+        cur = self.cur
+        if cur and meta and meta[0] and meta[0] != cur["tg"]:
+            self.end()                       # another talk group on the same channel: a new call
+            cur = None
+        if cur:
+            if meta and meta[1] and not cur["src"]:
+                cur["src"] = meta[1]
+            if meta:
+                cur["t_meta"] = now
+            elif now - max(self.last_audio, cur["t_meta"]) > self.st["rec_tail_s"]:
+                self.end()
+        elif meta:
+            self.begin(meta, now)
+
+    def wanted(self, tg):
+        test = parse_tgs(self.st["rec_tgs"])
+        mode = self.st["rec_mode"]
+        if mode == "only":
+            return bool(test and test(tg))
+        if mode == "except":
+            return not (test and test(tg))
+        return True
+
+    def begin(self, meta, now):
+        tg, src, cc = meta
+        name = tg_name(tg, cc) if tg else ""
+        cur = {"tg": tg, "src": src, "cc": cc, "name": name, "start": time.time(), "t_meta": now, "samples": 0,
+               "wav": None, "file": "", "kind": "P2" if "p2" in self.meta else "P1"}
+        if self.st["rec_on"] and self.wanted(tg):
+            try:
+                import wave
+                day = self.st.rec_dir() / time.strftime("%Y-%m-%d")
+                day.mkdir(parents=True, exist_ok=True)
+                short = safe(name.split(" [")[0], 24)
+                path = day / f"{time.strftime('%H%M%S')}_TG{tg}{'_' + short if short else ''}.wav"
+                w = wave.open(str(path), "wb")
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(RATE)
+                cur["wav"], cur["file"] = w, str(path)
+            except OSError as e:
+                self.say(rec=f"recording failed: {e}")
+        if now - self.last_audio < self.PRE_S:   # the audio that came before the view showed the call
+            for pcm in self.pre:
+                cur["samples"] += len(pcm)
+                if cur["wav"]:
+                    cur["wav"].writeframes(pcm.tobytes())
+        self.pre.clear()
+        self.pre_n = 0
+        self.cur = cur
+        self.say(call_start={k: cur[k] for k in ("tg", "src", "name", "kind")}, recording=bool(cur["wav"]))
+
+    def end(self):
+        cur, self.cur = self.cur, None
+        if not cur:
+            return
+        secs = cur["samples"] / RATE
+        if cur["wav"]:
+            cur["wav"].close()
+            if secs < self.st["rec_min_s"]:
+                try:
+                    os_remove(cur["file"])
+                except OSError:
+                    pass
+                cur["file"] = ""
+        src = cur["src"]
+        row = {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cur["start"])), "tg": cur["tg"],
+               "name": cur["name"], "src": src or "", "who": unit_name(src) if src else "", "secs": round(secs, 1),
+               "kind": cur["kind"], "file": cur["file"]}
+        if cur["file"]:
+            try:
+                import csv
+                index = self.st.rec_dir() / "calls.csv"
+                new = not index.exists()
+                with open(index, "a", newline="", encoding="utf-8") as f:
+                    w = csv.DictWriter(f, fieldnames=list(row))
+                    if new:
+                        w.writeheader()
+                    w.writerow(row)
+            except OSError:
+                pass
+        self.say(call_end=row, recording=False)
+
+    def close(self):
+        self.meta.clear()
+        self.end()
+
+
+def os_remove(path):
+    import os
+    os.remove(path)
+
+
+def load_p2():
+    """tools/p25p2's decoder (p2pc.py) and its voice (ambe.py, p2mbe.dll), or an error text"""
+    for d in (Path(__file__).resolve().parent / "p25p2", ROOT / "tools/p25p2", BUNDLE / "p25p2", home() / "p25p2"):
+        if (d / "p2pc.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            try:
+                import p2pc
+                return p2pc
+            except Exception as e:           # noqa: BLE001
+                return f"the Phase 2 decoder did not load: {e}"
+    return "the Phase 2 decoder (tools/p25p2/p2pc.py) is not beside the console"
+
+
+class Phase2:
+    """The radio's Phase 2 slot tap (debug command 0x26, the Phase 2 firmware) through p2pc's decoder: speech out
+    through push(), calls through Calls.set_meta("p2", ...), events into the trunk log"""
+
+    def __init__(self, link, p2pc):
+        self.link, self.p2pc = link, p2pc
+        self.dec = self.seed = None
+        self.t_status = 0.0
+        self.voice_at = 0.0
+        self.voice = p2pc.Voice(False, None, link.settings["p2_mbe"] or None)
+        self.voice.np = link.np
+        self.voice.player = self             # Voice.frame pushes the speech here
+
+    def push(self, pcm):
+        self.voice_at = time.monotonic()
+        self.link.out(pcm)
+
+    def log(self, text):
+        if self.link.log:
+            self.link.log.write("P2 " + text)
+        self.link.say(p2=text)
+
+    def step(self, now):
+        dl, p = self.link.dl, self.p2pc
+        if now - self.t_status > 1.0:
+            self.t_status = now
+            _, r = dl.request(p.CMD_P2_TAP, bytes([p.TAP_STATUS]))
+            on, slot, wacn, sysid, nac, hz, tg, written, dropped = struct.unpack_from("<BBIHHIHII", r)
+            if on and (wacn, sysid, nac) != self.seed and wacn < (1 << 20):
+                self.seed = (wacn, sysid, nac)
+                self.dec = p.Decoder(wacn, sysid, nac, None if self.link.settings["p2_both"] else slot,
+                                     out=self.log, voice=self.voice)
+                self.log(f"system WACN {wacn:05X} sysid {sysid:03X} NAC {nac:03X}; {hz / 1e6:.5f} MHz slot {slot}, "
+                         f"talk group {tg}")
+        _, r = dl.request(p.CMD_P2_TAP, bytes([p.TAP_READ]))
+        written, dropped, n = struct.unpack_from("<IIB", r)
+        o = 9
+        for _ in range(n):
+            seq, pos, errs = struct.unpack_from("<IBb", r, o)
+            if self.dec:
+                self.dec.slot(p.unpack(r[o + 6:o + 6 + 45]), pos)
+            o += p.REC
+        live = [c for c in (self.dec.calls.values() if self.dec else ()) if c.get("live")]
+        cc = (self.link.log.last or {}).get("p25t.cc_hz", 0) if self.link.log else 0
+        if live:
+            self.link.calls.set_meta("p2", True, live[0]["tg"], live[0]["src"], cc)
+        else:
+            self.link.calls.set_meta("p2", False)
+        return n
+
+    def stop(self):
+        try:
+            self.link.dl.request(self.p2pc.CMD_P2_TAP, bytes([self.p2pc.TAP_STOP]))
+        except Exception:                    # noqa: BLE001
+            pass
+        self.link.calls.set_meta("p2", False)
+        self.voice.close()
+
+
 class TrunkLog:
     """Every change of the trunking state into a log file, and the latest view as JSON next to it, so a tool can follow
     the radio while this window holds the port (logs/ beside this script, or OPEN25_HOME/logs)"""
@@ -211,8 +528,7 @@ class TrunkLog:
         import json
         import os
         self.json = json
-        base = os.environ.get("OPEN25_HOME") or str(Path(__file__).resolve().parent)
-        self.dir = Path(base) / "logs"
+        self.dir = home() / "logs"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / f"trunk-{port}-{time.strftime('%Y%m%d-%H%M%S')}.log"
         self.latest = self.dir / f"trunk-{port}-latest.json"
@@ -277,8 +593,12 @@ class TrunkLog:
 class Link(threading.Thread):
     """The only user of the serial port: keys first, then the speaker, the screen and the status in turn"""
 
-    def __init__(self, rd, port, player, frames, status):
+    def __init__(self, rd, port, player, frames, status, settings=None):
         super().__init__(daemon=True)
+        self.settings = settings if settings is not None else Settings()
+        self.calls = Calls(self.settings, self.say)
+        self.p2 = None
+        self.p2_off = None        # why Phase 2 decode is unavailable (said once)
         self.rd = rd
         self.port = port
         self.player = player
@@ -287,7 +607,11 @@ class Link(threading.Thread):
         self.keys = queue.Queue()
         self.stop = threading.Event()
         self.tap = player is not None
-        self.np = player.np if player else None
+        try:
+            import numpy as np
+            self.np = np
+        except ImportError:
+            self.np = None
         self.log = None
         self.mot_on_at = None     # when this window last turned the Motorola grants on
         self.mot_strikes = 0      # restarts soon after turning them on: two, and they stay off
@@ -319,6 +643,7 @@ class Link(threading.Thread):
                     self.dl.s.close()
                 except Exception:
                     pass
+        self.calls.close()
         if self.log:
             self.log.close()
         self.say(link=f"disconnected from {self.port}", ok=False)
@@ -349,6 +674,8 @@ class Link(threading.Thread):
                 next_shot = 0.0
             if self.tap:
                 expect = self.read_audio(expect)
+            self.phase2_step()
+            self.calls.tick()
             now = time.monotonic()
             if self.scan:
                 self.scan_step(now)
@@ -358,6 +685,9 @@ class Link(threading.Thread):
                     self.frames.put((w, h, b"".join(rows)))
                     next_shot = time.monotonic() + 1.5
                 continue
+            every = SCREEN_EVERY.get(self.settings["screen"], 0.4)
+            if every is None and now >= next_shot:
+                next_shot = now + 1.0         # the screen is off (Settings > Interface): the cable is all audio
             if now >= next_shot and now - self.audio_at < 1.5:
                 # A screenshot holds the cable for a good part of a second, longer than the radio's audio ring
                 # (640 ms): while a call plays the screen waits, so the speech isn't cut
@@ -366,7 +696,7 @@ class Link(threading.Thread):
                 info, data, _ = self.dl.screenshot(tries=2)
                 w, h, rows = rd.to_rgb(info, data, crop=True)
                 self.frames.put((w, h, b"".join(rows)))
-                next_shot = time.monotonic() + 0.4      # from the end of the read: the link gets time for the rest
+                next_shot = time.monotonic() + every    # from the end of the read: the link gets time for the rest
             elif now >= self.next_patch and now - self.audio_at >= 1.5:
                 self.next_patch = now + 10.0
                 self.patch_poll()
@@ -374,6 +704,7 @@ class Link(threading.Thread):
                 v = self.dl.view(["core", "channel", "p25", "p25_trunk"])
                 if self.log:
                     self.log.feed(v)
+                self.call_meta(v)
                 self.say(view=v)
                 next_view = now + 0.5
             else:
@@ -383,6 +714,64 @@ class Link(threading.Thread):
                 self.dl.request(CMD_SPK_TAP, bytes([TAP_STOP]))
             except Exception:
                 pass
+        if self.p2:
+            self.p2.stop()
+            self.p2 = None
+
+    def out(self, pcm):
+        """Speech to the PC speaker and the call recorder. The speaker tap streams all the time, silence too: only a
+        block with sound in it counts as audio (the screen waits for it, a call lasts while it comes)"""
+        if self.player:
+            self.player.push(pcm)
+        loud = len(pcm) > 0 and int(self.np.abs(pcm.astype(self.np.int32)).max()) > QUIET
+        if loud:
+            self.audio_at = time.monotonic()    # audio flowing: the screen waits (see loop)
+        self.calls.audio(pcm, loud)
+
+    def call_meta(self, v):
+        """A call in the radio's view: trunked (the follower on a voice channel) or conventional (P25 received)"""
+        if str(v.get("p25t.on")) == "1":
+            active = str(v.get("p25t.state")) == "3"
+            src = v.get("p25.src") if str(v.get("p25.src", "0")) != "0" else v.get("p25t.src")
+            self.calls.set_meta("p1", active, v.get("p25t.tg"), src, v.get("p25t.cc_hz"))
+        else:
+            active = str(v.get("p25.rx")) == "1"
+            self.calls.set_meta("p1", active, v.get("p25.dst"), v.get("p25.src"))
+
+    def phase2_step(self):
+        """Phase 2 decode on the PC while the settings say so and the firmware has the slot tap"""
+        if not self.settings["p2_on"]:
+            if self.p2:
+                self.p2.stop()
+                self.p2 = None
+                self.say(p2="decode off")
+            self.p2_off = None
+            return
+        if self.p2 is None:
+            if self.p2_off:
+                return
+            p2pc = load_p2()
+            if isinstance(p2pc, str):
+                self.p2_off = p2pc
+            else:
+                try:
+                    self.dl.request(p2pc.CMD_P2_TAP, bytes([p2pc.TAP_STATUS]))
+                    self.p2 = Phase2(self, p2pc)
+                    self.say(p2="decode on: waiting for a two-slot voice channel")
+                except self.rd.DebugLinkError:
+                    self.p2_off = ("this firmware has no Phase 2 slot tap: PC decode needs the Phase 2 build "
+                                   "(r15-trunk-dev16-p2 or later)")
+                except Exception as e:       # noqa: BLE001 - the voice library is missing, ...
+                    self.p2_off = f"unavailable: {e}"
+            if self.p2_off:
+                self.say(p2=self.p2_off)
+                if self.log:
+                    self.log.write("Phase 2: " + self.p2_off)
+                return
+        try:
+            self.p2.step(time.monotonic())
+        except self.rd.DebugLinkError as e:
+            self.say(p2=f"tap error: {e}")
 
     def patch_poll(self):
         """The radio's Motorola regroup table (command 0x27): each change into the log, with talk group names"""
@@ -395,7 +784,7 @@ class Link(threading.Thread):
         while at + 14 <= len(rep):
             sg = struct.unpack_from("<H", rep, at)[0]
             mem = [g for g in struct.unpack_from("<6H", rep, at + 2) if g]
-            if sg:
+            if sg and mem:                  # a supergroup with no member talk groups yet is not a patch
                 table[sg] = tuple(mem)
             at += 14
         if table != self.patches and self.log:
@@ -506,16 +895,16 @@ class Link(threading.Thread):
     def read_audio(self, expect):
         _, r = self.dl.request(CMD_SPK_TAP, bytes([TAP_READ]))
         written, dropped, n = struct.unpack_from("<IIB", r)
-        if n:
-            self.audio_at = time.monotonic()    # audio flowing: the screen waits (see loop)
         o = 9
         for _ in range(n):
             seq, pred, idx = struct.unpack_from("<IhB", r, o)
+            p2_live = self.p2 is not None and time.monotonic() - self.p2.voice_at < 0.5
             if expect is not None and seq != expect:
                 lost = (seq - expect) & 0xFFFFFFFF
-                if lost < 50:               # a short gap: keep the timing with silence
-                    self.player.push(self.np.zeros(160 * lost, dtype=self.np.int16))
-            self.player.push(self.np.array(ima_decode(pred, idx, r[o + 7:o + 87]), dtype=self.np.int16))
+                if lost < 50 and not p2_live:   # a short gap: keep the timing with silence
+                    self.out(self.np.zeros(160 * lost, dtype=self.np.int16))
+            if not p2_live:                 # the PC's Phase 2 speech plays instead of the radio's
+                self.out(self.np.array(ima_decode(pred, idx, r[o + 7:o + 87]), dtype=self.np.int16))
             expect = (seq + 1) & 0xFFFFFFFF
             o += TAP_REC
         return expect
@@ -575,11 +964,10 @@ class Console:
     open_ports = set()
 
     def __init__(self, app, rd, port=None, no_audio=False, scale=0):
-        if not scale:
-            # Fit the display: the radio's 220x310 screen plus about 330 px of controls below it
-            h = app.root.winfo_screenheight()
-            scale = 2 if h >= 310 * 2 + 360 else 1.5 if h >= 310 * 1.5 + 330 else 1
-        self.app, self.rd, self.scale, self.no_audio = app, rd, scale, no_audio
+        self.settings = app.settings
+        self.app, self.rd, self.no_audio = app, rd, no_audio
+        self.scale_arg = scale
+        self.scale = self.fit_scale()
         self.link = None
         self.player = None
         self.photo = None
@@ -588,6 +976,7 @@ class Console:
         self.win.configure(bg=BG)
         self.win.title("DM-32 console")
         self.win.protocol("WM_DELETE_WINDOW", self.close)
+        self.build_menu()
 
         top = tk.Frame(self.win, bg=BG)
         top.grid(row=0, column=0, columnspan=2, sticky="we", padx=12, pady=(10, 0))
@@ -611,6 +1000,7 @@ class Console:
         self.linkl.grid(row=5, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 8))
 
         pad = tk.Frame(self.win, bg=BG)
+        self.pad = pad
         pad.grid(row=1, column=1, padx=(0, 12), pady=12, sticky="n")
         for r, row in enumerate(KEYPAD):
             for c, (label, name) in enumerate(row):
@@ -638,13 +1028,153 @@ class Console:
         self.audiol = tk.Label(audio, text="", fg=DIM, bg=BG, wraplength=200, justify="left",
                                font=("Segoe UI", 8))
         self.audiol.grid(row=4, column=0, sticky="w")
+        self.recl = tk.Label(audio, text="", fg=DIM, bg=BG, font=("Segoe UI", 9, "bold"), anchor="w")
+        self.recl.grid(row=5, column=0, sticky="w", pady=(4, 0))
+        self.p2l = tk.Label(audio, text="", fg=DIM, bg=BG, wraplength=200, justify="left", font=("Segoe UI", 8))
+        self.p2l.grid(row=6, column=0, sticky="w")
 
+        self.build_history()
         self.build_scan()
+        self.apply_settings()
         self.win.bind("<Key>", self.on_key)
         self.refresh_ports(prefer=port)
         if port:
             self.connect()
         self.poll()
+
+    # --- menu, settings, calls ---
+
+    def fit_scale(self):
+        want = self.scale_arg or self.settings["scale"]
+        if want:
+            return want
+        # Fit the display: the radio's 220x310 screen plus about 330 px of controls below it
+        h = self.app.root.winfo_screenheight()
+        return 2 if h >= 310 * 2 + 360 else 1.5 if h >= 310 * 1.5 + 330 else 1
+
+    def build_menu(self):
+        st = self.settings
+        bar = tk.Menu(self.win)
+        m = tk.Menu(bar, tearoff=0)
+        m.add_command(label="Settings...", command=lambda: SettingsDialog(self.app))
+        m.add_separator()
+        m.add_command(label="Open recordings folder", command=lambda: open_path(self.settings.rec_dir()))
+        m.add_command(label="Open logs folder", command=lambda: open_path(home() / "logs"))
+        m.add_separator()
+        m.add_command(label="New window", command=lambda: self.app.new_console())
+        m.add_command(label="Close window", command=self.close)
+        bar.add_cascade(label="Console", menu=m)
+        self.view_vars = {k: tk.BooleanVar(value=st[k]) for k in ("keypad", "history", "on_top")}
+        self.rec_var = tk.BooleanVar(value=st["rec_on"])
+        self.p2_var = tk.BooleanVar(value=st["p2_on"])
+        self.rec_live = False
+        v = tk.Menu(bar, tearoff=0)
+        v.add_checkbutton(label="Keypad", variable=self.view_vars["keypad"], command=lambda: self.flip("keypad"))
+        v.add_checkbutton(label="Call history", variable=self.view_vars["history"],
+                          command=lambda: self.flip("history"))
+        v.add_checkbutton(label="Always on top", variable=self.view_vars["on_top"],
+                          command=lambda: self.flip("on_top"))
+        v.add_command(label="Show / hide P25 scan", command=lambda: self.toggle_scan())
+        bar.add_cascade(label="View", menu=v)
+        r = tk.Menu(bar, tearoff=0)
+        r.add_checkbutton(label="Record calls", variable=self.rec_var,
+                          command=lambda: self.flip("rec_on", self.rec_var))
+        r.add_command(label="Recording options...", command=lambda: SettingsDialog(self.app, "Recording"))
+        r.add_command(label="Open recordings folder", command=lambda: open_path(self.settings.rec_dir()))
+        bar.add_cascade(label="Record", menu=r)
+        p = tk.Menu(bar, tearoff=0)
+        p.add_checkbutton(label="Decode Phase 2 on the PC", variable=self.p2_var,
+                          command=lambda: self.flip("p2_on", self.p2_var))
+        p.add_command(label="Phase 2 options...", command=lambda: SettingsDialog(self.app, "Phase 2"))
+        bar.add_cascade(label="Phase 2", menu=p)
+        self.win.configure(menu=bar)
+
+    def flip(self, key, var=None):
+        var = var or self.view_vars[key]
+        self.settings[key] = bool(var.get())
+        self.settings.save()
+        self.app.apply_settings()
+
+    def apply_settings(self):
+        st = self.settings
+        for k, var in self.view_vars.items():
+            var.set(st[k])
+        self.rec_var.set(st["rec_on"])
+        self.p2_var.set(st["p2_on"])
+        if st["keypad"]:
+            self.pad.grid()
+        else:
+            self.pad.grid_remove()
+        if st["history"]:
+            self.hist_box.grid()
+        else:
+            self.hist_box.grid_remove()
+        self.win.attributes("-topmost", bool(st["on_top"]))
+        self.scale = self.fit_scale()
+        self.show_rec()
+        if not st["p2_on"]:
+            self.p2l.configure(text="")
+
+    def show_rec(self):
+        st = self.settings
+        if not st["rec_on"]:
+            self.recl.configure(text="Recording off", fg=DIM)
+            return
+        mode = {"all": "all calls", "only": "only " + st["rec_tgs"],
+                "except": "all but " + st["rec_tgs"]}.get(st["rec_mode"], "all calls")
+        if self.rec_live:
+            self.recl.configure(text=f"REC  ({mode})", fg="#e57373")
+        else:
+            self.recl.configure(text=f"Recording {mode}", fg="#ffb74d")
+
+    def build_history(self):
+        from tkinter import ttk
+        box = tk.LabelFrame(self.win, text=" Calls ", fg=FG, bg=BG)
+        self.hist_box = box
+        box.grid(row=1, column=2, rowspan=4, sticky="ns", padx=(0, 12), pady=12)
+        self.nowl = tk.Label(box, text="", fg="#81c784", bg=BG, anchor="w", justify="left", wraplength=400,
+                             font=("Segoe UI", 9, "bold"))
+        self.nowl.pack(fill="x", padx=4, pady=(2, 4))
+        cols = ("time", "tg", "name", "from", "secs", "rec")
+        self.hist = ttk.Treeview(box, columns=cols, show="headings", height=16)
+        for c, label, w in zip(cols, ("Time", "TG", "Name", "From", "Sec", "Rec"), (62, 52, 130, 120, 36, 34)):
+            self.hist.heading(c, text=label)
+            self.hist.column(c, width=w, anchor="w" if c in ("name", "from") else "center", stretch=c == "name")
+        self.hist.pack(fill="both", expand=True, padx=4)
+        self.hist.bind("<Double-1>", lambda e: self.play_selected())
+        self.hist_files = {}
+        btns = tk.Frame(box, bg=BG)
+        btns.pack(fill="x", padx=4, pady=4)
+        tk.Button(btns, text="Play", width=7, command=self.play_selected).pack(side="left", padx=2)
+        tk.Button(btns, text="Recordings", width=10,
+                  command=lambda: open_path(self.settings.rec_dir())).pack(side="left", padx=2)
+        tk.Button(btns, text="Clear", width=7, command=self.clear_history).pack(side="left", padx=2)
+
+    def clear_history(self):
+        self.hist_files.clear()
+        for i in self.hist.get_children():
+            self.hist.delete(i)
+
+    def play_selected(self):
+        sel = self.hist.selection()
+        f = self.hist_files.get(sel[0]) if sel else None
+        if f:
+            open_path(f)
+        elif sel:
+            self.recl.configure(text="that call was not recorded", fg=DIM)
+
+    def history_add(self, row):
+        who = (str(row["src"]) + (" " + row["who"] if row["who"] else "")) if row["src"] else ""
+        name = row["name"].split(" [")[0] if row["name"] else ""
+        if row["kind"] == "P2":
+            name = "P2 " + name
+        iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, who, f"{row['secs']:.0f}",
+                                             "yes" if row["file"] else ""))
+        if row["file"]:
+            self.hist_files[iid] = row["file"]
+        for old in self.hist.get_children()[500:]:
+            self.hist_files.pop(old, None)
+            self.hist.delete(old)
 
     # --- P25 scan ---
 
@@ -816,12 +1346,13 @@ class Console:
             try:
                 import numpy as np
                 import sounddevice as sd
-                self.player = Player(sd, np)
+                self.player = Player(sd, np, int(self.settings["audio_buffer_ms"]),
+                                     audio_device(sd, self.settings["audio_device"]))
                 self.audiol.configure(text="waiting for the radio")
             except Exception as e:
                 self.audiol.configure(text=f"no audio on this PC: {e}")
         Console.open_ports.add(port)
-        self.link = Link(self.rd, port, self.player, self.frames, self.status)
+        self.link = Link(self.rd, port, self.player, self.frames, self.status, self.settings)
         self.link.start()
         self.conn_btn.configure(text="Disconnect")
         self.port_menu.configure(state="disabled")
@@ -886,6 +1417,20 @@ class Console:
             self.audiol.configure(text=kv["audio"])
         if "logfile" in kv:
             self.audiol.configure(text=self.audiol.cget("text") + "   log: " + kv["logfile"])
+        if "call_start" in kv:
+            c = kv["call_start"]
+            who = f"  from {c['src']} {unit_name(c['src'])}" if c["src"] else ""
+            self.nowl.configure(text=f"{'P2 ' if c['kind'] == 'P2' else ''}TG {c['tg']} {c['name']}{who}")
+        if "call_end" in kv:
+            self.nowl.configure(text="")
+            self.history_add(kv["call_end"])
+        if "recording" in kv:
+            self.rec_live = kv["recording"]
+            self.show_rec()
+        if "rec" in kv:
+            self.recl.configure(text=kv["rec"], fg=BAD)
+        if "p2" in kv:
+            self.p2l.configure(text="Phase 2: " + kv["p2"])
         self.scan_show(kv)
         if "found" in kv:
             hits = kv["found"]
@@ -926,12 +1471,187 @@ class Console:
         self.app.closed(self)
 
 
+def open_path(path):
+    """A file or folder in its Windows program (Explorer, the media player)"""
+    import os
+    import subprocess
+    path = Path(path)
+    if not path.suffix:
+        path.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(str(path))            # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
+def audio_device(sd, name):
+    """The output device of this name (Settings > Audio), None for the system's default"""
+    if not name:
+        return None
+    try:
+        for i, d in enumerate(sd.query_devices()):
+            if d["name"] == name and d["max_output_channels"] > 0:
+                return i
+    except Exception:                          # noqa: BLE001
+        pass
+    return None
+
+
+def output_devices():
+    try:
+        import sounddevice as sd
+        seen, out = set(), []
+        for d in sd.query_devices():
+            if d["max_output_channels"] > 0 and d["name"] not in seen:
+                seen.add(d["name"])
+                out.append(d["name"])
+        return out
+    except Exception:                          # noqa: BLE001
+        return []
+
+
+class SettingsDialog:
+    """Console > Settings: one window, tabs for recording, audio, interface and Phase 2"""
+
+    open = None
+
+    def __init__(self, app, tab=None):
+        from tkinter import ttk, filedialog
+        if SettingsDialog.open and SettingsDialog.open.win.winfo_exists():
+            SettingsDialog.open.win.lift()
+            return
+        SettingsDialog.open = self
+        self.app, st = app, app.settings
+        self.filedialog = filedialog
+        self.win = tk.Toplevel(app.root)
+        self.win.title("Console settings")
+        self.win.resizable(False, False)
+        nb = ttk.Notebook(self.win)
+        nb.pack(fill="both", expand=True, padx=10, pady=10)
+        self.nb = nb
+        self.v = {}
+
+        def page(title):
+            f = ttk.Frame(nb, padding=10)
+            nb.add(f, text=title)
+            return f
+
+        def row(f, r, label, widget, note=""):
+            ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", pady=3, padx=(0, 8))
+            widget.grid(row=r, column=1, sticky="w", pady=3)
+            if note:
+                ttk.Label(f, text=note, foreground="#777").grid(row=r, column=2, sticky="w", padx=8)
+
+        def var(key, kind=tk.StringVar):
+            self.v[key] = kind(value=st[key])
+            return self.v[key]
+
+        f = page("Recording")
+        row(f, 0, "Record calls", ttk.Checkbutton(f, variable=var("rec_on", tk.BooleanVar)),
+            "each call to its own WAV, with calls.csv as the index")
+        dirf = ttk.Frame(f)
+        ttk.Entry(dirf, textvariable=var("rec_dir"), width=36).pack(side="left")
+        ttk.Button(dirf, text="Browse", command=self.browse_dir).pack(side="left", padx=4)
+        row(f, 1, "Folder", dirf, f"empty: {home() / 'recordings'}")
+        mode = ttk.Combobox(f, values=["all", "only", "except"], state="readonly", width=10, textvariable=var("rec_mode"))
+        row(f, 2, "Which calls", mode, "all; only the talk groups below; all except them")
+        row(f, 3, "Talk groups", ttk.Entry(f, textvariable=var("rec_tgs"), width=36), "e.g. 30584, 30580-30589")
+        row(f, 4, "Shortest kept (s)", ttk.Spinbox(f, from_=0, to=30, increment=0.5, width=6,
+                                                   textvariable=var("rec_min_s", tk.DoubleVar)))
+        row(f, 5, "Call ends after (s)", ttk.Spinbox(f, from_=0.5, to=15, increment=0.5, width=6,
+                                                     textvariable=var("rec_tail_s", tk.DoubleVar)),
+            "of silence: replies within it stay in the same file")
+
+        f = page("Audio")
+        devs = ["(system default)"] + output_devices()
+        dv = var("audio_device")
+        if not dv.get():
+            dv.set(devs[0])
+        row(f, 0, "Output", ttk.Combobox(f, values=devs, state="readonly", width=40, textvariable=dv))
+        row(f, 1, "Buffer (ms)", ttk.Spinbox(f, from_=60, to=1000, increment=20, width=6,
+                                             textvariable=var("audio_buffer_ms", tk.IntVar)),
+            "more: fewer dropouts, more delay")
+        ttk.Label(f, text="Output and buffer apply at the next Connect.", foreground="#777").grid(
+            row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+
+        f = page("Interface")
+        sc = tk.StringVar(value={0: "auto", 1: "1", 1.5: "1.5", 2: "2"}.get(st["scale"], "auto"))
+        self.v["scale"] = sc
+        row(f, 0, "Screen zoom", ttk.Combobox(f, values=["auto", "1", "1.5", "2"], state="readonly", width=8,
+                                              textvariable=sc), "auto: what fits the display")
+        row(f, 1, "Screen refresh", ttk.Combobox(f, values=["normal", "slow", "off"], state="readonly", width=8,
+                                                 textvariable=var("screen")),
+            "slow / off leave the cable to audio and Phase 2")
+        row(f, 2, "Keypad", ttk.Checkbutton(f, variable=var("keypad", tk.BooleanVar)))
+        row(f, 3, "Call history", ttk.Checkbutton(f, variable=var("history", tk.BooleanVar)))
+        row(f, 4, "Always on top", ttk.Checkbutton(f, variable=var("on_top", tk.BooleanVar)))
+
+        f = page("Phase 2")
+        row(f, 0, "Decode Phase 2 on the PC", ttk.Checkbutton(f, variable=var("p2_on", tk.BooleanVar)))
+        row(f, 1, "Both time slots", ttk.Checkbutton(f, variable=var("p2_both", tk.BooleanVar)),
+            "off: only the slot the radio was granted")
+        libf = ttk.Frame(f)
+        ttk.Entry(libf, textvariable=var("p2_mbe"), width=36).pack(side="left")
+        ttk.Button(libf, text="Browse", command=self.browse_lib).pack(side="left", padx=4)
+        row(f, 2, "Voice library", libf, "empty: p2mbe.dll beside the decoder")
+        ttk.Label(f, text="The radio receives the two-slot (TDMA) voice channel and sends its slots over the cable; the "
+                          "PC decodes and plays them.\nNeeds the Phase 2 firmware build; encrypted calls are skipped.",
+                  foreground="#777", justify="left").grid(row=3, column=0, columnspan=3, sticky="w", pady=(8, 0))
+
+        if tab:
+            for i in range(nb.index("end")):
+                if nb.tab(i, "text") == tab:
+                    nb.select(i)
+        b = ttk.Frame(self.win)
+        b.pack(fill="x", padx=10, pady=(0, 10))
+        ttk.Button(b, text="Save", command=self.save).pack(side="right")
+        ttk.Button(b, text="Cancel", command=self.win.destroy).pack(side="right", padx=6)
+
+    def browse_dir(self):
+        d = self.filedialog.askdirectory(parent=self.win, initialdir=str(self.app.settings.rec_dir()))
+        if d:
+            self.v["rec_dir"].set(d)
+
+    def browse_lib(self):
+        f = self.filedialog.askopenfilename(parent=self.win, filetypes=[("library", "*.dll *.so"), ("all", "*.*")])
+        if f:
+            self.v["p2_mbe"].set(f)
+
+    def save(self):
+        st = self.app.settings
+        for k, var in self.v.items():
+            try:
+                val = var.get()
+            except (tk.TclError, ValueError):
+                continue
+            d = SETTINGS[k]
+            if k == "scale":
+                val = {"auto": 0, "1": 1, "1.5": 1.5, "2": 2}.get(val, 0)
+            elif k == "audio_device" and val == "(system default)":
+                val = ""
+            elif isinstance(d, bool):
+                val = bool(val)
+            elif isinstance(d, float):
+                val = float(val)
+            elif isinstance(d, int):
+                val = int(val)
+            st[k] = val
+        st.save()
+        self.app.apply_settings()
+        self.win.destroy()
+
+
 class App:
     def __init__(self, rd, args):
         self.rd, self.args = rd, args
         self.root = tk.Tk()
         self.root.withdraw()            # every console is a Toplevel; the hidden root keeps Tk alive
+        self.settings = Settings()
         self.consoles = []
+
+    def apply_settings(self):
+        for c in self.consoles:
+            c.apply_settings()
 
     def new_console(self, port=None):
         self.consoles.append(Console(self, self.rd, port, self.args.no_audio, self.args.scale))
@@ -942,6 +1662,33 @@ class App:
             self.root.destroy()
 
 
+def selftest(a):
+    lines = [f"Open25 console self test {time.strftime('%Y-%m-%d %H:%M:%S')}, frozen={FROZEN}, home={home()}"]
+
+    def check(label, fn):
+        try:
+            lines.append(f"ok    {label}: {fn()}")
+        except Exception as e:             # noqa: BLE001
+            lines.append(f"FAIL  {label}: {e!r}")
+
+    check("debug link", lambda: find_debuglink(a.rfoundry_tools).__file__)
+    check("ports", lambda: ", ".join(d for d, _, _ in list_ports()) or "none")
+    check("audio outputs", lambda: len(output_devices()))
+    check("talk group names", lambda: f"{sum(len(v) for v in TgNames().tgs.values())} talk groups")
+    check("settings", lambda: Settings().path)
+
+    def p2():
+        m = load_p2()
+        if isinstance(m, str):
+            raise RuntimeError(m)
+        v = m.Voice(False, None, Settings()["p2_mbe"] or None)
+        return f"{m.__file__}, vocoder {len(v._voc(0).frame(bytes(9))[0])} samples a frame"
+    check("Phase 2 decoder", p2)
+    out = home() / "logs" / "selftest.txt"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", action="append",
@@ -949,7 +1696,12 @@ def main():
     ap.add_argument("--scale", type=float, default=0, help="screen zoom (1, 1.5, 2); default: what fits the display")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--rfoundry-tools")
+    ap.add_argument("--selftest", action="store_true",
+                    help="check the parts load (debug link, audio, Phase 2 decoder and voice) into logs/selftest.txt")
     a = ap.parse_args()
+    if a.selftest:
+        selftest(a)
+        return
     rd = find_debuglink(a.rfoundry_tools)
     app = App(rd, a)
     for p in a.port or [None]:

@@ -14,3 +14,4 @@ __pycache__/
 *.pem
 *.wav
 *.raw
+tools/p25p2/p2mbe.dll
