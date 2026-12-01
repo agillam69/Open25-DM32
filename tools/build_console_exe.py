@@ -32,6 +32,9 @@ def main():
            "--paths", str(Path(a.rfoundry_tools) / "rfoundry"), "--hidden-import", "rfoundry.boards",
            "--hidden-import", "rfoundry.protect",
            "--paths", a.rfoundry_tools, "--hidden-import", "rfoundry_debug",
+           # the codeplug editor (Codeplug menu) and RadioFoundry's cps_client, which it runs in this process
+           "--paths", str(HERE), "--hidden-import", "codeplug_editor", "--hidden-import", "cpmodel",
+           "--hidden-import", "cps_client",
            # rfoundry_debug decodes screenshots with stub/stubtool.py's LZ4, imported when first needed
            "--paths", str(Path(a.rfoundry_tools).parent / "stub"), "--hidden-import", "stubtool", "--collect-data", "rfoundry",
            "--hidden-import", "serial.tools.list_ports", "--hidden-import", "sounddevice", "--hidden-import", "numpy",

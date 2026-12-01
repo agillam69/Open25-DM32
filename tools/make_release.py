@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Open25-DM32 Contributors
-"""Assemble a public download: firmware, the console exe, the codeplug editor, docs and licences, zipped.
+"""Assemble a public download: firmware, the console exe (with the codeplug editor), docs and licences, zipped.
 
     python tools/make_release.py --firmware path/to/rfoundry_dm32.bin [--out C:/o25/release]
 
@@ -62,9 +62,6 @@ def main():
                                "--work", str(a.out / "_exe-build"), "--rfoundry-tools", a.rfoundry_tools])
         exe = work / "Open25Console.exe"
     shutil.copy2(exe, dest / "Open25Console.exe")
-    (dest / "codeplug-editor").mkdir()
-    for f in ("codeplug_editor.py", "cpmodel.py"):
-        shutil.copy2(HERE / f, dest / "codeplug-editor" / f)
     shutil.copy2(ROOT / "RADIO-AND-CONSOLE.md", dest / "FEATURES.md")
     shutil.copy2(ROOT / "LICENSE", dest / "LICENSE")
     shutil.copytree(ROOT / "LICENSES", dest / "LICENSES")

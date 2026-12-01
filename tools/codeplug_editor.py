@@ -5,18 +5,24 @@
 
     python tools/codeplug_editor.py [codeplug.bin] [--port COM17]
 
-Read from radio / Write to radio run cps_client.py (RadioFoundry's tools/) over the programming cable with the whole
-EEPROM range, so the settings area's second block (r15-trunk-dev5 and later) goes too. Writing backs the radio up
-first, then verifies. Saving lays the settings area out the way rfkv_pack.py's pack does: no separate step.
+Read from radio / Write to radio use RadioFoundry's cps_client (tools/) in this process, over the programming cable,
+with the whole EEPROM range, so the settings area's second block (r15-trunk-dev5 and later) goes too: no Python
+program of its own runs, so the radio console's exe carries it. Writing backs the radio up first, then verifies.
+Saving lays the settings area out the way rfkv_pack.py's pack does: no separate step.
+
+Talk groups (the radio's contacts) and RX group lists are edited here too, and talk groups come in from
+RadioReference exports (trs_tg_<system>.csv). The radio console opens this editor as one of its windows
+(Codeplug menu) and lets go of the port while the radio is read or written.
 
 Systems are created listen only and trunked channels receive only; this editor has no switch to change that.
 """
 import argparse
+import csv
 import datetime
+import importlib
 import os
 import queue
 import re
-import subprocess
 import sys
 import threading
 import tkinter as tk
@@ -30,15 +36,45 @@ OFFSET = "0x700000"
 
 
 def find_cps_client():
-    for d in (os.environ.get("RFOUNDRY_TOOLS"), os.path.join(HERE, "upstream", "tools"),
-              os.path.join(HERE, "..", "upstream", "tools"), r"C:\o25\upstream\tools"):
-        if d and os.path.isfile(os.path.join(d, "cps_client.py")):
-            return os.path.abspath(os.path.join(d, "cps_client.py"))
+    """RadioFoundry's cps_client module (bundled in the console's exe, else from RFOUNDRY_TOOLS or the usual places),
+    or None"""
+    for d in (None, os.environ.get("RFOUNDRY_TOOLS"), os.path.join(HERE, "upstream", "tools"),
+              os.path.join(HERE, "..", "upstream", "tools"), os.path.join(HERE, "..", "build", "upstream", "tools"),
+              r"C:\o25\upstream\tools"):
+        if d is not None:
+            if not os.path.isfile(os.path.join(d, "cps_client.py")):
+                continue
+            d = os.path.abspath(d)
+            if d not in sys.path:
+                sys.path.insert(0, d)
+        try:
+            return importlib.import_module("cps_client")
+        except ImportError:
+            continue
     return None
 
 
+TYPES = {0: "Group", 1: "Private", 2: "All call"}
+
+
+def read_rr_csv(path):
+    """A RadioReference talk group export (trs_tg_<system>.csv): [(tg, alpha tag, mode, category, description)]"""
+    rows = []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            try:
+                tg = int(r.get("Decimal") or r.get("DEC") or "")
+            except ValueError:
+                continue
+            rows.append((tg, (r.get("Alpha Tag") or "").strip(), (r.get("Mode") or "").strip(),
+                         (r.get("Category") or r.get("Tag") or "").strip(), (r.get("Description") or "").strip()))
+    return rows
+
+
 def work_dir(*parts):
-    base = os.environ.get("OPEN25_HOME") or (r"C:\o25" if os.path.isdir(r"C:\o25") else HERE)
+    # beside the radio console's exe when frozen (HERE is then its temporary unpack folder)
+    own = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else HERE
+    base = os.environ.get("OPEN25_HOME") or (r"C:\o25" if os.path.isdir(r"C:\o25") else own)
     d = os.path.join(base, *parts)
     os.makedirs(d, exist_ok=True)
     return d
@@ -123,10 +159,77 @@ class Form(simpledialog.Dialog):
         self.result = out
 
 
+class Picker(simpledialog.Dialog):
+    """Rows (tuples, the first an id) to pick from, with a filter; result: the ids picked, in table order"""
+
+    def __init__(self, parent, title, cols, widths, rows, note=None, hide=None):
+        self.cols, self.widths, self.rows, self.note, self.hide = cols, widths, rows, note, hide
+        self.result = None
+        super().__init__(parent, title)
+
+    def body(self, master):
+        r = 0
+        if self.note:
+            ttk.Label(master, text=self.note, wraplength=700, justify="left").grid(row=r, column=0, columnspan=3,
+                                                                                  sticky="w", pady=(0, 6))
+            r += 1
+        ttk.Label(master, text="Filter").grid(row=r, column=0, sticky="w")
+        self.q = tk.StringVar()
+        e = ttk.Entry(master, textvariable=self.q, width=40)
+        e.grid(row=r, column=1, sticky="w", padx=4)
+        self.hide_var = tk.BooleanVar(value=bool(self.hide))
+        if self.hide:
+            ttk.Checkbutton(master, text=self.hide[0], variable=self.hide_var,
+                            command=self.fill).grid(row=r, column=2, sticky="w")
+        f = ttk.Frame(master)
+        f.grid(row=r + 1, column=0, columnspan=3, sticky="nsew", pady=4)
+        self.t = ttk.Treeview(f, columns=self.cols, show="headings", height=18, selectmode="extended")
+        for c, w in zip(self.cols, self.widths):
+            self.t.heading(c, text=c)
+            self.t.column(c, width=w, anchor="w", stretch=c == self.cols[-1])
+        sb = ttk.Scrollbar(f, orient="vertical", command=self.t.yview)
+        self.t.configure(yscrollcommand=sb.set)
+        self.t.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        b = ttk.Frame(master)
+        b.grid(row=r + 2, column=0, columnspan=3, sticky="w")
+        ttk.Button(b, text="Select all shown", command=lambda: self.t.selection_set(self.t.get_children())).pack(
+            side="left")
+        self.count = tk.StringVar()
+        ttk.Label(b, textvariable=self.count).pack(side="left", padx=8)
+        self.t.bind("<<TreeviewSelect>>", lambda e: self.count.set(f"{len(self.t.selection())} picked"))
+        self.q.trace_add("write", lambda *a: self.fill())
+        self.fill()
+        return e
+
+    def fill(self):
+        q = self.q.get().lower().strip()
+        self.t.delete(*self.t.get_children())
+        for i, row in enumerate(self.rows):
+            if self.hide and self.hide_var.get() and self.hide[1](row):
+                continue
+            if q and q not in " ".join(str(x) for x in row).lower():
+                continue
+            self.t.insert("", "end", iid=str(i), values=row)
+
+    def apply(self):
+        self.result = [self.rows[int(i)][0] for i in self.t.selection()]
+
+
 # ── the editor ──
-class Editor(tk.Tk):
-    def __init__(self, path=None, port=None):
-        super().__init__()
+class Editor(tk.Toplevel):
+    """The editor window. master None: on its own (a hidden root of its own). radio_hooks (before, after): called
+    around every radio transfer in the GUI thread, so the radio console can let go of the port (before returns False
+    to cancel) and take it back"""
+
+    def __init__(self, master=None, path=None, port=None, radio_hooks=None):
+        self._own_root = None
+        if master is None:
+            master = self._own_root = tk.Tk()
+            master.withdraw()
+        super().__init__(master)
+        self.radio_hooks = radio_hooks
+        self.on_open = None             # called after a codeplug is opened (or read from the radio)
         self.title("Open25 codeplug editor")
         self.geometry("1180x760")
         self.minsize(900, 600)
@@ -186,6 +289,8 @@ class Editor(tk.Tk):
         self.nb.pack(fill="both", expand=True, padx=8, pady=6)
         self._systems_tab()
         self._channels_tab()
+        self._talkgroups_tab()
+        self._rxlists_tab()
         self._zones_tab()
         self.scan_ports()
 
@@ -283,11 +388,45 @@ class Editor(tk.Tk):
                             ("Follow all: off", lambda: self.follow(False)),
                             ("Follow all on every trunked channel", self.follow_everything),
                             ("Make trunked…", self.make_trunked), ("Talk group…", self.set_tg),
+                            ("RX group list…", self.set_channel_list),
                             ("Add to zone…", self.add_to_zone), ("Delete", self.delete_channels)]).pack(anchor="w")
         ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
                   text="A trunked channel follows every talk group of its system with Follow all on; off, only its "
                        "Talk group (the record's contact, else the RX group list's first group) and, on "
                        "r15-trunk-dev6 and later, every group of its RX group list.").pack(anchor="w", pady=(4, 0))
+
+    def _talkgroups_tab(self):
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="Talk groups")
+        f, self.tg_tree = self._tree(tab, ("#", "Name", "ID", "Type", "Used by"), (50, 160, 90, 70, 600), height=22)
+        f.pack(fill="both", expand=True)
+        self.tg_tree.bind("<Double-1>", lambda e: self.edit_talkgroup())
+        self._buttons(tab, [("New…", self.new_talkgroup), ("Edit…", self.edit_talkgroup),
+                            ("Delete", self.delete_talkgroups), ("Add to RX group list…", self.talkgroups_to_list),
+                            ("Import RadioReference CSV…", self.import_csv)]).pack(anchor="w")
+        ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
+                  text="The radio shows a talk group's name here on its call screen (dev18 and later). A trunked "
+                       "channel hears these through its Talk group or its RX group list, or all of them with Follow "
+                       "all on.").pack(anchor="w", pady=(4, 0))
+
+    def _rxlists_tab(self):
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="RX group lists")
+        left = ttk.Frame(tab)
+        left.pack(side="left", fill="both")
+        f, self.rl_tree = self._tree(left, ("#", "Name", "Talk groups", "Channels"), (40, 150, 80, 200), height=20)
+        f.pack(fill="both", expand=True)
+        self.rl_tree.configure(selectmode="browse")
+        self.rl_tree.bind("<<TreeviewSelect>>", lambda e: self.show_list())
+        self._buttons(left, [("New list…", self.new_list), ("Rename…", self.rename_list),
+                             ("Delete list", self.delete_list)]).pack(anchor="w")
+        right = ttk.LabelFrame(tab, text="Talk groups in the list (32 at most)", padding=6)
+        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        f, self.rm_tree = self._tree(right, ("#", "Name", "ID"), (50, 180, 120), height=18)
+        f.pack(fill="both", expand=True)
+        self._buttons(right, [("Add talk groups…", self.list_add), ("Remove", self.list_remove),
+                              ("Up", lambda: self.list_move(-1)), ("Down", lambda: self.list_move(1)),
+                              ("Use on channels…", self.list_to_channels)]).pack(anchor="w")
 
     def _zones_tab(self):
         tab = ttk.Frame(self.nb, padding=6)
@@ -302,6 +441,8 @@ class Editor(tk.Tk):
         for t in (self.ch_tree, self.zone_tree):
             t.delete(*t.get_children())
         if cp is None:
+            for t in (self.tg_tree, self.rl_tree, self.rm_tree):
+                t.delete(*t.get_children())
             self.sys_list.delete(0, "end")
             self.show_system()
             return
@@ -338,6 +479,29 @@ class Editor(tk.Tk):
                 tg, rl[0] if rl else "", ", ".join(zmap.get(c.n, []))))
         for z, name, members in zones:
             self.zone_tree.insert("", "end", iid=str(z), values=(z, name, ", ".join(map(str, members))))
+        # talk groups, with what uses them
+        used = {}
+        chans = cp.channels()
+        for c in chans:
+            if c.contact:
+                used.setdefault(c.contact, []).append(f"ch {c.n}")
+        for n, (name, members) in lists.items():
+            for m in members:
+                used.setdefault(m, []).append(f"list {name}")
+        sel_tg = set(self.tg_tree.selection())
+        self.tg_tree.delete(*self.tg_tree.get_children())
+        for i, (name, ident, t) in sorted(contacts.items()):
+            self.tg_tree.insert("", "end", iid=str(i), values=(i, name, ident, TYPES.get(t, t),
+                                                                ", ".join(used.get(i, []))))
+        self.tg_tree.selection_set([i for i in sel_tg if self.tg_tree.exists(i)])
+        sel_l = self.rl_tree.selection()
+        self.rl_tree.delete(*self.rl_tree.get_children())
+        for n, (name, members) in sorted(lists.items()):
+            on = [str(c.n) for c in chans if c.rx_list == n]
+            self.rl_tree.insert("", "end", iid=str(n), values=(n, name, len(members), ", ".join(on)))
+        if sel_l and self.rl_tree.exists(sel_l[0]):
+            self.rl_tree.selection_set(sel_l[0])
+        self.show_list()
         self.show_space()
 
     def show_space(self):
@@ -729,6 +893,276 @@ class Editor(tk.Tk):
                 messagebox.showerror("Zone", str(e), parent=self)
             self.changed()
 
+    # ── talk groups ──
+    def sel_talkgroups(self):
+        return [int(i) for i in self.tg_tree.selection()]
+
+    def new_talkgroup(self):
+        if not self.need():
+            return
+        r = Form(self, "New talk group", [("tg", "Talk group number", "", "str"),
+                                          ("name", "Name (16 characters)", "", "str")]).result
+        if not r:
+            return
+        try:
+            tg = int(r["tg"])
+            name = r["name"].strip()[:16] or f"TG {tg}"
+            self.add_talkgroup(tg, name, rename=True)
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Talk group", str(e), parent=self)
+            return
+        self.changed()
+
+    def add_talkgroup(self, tg, name, rename=False):
+        """The contact of group call tg (added if missing; renamed when rename, or when its name is only its number);
+        its index"""
+        tg = int(tg)
+        if not 1 <= tg <= 0xFFFFFF:
+            raise ValueError(f"{tg} is not a talk group number")
+        name = (name or f"TG {tg}").strip()[:16]
+        for i, (nm, ident, t) in self.cp.contacts().items():
+            if ident == tg and t == 0:
+                if nm != name and (rename or nm.strip() in (f"TG {tg}", f"TG{tg}", str(tg))):
+                    self.cp.set_contact(i, name, tg)
+                return i
+        return self.cp.add_contact(name, tg)
+
+    def edit_talkgroup(self):
+        sel = self.sel_talkgroups()
+        if len(sel) != 1:
+            return
+        name, ident, t = self.cp.contacts()[sel[0]]
+        r = Form(self, "Talk group", [("tg", "Number", ident, "str"), ("name", "Name (16 characters)", name, "str")]
+                 ).result
+        if not r:
+            return
+        try:
+            self.cp.set_contact(sel[0], r["name"].strip()[:16] or f"TG {int(r['tg'])}", int(r["tg"]))
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Talk group", str(e), parent=self)
+            return
+        self.changed()
+
+    def delete_talkgroups(self):
+        sel = self.sel_talkgroups()
+        if not sel:
+            return
+        uses = sum(len(a) + len(b) for a, b in (self.cp.contact_refs(i) for i in sel))
+        if not messagebox.askyesno("Delete", f"Delete {len(sel)} talk group(s)?" + (
+                f"\n\nThey are used {uses} time(s): they come out of their RX group lists, and channels that talk "
+                "to them get no talk group." if uses else ""), parent=self):
+            return
+        for i in sel:
+            self.cp.delete_contact(i)
+        self.changed()
+
+    def pick_list(self, title, note=None):
+        """An RX group list picked or made: its number, or None"""
+        lists = self.cp.rx_lists()
+        choices = [f"{n}: {name} ({len(m)})" for n, (name, m) in sorted(lists.items())] + ["(new list)"]
+        r = Form(self, title, [("list", "RX group list", choices[0], "choice:" + "|".join(choices)),
+                               ("name", "Name, for a new list", "", "str")], note=note).result
+        if not r:
+            return None
+        if r["list"] == "(new list)":
+            name = r["name"].strip()[:16]
+            if not name:
+                messagebox.showerror("RX group list", "Give the new list a name.", parent=self)
+                return None
+            return self.cp.add_rx_list(name, [])
+        return int(r["list"].split(":")[0])
+
+    def add_to_list(self, n, contacts):
+        """Contacts added to list n (those already in it skipped), going on in new lists "<name> 2"... past 32;
+        the lists written to"""
+        name, members = self.cp.rx_lists()[n]
+        new = [c for c in contacts if c not in members]
+        out = [n]
+        room = 32 - len(members)
+        self.cp.set_rx_list(n, name, members + new[:room])
+        new = new[room:]
+        k = 2
+        while new:
+            out.append(self.cp.add_rx_list(f"{name[:13]} {k}", new[:32]))
+            new = new[32:]
+            k += 1
+        return out
+
+    def talkgroups_to_list(self):
+        sel = self.sel_talkgroups()
+        if not sel:
+            return
+        try:
+            n = self.pick_list("Add to RX group list", f"{len(sel)} talk group(s) go into the list.")
+            if n is None:
+                return
+            out = self.add_to_list(n, sel)
+        except M.CodeplugError as e:
+            messagebox.showerror("RX group list", str(e), parent=self)
+            return
+        self.changed()
+        self.status.set(f"Added to list(s) {', '.join(map(str, out))}.")
+
+    def import_csv(self):
+        if not self.need():
+            return
+        path = filedialog.askopenfilename(parent=self, initialdir=work_dir("data"), title="RadioReference talk groups",
+                                          filetypes=[("RadioReference export", "*.csv"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            rows = read_rr_csv(path)
+        except (OSError, csv.Error) as e:
+            messagebox.showerror("Import", str(e), parent=self)
+            return
+        if not rows:
+            messagebox.showerror("Import", "No talk groups in that file (it needs a Decimal column).", parent=self)
+            return
+        have = {ident for _, ident, t in self.cp.contacts().values() if t == 0}
+        table = [(tg, tag, mode, cat, desc + ("  (in the codeplug)" if tg in have else "")) for tg, tag, mode, cat, desc
+                 in rows]
+        picked = Picker(self, "Import talk groups", ("TG", "Alpha tag", "Mode", "Category", "Description"),
+                        (70, 140, 50, 200, 380), table,
+                        note="Pick the talk groups to add. Mode: D digital, E encrypted, T TDMA (Phase 2: not heard "
+                             "on the radio). Each becomes a talk group named by its alpha tag (16 characters).",
+                        hide=("Hide encrypted and Phase 2", lambda r: "E" in r[2] or "T" in r[2])).result
+        if not picked:
+            return
+        names = {tg: tag for tg, tag, *_ in rows}
+        try:
+            idx = [self.add_talkgroup(tg, names[tg] or f"TG {tg}") for tg in picked]
+        except (ValueError, M.CodeplugError) as e:
+            self.changed()
+            messagebox.showerror("Import", f"Stopped: {e}", parent=self)
+            return
+        self.changed()
+        msg = f"{len(idx)} talk group(s) in the codeplug."
+        if messagebox.askyesno("Import", msg + "\n\nPut them in an RX group list too?", parent=self):
+            try:
+                n = self.pick_list("RX group list for the import")
+                if n is not None:
+                    out = self.add_to_list(n, idx)
+                    msg += f" In list(s) {', '.join(map(str, out))}."
+            except M.CodeplugError as e:
+                messagebox.showerror("RX group list", str(e), parent=self)
+            self.changed()
+        self.nb.select(2)
+        self.status.set(msg)
+
+    # ── RX group lists ──
+    def cur_list(self):
+        s = self.rl_tree.selection()
+        return int(s[0]) if s else None
+
+    def show_list(self):
+        self.rm_tree.delete(*self.rm_tree.get_children())
+        n = self.cur_list()
+        if self.cp is None or n is None:
+            return
+        contacts = self.cp.contacts()
+        for k, m in enumerate(self.cp.rx_lists().get(n, ("", []))[1]):
+            name, ident, _ = contacts.get(m, ("(missing contact)", "", 0))
+            self.rm_tree.insert("", "end", iid=str(k), values=(m, name, ident))
+
+    def new_list(self):
+        if not self.need():
+            return
+        name = simpledialog.askstring("New RX group list", "List name (16 characters)", parent=self)
+        if name and name.strip():
+            try:
+                n = self.cp.add_rx_list(name.strip()[:16], [])
+            except M.CodeplugError as e:
+                messagebox.showerror("RX group list", str(e), parent=self)
+                return
+            self.changed()
+            self.rl_tree.selection_set(str(n))
+
+    def rename_list(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        name, members = self.cp.rx_lists()[n]
+        v = simpledialog.askstring("Rename", "List name (16 characters)", initialvalue=name, parent=self)
+        if v and v.strip():
+            self.cp.set_rx_list(n, v.strip()[:16], members)
+            self.changed()
+
+    def delete_list(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        name, _ = self.cp.rx_lists()[n]
+        on = [c.n for c in self.cp.channels() if c.rx_list == n]
+        if messagebox.askyesno("Delete", f"Delete the RX group list {name}?" + (
+                f"\n\nChannels {', '.join(map(str, on))} use it and get no list." if on else ""), parent=self):
+            self.cp.delete_rx_list(n)
+            self.changed()
+
+    def list_add(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        members = self.cp.rx_lists()[n][1]
+        rows = [(i, name, ident) for i, (name, ident, t) in sorted(self.cp.contacts().items())
+                if t == 0 and i not in members]
+        picked = Picker(self, "Add talk groups", ("#", "Name", "ID"), (50, 180, 120), rows).result
+        if picked:
+            try:
+                out = self.add_to_list(n, picked)
+            except M.CodeplugError as e:
+                messagebox.showerror("RX group list", str(e), parent=self)
+                return
+            self.changed()
+            if len(out) > 1:
+                self.status.set(f"The list was full: the rest went into list(s) {', '.join(map(str, out[1:]))}.")
+
+    def list_remove(self):
+        n = self.cur_list()
+        rm = {int(i) for i in self.rm_tree.selection()}
+        if n is None or not rm:
+            return
+        name, members = self.cp.rx_lists()[n]
+        self.cp.set_rx_list(n, name, [m for k, m in enumerate(members) if k not in rm])
+        self.changed()
+
+    def list_move(self, d):
+        n = self.cur_list()
+        sel = self.rm_tree.selection()
+        if n is None or len(sel) != 1:
+            return
+        name, members = self.cp.rx_lists()[n]
+        i, j = int(sel[0]), int(sel[0]) + d
+        if 0 <= j < len(members):
+            members[i], members[j] = members[j], members[i]
+            self.cp.set_rx_list(n, name, members)
+            self.changed()
+            self.rm_tree.selection_set(str(j))
+
+    def list_to_channels(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        rows = [(c.n, c.name, M.KIND_NAMES.get(c.kind, c.mode_text())) for c in self.cp.channels()
+                if c.kind == M.KIND_P25_TRUNK]
+        picked = Picker(self, "Use the list on channels", ("#", "Name", "Mode"), (50, 180, 120), rows,
+                        note="The picked trunked channels hear this list's talk groups (with Follow all off).").result
+        for c in picked or []:
+            self.cp.set_channel_rx_list(c, n)
+        if picked:
+            self.changed()
+
+    def set_channel_list(self):
+        sel = self.sel_channels()
+        if not sel:
+            return
+        n = self.pick_list("RX group list", f"{len(sel)} channel(s) hear this list's talk groups (with Follow all "
+                                            "off).")
+        if n is None:
+            return
+        for c in sel:
+            self.cp.set_channel_rx_list(c, n)
+        self.changed()
+
     # ── files ──
     def open_path(self, path):
         try:
@@ -740,6 +1174,8 @@ class Editor(tk.Tk):
         self.title(f"Open25 codeplug editor - {os.path.basename(path)}")
         self.status.set(f"Opened {path}: {len(self.cp.channels())} channels, {len(self.cp.systems)} systems.")
         self.refresh()
+        if self.on_open:
+            self.on_open()
 
     def open_file(self):
         if not self.discard_ok():
@@ -785,6 +1221,8 @@ class Editor(tk.Tk):
             return
         if self.discard_ok():
             self.destroy()
+            if self._own_root is not None:
+                self._own_root.destroy()
 
     # ── the radio ──
     def scan_ports(self):
@@ -801,32 +1239,44 @@ class Editor(tk.Tk):
         for w in (self.b_read, self.b_write):
             w.state(["disabled"] if b else ["!disabled"])
 
-    def run_cps(self, label, *args):
-        """cps_client.py in a subprocess (this thread waits): (exit code, output)"""
-        cmd = [sys.executable, self.cps, "--port", self.port_name(), "--offset", OFFSET, "--regions", "codeplug",
-               *args]
+    def run_cps(self, label, cmd, path):
+        """cps_client's read, write or verify of the codeplug regions, as its command line does them (this thread
+        waits): (exit code, output)"""
+        cc = self.cps
         self.events.put(("status", label))
         self.events.put(("prog", 0))
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        out, buf = [], b""
-        while True:
-            ch = p.stdout.read(1)
-            if not ch:
-                break
-            if ch in b"\r\n":
-                line = buf.decode("utf-8", "replace").strip()
-                buf = b""
-                m = re.fullmatch(r"(\d+)%", line)
-                if m:
-                    self.events.put(("prog", int(m.group(1))))
-                elif line:
-                    out.append(line)
-            else:
-                buf += ch
-        if buf.strip():
-            out.append(buf.decode("utf-8", "replace").strip())
-        return p.wait(), "\n".join(out)
+
+        def prog(done, total):
+            self.events.put(("prog", done * 100 // max(total, 1)))
+        regions = cc.REGIONS["codeplug"]
+        try:
+            cps = cc.open_cps(self.port_name(), None, offset=int(OFFSET, 0))
+        except Exception as e:              # noqa: BLE001 - the port: shown to the user
+            return 2, f"error: {e}"
+        try:
+            if cmd == "read":
+                img = cps.read_image(regions, progress=prog)
+                with open(path, "wb") as f:
+                    f.write(img)
+                return 0, f"read {sum(e - s for s, e in regions)} bytes into {path}"
+            if cmd == "write":
+                img = cc.load_image(path)
+                board = cc.rfoundryboards.from_debuglink_name(cps.info()["model"])
+                cps.write_image(img, regions, reboot=True, progress=prog, protect=board)
+                return 0, f"wrote {path}; the radio restarts"
+            if cmd == "verify":
+                img = cc.load_image(path)
+                back = cps.read_image(regions, progress=prog)
+                lo, hi = cc.SETTINGS_AREA
+                d = cc.compare(img, back, regions,
+                               skip=[cc.SETTINGS_AREA] if cc.area_kept(img[lo:hi], back[lo:hi]) else ())
+                lines = [f"{addr:#08x}: file {x:#04x} radio {y:#04x}" for addr, x, y in d[:20]]
+                return (0 if not d else 1), "\n".join(lines + ["match" if not d else f"{len(d)} bytes differ"])
+            raise ValueError(cmd)
+        except Exception as e:              # noqa: BLE001 - CpsError and the port's: shown to the user
+            return 1, f"error: {e}"
+        finally:
+            cps.close()
 
     def explain(self, out):
         low = out.lower()
@@ -836,11 +1286,13 @@ class Editor(tk.Tk):
 
     def in_thread(self, fn):
         if not self.cps:
-            messagebox.showerror("Radio", "cps_client.py not found: set RFOUNDRY_TOOLS to RadioFoundry's tools folder.",
-                                 parent=self)
+            messagebox.showerror("Radio", "RadioFoundry's cps_client was not found: set RFOUNDRY_TOOLS to its tools "
+                                 "folder.", parent=self)
             return
         if not self.port_name():
             messagebox.showerror("Radio", "Pick the programming cable's COM port.", parent=self)
+            return
+        if self.radio_hooks and not self.radio_hooks[0](self.port_name()):
             return
         self.set_busy(True)
 
@@ -936,6 +1388,8 @@ class Editor(tk.Tk):
                     messagebox.showinfo(ev[1], ev[2], parent=self)
                 elif kind == "done":
                     self.set_busy(False)
+                    if self.radio_hooks:
+                        self.radio_hooks[1](self.port_name())
                     self.prog["value"] = 0
                     self.show_space()
         except queue.Empty:
@@ -948,7 +1402,8 @@ def main():
     ap.add_argument("image", nargs="?")
     ap.add_argument("--port")
     a = ap.parse_args()
-    Editor(a.image, a.port).mainloop()
+    ed = Editor(None, a.image, a.port)
+    ed.master.mainloop()
 
 
 if __name__ == "__main__":

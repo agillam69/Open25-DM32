@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+from tkinter import messagebox
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = getattr(sys, "frozen", False)
@@ -1115,6 +1116,12 @@ class Console:
                           command=lambda: self.flip("p2_on", self.p2_var))
         p.add_command(label="Phase 2 options...", command=lambda: SettingsDialog(self.app, "Phase 2"))
         bar.add_cascade(label="Phase 2", menu=p)
+        c = tk.Menu(bar, tearoff=0)
+        c.add_command(label="Codeplug editor...", command=lambda: self.app.codeplug(self))
+        c.add_command(label="Read from radio...", command=lambda: self.app.codeplug(self, read=True))
+        c.add_separator()
+        c.add_command(label="Add the selected call's talk group...", command=self.add_call_tg)
+        bar.add_cascade(label="Codeplug", menu=c)
         self.win.configure(menu=bar)
 
     def flip(self, key, var=None):
@@ -1170,6 +1177,7 @@ class Console:
             self.hist.column(c, width=w, anchor="w" if c in ("name", "from") else "center", stretch=c == "name")
         self.hist.pack(fill="both", expand=True, padx=4)
         self.hist.bind("<Double-1>", lambda e: self.play_selected())
+        self.hist.bind("<Button-3>", self.hist_menu)
         self.hist_files = {}
         btns = tk.Frame(box, bg=BG)
         btns.pack(fill="x", padx=4, pady=4)
@@ -1239,6 +1247,28 @@ class Console:
         pos, n = st
         self.playl.configure(text=f"\u25b6 {self.play_name}  {pos:4.1f} / {n:.1f} s", fg="#81c784")
         self.play_prog.coords(self.play_bar, 0, 0, int(self.play_prog.winfo_width() * pos / max(n, 0.1)), 6)
+
+    def hist_menu(self, e):
+        iid = self.hist.identify_row(e.y)
+        if not iid:
+            return
+        self.hist.selection_set(iid)
+        tg = self.hist.set(iid, "tg")
+        m = tk.Menu(self.win, tearoff=0)
+        m.add_command(label="Play", command=self.play_selected)
+        if tg:
+            m.add_command(label=f"Add talk group {tg} to the codeplug...", command=self.add_call_tg)
+        m.tk_popup(e.x_root, e.y_root)
+
+    def add_call_tg(self):
+        sel = self.hist.selection()
+        if not sel or not self.hist.set(sel[0], "tg"):
+            self.playl.configure(text="select a call with a talk group first", fg=DIM)
+            return
+        name = self.hist.set(sel[0], "name")
+        if name.startswith("P2 "):
+            name = name[3:]
+        self.app.codeplug_add(self, int(self.hist.set(sel[0], "tg")), name)
 
     def history_add(self, row):
         who = (str(row["src"]) + (" " + row["who"] if row["who"] else "")) if row["src"] else ""
@@ -1773,6 +1803,93 @@ class App:
         if not self.consoles:
             self.root.destroy()
 
+    # --- codeplug ---
+
+    def editor(self, console):
+        """The codeplug editor window (made, or brought up); None when the editor can't load"""
+        ed = getattr(self, "_editor", None)
+        if ed is not None and ed.winfo_exists():
+            ed.deiconify()
+            ed.lift()
+            return ed
+        try:
+            import codeplug_editor
+        except Exception as e:              # noqa: BLE001
+            console.playl.configure(text=f"codeplug editor not available: {e}", fg=BAD)
+            return None
+        self._released = []
+        ed = codeplug_editor.Editor(self.root, None, console.port(), (self._release, self._retake))
+        ed.on_open = lambda: self._pending_add(ed)
+        self._editor = ed
+        return ed
+
+    def codeplug(self, console, read=False):
+        ed = self.editor(console)
+        if ed is not None and read:
+            ed.read_radio()
+
+    def _release(self, port):
+        """Before the editor reads or writes the radio: every console window on that port lets go of it"""
+        held = [c for c in self.consoles if c.link and c.link.port == port]
+        if held and not messagebox.askokcancel(
+                "Codeplug", f"The console lets go of {port} while the radio is read or written, then connects again.",
+                parent=self._editor):
+            return False
+        for c in held:
+            c.disconnect()
+            c.linkl.configure(text=f"{port}: the codeplug editor has it", fg=DIM)
+        self._released = held
+        return True
+
+    def _retake(self, port):
+        """After the transfer: the windows that let go connect again (the radio may be restarting: the link retries)"""
+        held, self._released = self._released, []
+        for c in held:
+            if c.win.winfo_exists() and not c.link:
+                self.root.after(1500, c.connect)
+
+    def codeplug_add(self, console, tg, name):
+        """A talk group from the Calls panel into the codeplug open in the editor (read from the radio first when none
+        is open)"""
+        ed = self.editor(console)
+        if ed is None:
+            return
+        self._pending = (tg, name)
+        if ed.cp is None:
+            if messagebox.askyesno("Codeplug", f"To add talk group {tg}, the editor needs the radio's codeplug.\n\n"
+                                               "Read it from the radio now?", parent=ed):
+                ed.read_radio()
+            return
+        self._pending_add(ed)
+
+    def _pending_add(self, ed):
+        pend, self._pending = getattr(self, "_pending", None), None
+        if not pend or ed.cp is None:
+            return
+        tg, name = pend
+        try:
+            i = ed.add_talkgroup(tg, name[:16] or f"TG {tg}")
+        except Exception as e:              # noqa: BLE001
+            messagebox.showerror("Codeplug", str(e), parent=ed)
+            return
+        ed.changed()
+        msg = f"Talk group {tg} is contact {i} ({ed.cp.contacts()[i][0]})."
+        if messagebox.askyesno("Codeplug", msg + "\n\nPut it in an RX group list too, so a channel hears it?",
+                               parent=ed):
+            try:
+                n = ed.pick_list("RX group list", f"Talk group {tg} goes into the list.")
+                if n is not None:
+                    ed.add_to_list(n, [i])
+                    msg += f" In list {ed.cp.rx_lists()[n][0]}."
+            except Exception as e:          # noqa: BLE001
+                messagebox.showerror("RX group list", str(e), parent=ed)
+            ed.changed()
+        ed.nb.select(2)
+        if ed.tg_tree.exists(str(i)):
+            ed.tg_tree.selection_set(str(i))
+            ed.tg_tree.see(str(i))
+        ed.status.set(msg + " Write to radio to send it.")
+
 
 def selftest(a):
     lines = [f"Open25 console self test {time.strftime('%Y-%m-%d %H:%M:%S')}, frozen={FROZEN}, home={home()}"]
@@ -1789,6 +1906,14 @@ def selftest(a):
     check("audio outputs", lambda: len(output_devices()))
     check("talk group names", lambda: f"{sum(len(v) for v in TgNames().tgs.values())} talk groups")
     check("settings", lambda: Settings().path)
+
+    def editor():
+        import codeplug_editor
+        cc = codeplug_editor.find_cps_client()
+        if cc is None:
+            raise RuntimeError("cps_client not found")
+        return f"{codeplug_editor.__file__}, cps_client {cc.__file__}"
+    check("codeplug editor", editor)
 
     def p2():
         m = load_p2()

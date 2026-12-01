@@ -36,6 +36,9 @@ FRV are Phase 2; CFA is Phase 1.
 | Call recording: one WAV per call, `recordings/<date>/`, index `recordings/calls.csv`; all calls, only listed talk groups, or all but them; shortest kept | `radio_console.py` (Record menu, Settings > Recording) |
 | Settings: audio output and buffer, screen zoom and refresh (normal / slow / off), keypad, history, always on top | `radio_console.py` (Console > Settings) |
 | Phase 2 (TDMA) decode on the PC: plays and records like the rest; needs the Phase 2 firmware build | `radio_console.py` (Phase 2 menu), or `tools/p25p2/p2pc.py` alone |
+| Codeplug editing in the console (Codeplug menu): trunked systems, channels, talk groups, RX group lists, zones; read and write the radio with no Python installed, the console letting go of the port meanwhile; a backup before every write, verified after | `radio_console.py` + `codeplug_editor.py` |
+| Talk groups from RadioReference: import a `trs_tg_<system>.csv` export (filter, hide encrypted and Phase 2), into the codeplug and an RX group list | Codeplug editor > Talk groups |
+| Add a call's talk group to the codeplug: right click a call in the Calls panel (named, and into an RX group list) | Calls panel |
 | Errors logged: anything the console does not catch goes to `logs/console-errors.txt`, a hard crash to `logs/console-crash.txt` | `radio_console.py` |
 | The console as one program, no Python needed: `Open25Console.exe` (`--selftest` checks its parts) | `tools/build_console_exe.py` |
 | Codeplug: read, edit systems / channels / zones, write | `codeplug_editor.py` |

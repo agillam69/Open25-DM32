@@ -19,8 +19,7 @@ skipped.
 | File | What it is |
 |---|---|
 | `firmware/rfoundry_dm32.bin` | The radio firmware ({VERSION}) |
-| `Open25Console.exe` | Windows console: the radio's screen and keys, its audio on the PC, call history and recording |
-| `codeplug-editor/` | The codeplug editor (Python): trunked systems, control channels, trunked channels, zones |
+| `Open25Console.exe` | Windows console: the radio's screen and keys, its audio on the PC, call history and recording, and the codeplug editor |
 | `FEATURES.md` | What runs on the radio and what needs the PC |
 | `SHA256SUMS.txt` | Checksums of every file here |
 | `LICENSE`, `LICENSES/`, `notices/` | Licences |
@@ -43,16 +42,17 @@ python cps_client.py --port COM5 --offset 0x700000 --regions codeplug read my-co
 
 ## 2. Program a trunked system
 
-Run the codeplug editor (Python 3.11+ with tkinter; it calls RadioFoundry's `cps_client.py`, found through the
-`RFOUNDRY_TOOLS` environment variable):
+Start `Open25Console.exe` and open **Codeplug > Read from radio** (nothing else to install). In the editor:
 
-```
-python codeplug-editor/codeplug_editor.py --port COM5
-```
+- **Trunked systems:** add a P25 system and its control channels.
+- **Talk groups:** add them by hand, or **Import RadioReference CSV** (your own `trs_tg_<system>.csv` export).
+  Their names are what the radio shows on its call screen.
+- **RX group lists:** group talk groups (32 per list).
+- **Channels:** a trunked channel on the system, with Follow all, or its talk group / RX group list; add it to a zone.
 
-Read from radio, add a P25 system with its control channels, add a trunked channel on it (Follow all, or a talk
-group / RX group list), put it in a zone, then Write to radio. Control channel frequencies and talk groups for your
-area are published by sites such as RadioReference; they are not included here.
+Then **Write to radio**: the editor backs the radio up first, writes, and checks the result. The console lets go of
+the cable while the radio is read or written, and connects again after. In the console, right-clicking a call adds
+its talk group to the codeplug.
 
 ## 3. Listen on the PC (optional)
 

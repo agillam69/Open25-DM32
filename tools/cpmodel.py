@@ -515,6 +515,54 @@ class Codeplug:
                 return i + 1
         raise CodeplugError("all 76 RX group lists are in use")
 
+    def set_contact(self, i, name, tg, call_type=None):
+        """Contact i (1-based) renamed and renumbered; its call type kept unless given"""
+        a = CONTACT_BASE + (i - 1) * CONTACT_SIZE
+        if not 1 <= i <= CONTACTS_MAX or self.img[a] == 0xFF or self.img[a + 0x14] == 0xFF:
+            raise CodeplugError(f"contact {i} is not in use")
+        t = self.img[a + 0x14] if call_type is None else call_type
+        self.img[a:a + CONTACT_SIZE] = name_bytes(name) + bcd_id(tg) + bytes([t, 0, 0, 0xFF])
+        self.dirty = True
+
+    def contact_refs(self, i):
+        """(channels, RX group lists) that use contact i"""
+        chans = [c.n for c in self.channels() if c.contact == i]
+        lists = [n for n, (_, members) in self.rx_lists().items() if i in members]
+        return chans, lists
+
+    def delete_contact(self, i):
+        """Contact i erased: taken out of every RX group list, and channels that talked to it get none"""
+        chans, lists = self.contact_refs(i)
+        rl = self.rx_lists()
+        for n in lists:
+            self.set_rx_list(n, rl[n][0], [m for m in rl[n][1] if m != i])
+        for n in chans:
+            self.set_channel_contact(n, 0)
+        a = CONTACT_BASE + (i - 1) * CONTACT_SIZE
+        self.img[a:a + CONTACT_SIZE] = b"\xff" * CONTACT_SIZE
+        self.dirty = True
+
+    def set_rx_list(self, n, name, contacts):
+        """RX group list n (1-based) rewritten: its name and members (at most 32 contact indices)"""
+        if not 1 <= n <= 76:
+            raise CodeplugError(f"no RX group list {n}")
+        if len(contacts) > 32:
+            raise CodeplugError("an RX group list holds at most 32 talk groups")
+        a = RXL_DATA + 80 * (n - 1)
+        body = b"".join(c.to_bytes(2, "little") for c in contacts)
+        self.img[a:a + 80] = name_bytes(name) + body + bytes(64 - len(body))
+        self.img[RXL_COUNTS + n - 1] = len(contacts) + 1
+        self.dirty = True
+
+    def delete_rx_list(self, n):
+        """RX group list n erased; channels that used it get none"""
+        for c in self.channels():
+            if c.rx_list == n:
+                self.set_channel_rx_list(c.n, 0)
+        self.img[RXL_DATA + 80 * (n - 1):RXL_DATA + 80 * n] = b"\xff" * 80
+        self.img[RXL_COUNTS + n - 1] = 0
+        self.dirty = True
+
     def set_channel_rx_list(self, n, lst):
         c = Channel(self, n)
         self.img[c.addr + 0x2B] = lst
