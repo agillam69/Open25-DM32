@@ -232,11 +232,11 @@
       "mode": "100644"
     },
     "core/p25/p25p2_rx.c": {
-      "sha256": "1a3769b602d1e1f621db73363a66cf7cf3ffaf7b0f76b6838eef8bd6403af7c1",
+      "sha256": "299510e92fd42f617d33a3dfdcdb82b81e6508fbb31faaf47abe62e4cb7d819d",
       "mode": "100644"
     },
     "core/p25/p25p2_rx.h": {
-      "sha256": "3b993ddcd7085dc06325aa3860eb40cea25292a2de092a7ca2e50323b8f148a3",
+      "sha256": "74067dc2d00e189c1c6eca3d78a3e87852912a3ffd1ece864266d29a93a93e5b",
       "mode": "100644"
     },
     "core/radio/beep.c": {
@@ -396,7 +396,7 @@
       "mode": "100644"
     },
     "tests/host/p25p2Test.c": {
-      "sha256": "1b62a3c5a766945d62a93d5c8aeb9dfb736d337047ff79e2c1e6598e146da446",
+      "sha256": "53ec51282f6036cfbe71b1638446f50b3f4a8ed95cdf55c6c2a7b153dd78105f",
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {

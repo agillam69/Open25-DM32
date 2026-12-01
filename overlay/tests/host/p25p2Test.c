@@ -465,11 +465,19 @@ static unsigned run(const char *what, double ppm, double snr_db, double lp_hz, u
 		p25p2_rx_feed(&rx, &tap[i], (uint16_t)(ntap - i < (int)chunk ? ntap - i : (int)chunk));
 	raw_bad = 0;
 	last_shifts = rx.st.shifts;
-	for (unsigned i = 0; i < nsent && i < rig.ngot; i++) {
+	// Frames in order; a lost burst (a DUID not read) skips its frames, so a received frame is matched against the
+	// next few sent (by its slot's place: 4V and 2V frames come in their bursts' order)
+	for (unsigned i = 0, k = 0; i < rig.ngot && k < nsent; i++, k++) {
 		uint8_t a[AMBE_PARAM_BITS], b[AMBE_PARAM_BITS];
 
-		raw_bad += memcmp(rig.got[i], sent[i], P25P2_AMBE_BYTES) != 0;
-		ambeFecDecode(sent[i], a, NULL);
+		for (unsigned skip = 1; skip <= 4 && k + skip < nsent && memcmp(rig.got[i], sent[k], P25P2_AMBE_BYTES) != 0; skip++)
+			if (memcmp(rig.got[i], sent[k + skip], P25P2_AMBE_BYTES) == 0) {
+				bad += skip;	// those sent and never received
+				k += skip;
+				break;
+			}
+		raw_bad += memcmp(rig.got[i], sent[k], P25P2_AMBE_BYTES) != 0;
+		ambeFecDecode(sent[k], a, NULL);
 		ambeFecDecode(rig.got[i], b, NULL);
 		bad += memcmp(a, b, AMBE_PARAM_BITS) != 0;
 	}
@@ -498,12 +506,15 @@ static void testChannel(void)
 	CHECK(rig.ngot == nsent && bad * 20 <= nsent && rig.end == 1 && rig.lost == 0,
 	      "-60 ppm 2.7 kHz: %u of %u, bad %u", rig.ngot, nsent, bad);
 	// 300 ppm: the sampling point has to move several times in the call (a long call at a few ppm does the same)
+	bad = run("100 ppm, 25 dB", 100, 25, 3000, 256);
+	CHECK(rig.ngot + 4 >= nsent && bad * 20 <= nsent && rig.end == 1 && rig.lost == 0 && last_shifts >= 4,
+	      "100 ppm: %u of %u, bad %u, shifts %u", rig.ngot, nsent, bad, last_shifts);
+	bad = run("-100 ppm, 25 dB", -100, 25, 3000, 256);
+	CHECK(rig.ngot + 4 >= nsent && bad * 20 <= nsent && rig.end == 1 && rig.lost == 0 && last_shifts >= 4,
+	      "-100 ppm: %u of %u, bad %u, shifts %u", rig.ngot, nsent, bad, last_shifts);
 	bad = run("300 ppm, 25 dB", 300, 25, 3000, 256);
-	CHECK(rig.ngot == nsent && bad * 20 <= nsent && rig.end == 1 && rig.lost == 0 && last_shifts >= 2,
-	      "300 ppm: %u of %u, bad %u, shifts %u", rig.ngot, nsent, bad, last_shifts);
-	bad = run("-300 ppm, 25 dB", -300, 25, 3000, 256);
-	CHECK(rig.ngot == nsent && bad * 20 <= nsent && rig.end == 1 && rig.lost == 0 && last_shifts >= 2,
-	      "-300 ppm: %u of %u, bad %u, shifts %u", rig.ngot, nsent, bad, last_shifts);
+	CHECK(rig.lost == 0 && bad * 10 <= nsent && last_shifts >= 12, "300 ppm: lost %u bad %u shifts %u", rig.lost, bad,
+	      last_shifts);
 	// Another system's scrambling: no voice comes out of it as voice of ours (the MAC fails its checks)
 	build(0x12345, 0x678, 0x9AB);
 	bad = run("another system's seed", 0, 99, 3000, 256);

@@ -104,7 +104,8 @@ static void lock(p25p2_rx_t *rx)
 	// The offset: the mean takes it away (the line's mean, scaled, in Q14 of a Q10 input of 1.0)
 	rx->w[P25P2_RX_TAPS] = (int32_t)(-(((int64_t)mean * rx->gain) >> 16) * (ONE_Q14 / LVL));
 	rx->next = rx->hunt_at - (uint32_t)(SPS * (P25P2_ISCH_SYMS - 1));
-	rx->terr = 0;
+	rx->frac = 0;
+	rx->rate = 0;
 	rx->sym = 0;
 	rx->train = true;
 	rx->pos = P25P2_RX_POS_NONE;
@@ -196,12 +197,12 @@ static void slot_out(p25p2_rx_t *rx)
 		rx->hooks->slot(rx->dib, rx->pos, rx->isch_errs, rx->hooks->ctx);
 }
 
-// An S-ISCH just in: its correlation around where it was sampled (the raw line, so the equalizer's own shifts don't
-// move it), the peak found to a fraction of a sample, and the sampling point moved by half the error. Between syncs
-// (60 ms at most) the clocks of a site and the radio drift a few parts per million: far less than a sample
+// An S-ISCH just in: its correlation around where it was sampled (the raw line, so the equalizer doesn't move it), the
+// peak found to a fraction of a sample, and the sampling phase corrected through a proportional and integral loop
+// (gains 1/4 and 1/32 a sync: damped, and a steady clock offset is followed without lag)
 static void timing(p25p2_rx_t *rx)
 {
-	uint32_t end = rx->next - SPS;	// the sync's last symbol, as sampled
+	uint32_t end = rx->next - SPS;	// the sync's last symbol, as sampled (plus frac)
 	int32_t c[5];
 	uint8_t best = 0;
 
@@ -217,25 +218,32 @@ static void timing(p25p2_rx_t *rx)
 			best = d;
 	if (c[best] <= 0)
 		return;
-	int32_t err = ((int32_t)best - 2) * 256;
+	int32_t peak = ((int32_t)best - 2) * 256;	// Q8, from next
 	if (best > 0 && best < 4) {
 		int32_t den = c[best - 1] - 2 * c[best] + c[best + 1];	// negative at a peak
 
 		if (den < 0) {
 			int32_t f = (int32_t)((int64_t)128 * (c[best - 1] - c[best + 1]) / den);
 
-			err += f > 128 ? 128 : f < -128 ? -128 : f;
+			peak += f > 128 ? 128 : f < -128 ? -128 : f;
 		}
 	}
-	rx->terr += err / 2;
-	while (rx->terr >= 256) {
+	int32_t err = peak - rx->frac;
+
+	rx->rate += err / 32;
+	if (rx->rate > 128)
+		rx->rate = 128;		// half a sample a sync: 1500 ppm, far past any radio
+	else if (rx->rate < -128)
+		rx->rate = -128;
+	rx->frac += err / 4 + rx->rate;
+	while (rx->frac >= 256) {
 		rx->next++;
-		rx->terr -= 256;
+		rx->frac -= 256;
 		rx->st.shifts++;
 	}
-	while (rx->terr <= -256) {
+	while (rx->frac < 0) {
 		rx->next--;
-		rx->terr += 256;
+		rx->frac += 256;
 		rx->st.shifts++;
 	}
 }
@@ -260,7 +268,10 @@ static void symbol(p25p2_rx_t *rx)
 	int64_t acc = (int64_t)rx->w[P25P2_RX_TAPS] * LVL;
 
 	for (uint8_t j = 0; j < P25P2_RX_TAPS; j++) {
-		y[j] = (int32_t)(((int64_t)at(rx, rx->next + 2u * j - 2u * CENTER) * rx->gain) >> 16);
+		uint32_t i = rx->next + 2u * j - 2u * CENTER;
+		int32_t v = (at(rx, i) * (256 - rx->frac) + at(rx, i + 1u) * rx->frac) >> 8;
+
+		y[j] = (int32_t)(((int64_t)v * rx->gain) >> 16);
 		if (y[j] > 16 * LVL)
 			y[j] = 16 * LVL;
 		else if (y[j] < -16 * LVL)
@@ -312,7 +323,7 @@ static void push24(p25p2_rx_t *rx, int32_t v)
 		hunt(rx);
 		return;
 	}
-	while (rx->locked && (int32_t)(rx->ln - 1u - (rx->next + REACH)) >= 0)
+	while (rx->locked && (int32_t)(rx->ln - 1u - (rx->next + REACH + 1u)) >= 0)
 		symbol(rx);
 }
 
