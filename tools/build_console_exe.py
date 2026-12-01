@@ -23,6 +23,8 @@ def main():
     ap.add_argument("--out", default="C:/o25/dist")
     ap.add_argument("--work", default="C:/o25/build-exe")
     ap.add_argument("--rfoundry-tools", default="C:/o25/upstream/tools")
+    ap.add_argument("--no-p2mbe", action="store_true",
+                    help="leave p2mbe.dll (mbelib, AMBE+2) out, as for a public download: see tools/p25p2/mbe")
     a = ap.parse_args()
     p2 = HERE / "p25p2"
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "Open25Console",
@@ -37,7 +39,9 @@ def main():
     for f in ("p2pc.py", "p2model.py", "ambe.py"):
         cmd += ["--add-data", f"{p2 / f};p25p2"]
     dll = p2 / "p2mbe.dll"
-    if dll.is_file():
+    if a.no_p2mbe:
+        print("note: p2mbe.dll left out (--no-p2mbe): the exe has no Phase 2 voice")
+    elif dll.is_file():
         cmd += ["--add-binary", f"{dll};p25p2"]
     else:
         print("note: tools/p25p2/p2mbe.dll is not built: the exe will have no Phase 2 voice")
