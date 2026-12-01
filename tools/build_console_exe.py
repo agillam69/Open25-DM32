@@ -26,7 +26,12 @@ def main():
     a = ap.parse_args()
     p2 = HERE / "p25p2"
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "Open25Console",
+           # the rfoundry package (tools/rfoundry/rfoundry) first: tools/rfoundry alone would shadow it
+           "--paths", str(Path(a.rfoundry_tools) / "rfoundry"), "--hidden-import", "rfoundry.boards",
+           "--hidden-import", "rfoundry.protect",
            "--paths", a.rfoundry_tools, "--hidden-import", "rfoundry_debug",
+           # rfoundry_debug decodes screenshots with stub/stubtool.py's LZ4, imported when first needed
+           "--paths", str(Path(a.rfoundry_tools).parent / "stub"), "--hidden-import", "stubtool", "--collect-data", "rfoundry",
            "--hidden-import", "serial.tools.list_ports", "--hidden-import", "sounddevice", "--hidden-import", "numpy",
            "--distpath", a.out, "--workpath", a.work, "--specpath", a.work]
     for f in ("p2pc.py", "p2model.py", "ambe.py"):

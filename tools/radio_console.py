@@ -1672,6 +1672,7 @@ def selftest(a):
             lines.append(f"FAIL  {label}: {e!r}")
 
     check("debug link", lambda: find_debuglink(a.rfoundry_tools).__file__)
+    check("screenshot codec", lambda: find_debuglink(a.rfoundry_tools).stubtool_module().__file__)
     check("ports", lambda: ", ".join(d for d, _, _ in list_ports()) or "none")
     check("audio outputs", lambda: len(output_devices()))
     check("talk group names", lambda: f"{sum(len(v) for v in TgNames().tgs.values())} talk groups")
