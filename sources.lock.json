@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev9",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev10",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -172,7 +172,7 @@
       "mode": "100644"
     },
     "core/p25/p25_follow.c": {
-      "sha256": "19e7bf952ba62c9b31c04169bf57bbaec017a9c61f3ce06de57b22cbc608d2af",
+      "sha256": "c959a69e4896b669b4e5811884ade47e71e77f84cbc7a1d1eba5f1a9f98640ef",
       "mode": "100644"
     },
     "core/p25/p25_follow.h": {
@@ -352,7 +352,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "d89f4aed4064d626dbdf44574e0db809f0a6694ed1ed606072fcc3c9aad8ad80",
+      "sha256": "7eeb331472d0557e7a2c4b3d2756898bb377ea77c0e5813b7a7f79838d01dfed",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "a676ea9e9841e3ed3c77ef6b1c332d518e406316ae4f6ff005549ae199ba6550",
+      "sha256": "a9adf1e454ac6ab29b0f78ef80390922452f8143a9e1885fc11292d679a22dea",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {

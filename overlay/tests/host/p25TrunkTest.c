@@ -1603,21 +1603,26 @@ static void testSiteScan(void)
 	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS - 500);
 	CHECK(view(&f).cc == 0 && view(&f).scans == 0, "idle less than the dwell: stays");
 	scan_run(&f, 1000);
+	CHECK(view(&f).scans == 0 && view(&f).cc == 0, "nothing else heard, not an exploring turn: stays");
+	scan_run(&f, 3 * P25_FOLLOW_SITE_DWELL_MS - 300);	// turns 2 and 3 stay too; turn 4 explores
 	v = view(&f);
-	CHECK(v.scans == 1 && v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.heard == 2, "nothing else heard: one "
-	      "not heard yet is tried, and held (cc %u heard %u)", v.cc, v.heard);
+	CHECK(v.scans == 1 && v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.heard == 2, "the exploring turn: one "
+	      "not heard yet is tried, and held (cc %u heard %u scans %u)", v.cc, v.heard, v.scans);
 	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS + 300);
 	v = view(&f);
 	CHECK(v.scans == 2 && v.cc == 0 && v.state == P25_FOLLOW_CONTROL, "the next site heard (cc %u)", v.cc);
 	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS + 300);
 	CHECK(view(&f).scans == 3 && view(&f).cc == 1, "and back");
-	// The fourth move explores: the dead site, then back to the last good one
-	scan_run(&f, P25_FOLLOW_SITE_DWELL_MS - 900);	// just past the move: 2500 after the last accept
-	CHECK(view(&f).scans == 4 && view(&f).cc == 2 && view(&f).state == P25_FOLLOW_HUNT, "exploring the third");
+	// The next exploring turn: the dead site, then back to the last good one
+	for (unsigned k = 0; k < 200 && !(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc == 2); k++)
+		scan_run(&f, 100);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc == 2, "exploring the third");
+	uint8_t good = f.good;
 	scan_run(&f, P25_FOLLOW_DWELL_MS + 1000);
 	v = view(&f);
-	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == 1 && v.heard == 2 && v.cc_lost == 0, "a dead site: back to the "
-	      "last good one, not a hunt (cc %u state %u)", v.cc, v.state);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == good && v.heard == 2 && v.cc_lost == 0, "a dead site: back to "
+	      "the last good one, not a hunt (cc %u state %u)", v.cc, v.state);
+	uint8_t here = v.cc;
 	// A call: no move while on it, nor during the hold after it
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 1);
 	p25_follow_tsbk(&f, b, NAC, now_ms);
@@ -1627,7 +1632,7 @@ static void testSiteScan(void)
 	retune(&f);
 	unsigned before = view(&f).scans;
 	scan_run(&f, 2900);
-	CHECK(view(&f).scans == before && view(&f).cc == 1, "the hold keeps the site");
+	CHECK(view(&f).scans == before && view(&f).cc == here, "the hold keeps the site");
 	scan_run(&f, 1000);
 	CHECK(view(&f).scans == before + 1, "after the hold and the dwell: the next site");
 	p25_follow_end(&f);

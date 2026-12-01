@@ -991,8 +991,9 @@ static void site_next(p25_follow_t *f, uint32_t now)
 	uint8_t n = cc_count(f), cur = f->view.cc, pick = 0xFF;
 	uint32_t here = f->view.cc_hz;
 
-	f->scan_n++;
-	if (f->scan_n % P25_FOLLOW_SITE_EXPLORE != 0) {
+	bool explore = ++f->scan_n % P25_FOLLOW_SITE_EXPLORE == 0;
+
+	if (!explore) {
 		for (uint8_t k = 1; k < n && pick == 0xFF; k++) {
 			uint8_t i = (uint8_t)((cur + k) % n);
 			uint32_t hz = cc_hz(f, i);
@@ -1001,7 +1002,9 @@ static void site_next(p25_follow_t *f, uint32_t now)
 				pick = i;
 		}
 	}
-	for (uint8_t k = 0; k < n && pick == 0xFF; k++) {
+	// One not heard yet only on an exploring turn: with a single site heard, the others wait (a move costs time off
+	// the site that answers)
+	for (uint8_t k = 0; explore && k < n && pick == 0xFF; k++) {
 		uint8_t i = (uint8_t)((f->explore + k) % n);
 		uint32_t hz = cc_hz(f, i);
 
