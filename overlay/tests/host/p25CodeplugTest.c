@@ -380,7 +380,13 @@ static void test_trunk_load(void)
 	c.listen_list = 5;
 	CHECK(codeplug_set_channel(21, &c));
 	CHECK(p25_trunk_load(21, &c, &cfg));
-	CHECK(cfg.talk_group == 102 && cfg.ngroups == 1 && cfg.groups[0] == 112);
+	CHECK(cfg.follow_all && cfg.talk_group == 102 && cfg.ngroups == 0);	// following all: the list isn't read
+	p = 0;
+	CHECK(codeplug_tag_write(21, "County TG", &t, &p, 1));
+	CHECK(p25_trunk_load(21, &c, &cfg));
+	CHECK(!cfg.follow_all && cfg.talk_group == 102 && cfg.ngroups == 1 && cfg.groups[0] == 112);
+	p = P25_TCH_FOLLOW_ALL;
+	CHECK(codeplug_tag_write(21, "County TG", &t, &p, 1));
 	c.listen_list = 0;
 	CHECK(codeplug_set_channel(21, &c));
 	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ngroups == 0 && cfg.talk_group == P25_CP_TG_DEFAULT);

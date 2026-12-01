@@ -231,6 +231,35 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 	out[17] = i->type == P25_IDEN_TDMA ? i->slots : 0u;
 }
 
+#if CONFIG_DMR
+// Open25: the record's RX group list widens what is followed (p25-codeplug.md 4): its group contacts' talk groups,
+// the talk group and repeats left out. Static buffers and a frame of its own: p25_trunk_load runs deep in the start-up
+// task's stack (a 110-byte frame there restarted the radio at power-on). Only the start-up and radio tasks call it,
+// never at once
+static listen_list_t list_gl;
+static contact_t list_c;
+
+__attribute__((noinline)) static void list_groups(const channel_t *ch, p25_trunk_cfg_t *out)
+{
+	if (ch->listen_list == 0u || !codeplug_listen_list(ch->listen_list, &list_gl)) {
+		return;
+	}
+	for (uint8_t i = 0; i < list_gl.count && i < CODEPLUG_LIST_LEN && out->ngroups < P25_CP_GROUPS_MAX; i++) {
+		if (list_gl.contacts[i] == 0u || !codeplug_contact(list_gl.contacts[i], &list_c) ||
+		    list_c.type != CONTACT_GROUP || list_c.id < 1u || list_c.id > 0xFFFFu || list_c.id == out->talk_group) {
+			continue;
+		}
+		bool dup = false;
+		for (uint8_t k = 0; k < out->ngroups; k++) {
+			dup = dup || out->groups[k] == (uint16_t)list_c.id;
+		}
+		if (!dup) {
+			out->groups[out->ngroups++] = (uint16_t)list_c.id;
+		}
+	}
+}
+#endif
+
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
 	uint8_t b[24 + CODEPLUG_SYS_HDR];
@@ -269,29 +298,14 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	bool unit;
 	talk_target(ch, &tg, &unit);
 	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
-#if CONFIG_DMR
-	// Open25: the record's RX group list widens what is followed (p25-codeplug.md 4): its group contacts' talk groups
-	listen_list_t gl;
-	if (ch->listen_list != 0u && codeplug_listen_list(ch->listen_list, &gl)) {
-		for (uint8_t i = 0; i < gl.count && i < CODEPLUG_LIST_LEN && out->ngroups < P25_CP_GROUPS_MAX; i++) {
-			contact_t c;
-			if (gl.contacts[i] == 0u || !codeplug_contact(gl.contacts[i], &c) || c.type != CONTACT_GROUP ||
-			    c.id < 1u || c.id > 0xFFFFu || c.id == out->talk_group) {
-				continue;
-			}
-			bool dup = false;
-			for (uint8_t k = 0; k < out->ngroups; k++) {
-				dup = dup || out->groups[k] == (uint16_t)c.id;
-			}
-			if (!dup) {
-				out->groups[out->ngroups++] = (uint16_t)c.id;
-			}
-		}
-	}
-#endif
 	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
 	int n = codeplug_tag_params(number, ch, p, 1);
 	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
+#if CONFIG_DMR
+	if (!out->follow_all) {
+		list_groups(ch, out);
+	}
+#endif
 	if ((t.flags & P25_TAG_NO_FALLBACK) == 0) {
 		bool own = (t.flags & CODEPLUG_TAG_FALLBACK) != 0;
 		uint16_t fb = own ? t.fb_chan : sy.fb_chan;
