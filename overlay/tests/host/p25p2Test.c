@@ -314,7 +314,8 @@ static void build(uint32_t wacn, uint16_t sysid, uint16_t nac)
 	}
 }
 
-// H-DQPSK -> discriminator (Hz) at FS -> 3 kHz low-pass -> 8 kHz with a clock offset -> int16 with noise
+// H-DQPSK -> discriminator (Hz) at FS -> 3 kHz low-pass -> 8 kHz with a clock offset -> int16 with noise. The pulse
+// is the raised cosine (alpha 0.2) a root-raised-cosine transmitter and a matched receive filter make together
 static double ph_buf[SYMS * SPS_TX + 200];
 static int16_t tap[SYMS * 2];
 static int ntap;
@@ -329,11 +330,11 @@ static void modulate(double ppm, double snr_db, double lp_hz)
 		double t = (i - nh / 2) / (double)SPS_TX, a = 0.2, v;
 
 		if (fabs(t) < 1e-9)
-			v = 1 - a + 4 * a / M_PI;
-		else if (fabs(fabs(t) - 1 / (4 * a)) < 1e-9)
-			v = a / sqrt(2) * ((1 + 2 / M_PI) * sin(M_PI / (4 * a)) + (1 - 2 / M_PI) * cos(M_PI / (4 * a)));
+			v = 1;
+		else if (fabs(fabs(t) - 1 / (2 * a)) < 1e-9)
+			v = M_PI / 4 * sin(M_PI / (2 * a)) / (M_PI / (2 * a));
 		else
-			v = (sin(M_PI * t * (1 - a)) + 4 * a * t * cos(M_PI * t * (1 + a))) / (M_PI * t * (1 - 16 * a * a * t * t));
+			v = sin(M_PI * t) / (M_PI * t) * cos(M_PI * a * t) / (1 - 4 * a * a * t * t);
 		h[i] = v;
 		hs += v;
 	}
@@ -486,7 +487,7 @@ static void testChannel(void)
 	build(0xBEE00, 0x356, 0x3A5);
 	CHECK(nsent == 3 * 4 + 2 + 5 * 18, "frames sent: %u", nsent);	// superframe 3 opens with MAC_PTT
 	bad = run("clean", 0, 99, 3000, 256);
-	CHECK(rig.ngot == nsent && bad == 0 && raw_bad * 8 <= nsent && rig.ptt == 1 && rig.end == 1 && rig.lost == 0 && rig.pos_err == 0,
+	CHECK(rig.ngot == nsent && bad == 0 && raw_bad == 0 && rig.ptt == 1 && rig.end == 1 && rig.lost == 0 && rig.pos_err == 0,
 	      "clean: %u of %u, bad %u, ptt %u end %u", rig.ngot, nsent, bad, rig.ptt, rig.end);
 	CHECK(rig.known + 8 >= rig.slots && rig.slots >= SF_N * 12 - 6, "clean: places known %u of %u", rig.known, rig.slots);
 	// The radio's clock 40 ppm off, 20 dB: the timing moves, the call still comes through

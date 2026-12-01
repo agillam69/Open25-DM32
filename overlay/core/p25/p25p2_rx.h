@@ -6,8 +6,8 @@
 //
 // 8 kHz -> x3 interpolator -> one-symbol integrate and dump (24 kHz, 4 per symbol) -> S-ISCH hunt (normalized
 // correlation) -> a T/2 equalizer (9 taps and an offset, LMS: trained on every S-ISCH, decision directed between)
-// -> slots of 180 dibits. The equalizer's taps keep the timing: when their weight drifts off center by most of a
-// tap, the sampling point moves half a symbol and the taps with it.
+// -> slots of 180 dibits. Each S-ISCH keeps the timing: where its correlation peaks against where it was sampled,
+// to a fraction of a sample, and the sampling point follows half that error.
 #ifndef P25P2_RX_H
 #define P25P2_RX_H
 
@@ -35,7 +35,7 @@ typedef struct {
 	uint32_t slots;		// slots handed out
 	uint32_t s_isch, i_isch, isch_bad;
 	uint32_t lost;		// locks lost
-	uint32_t shifts;	// timing moves of half a symbol
+	uint32_t shifts;	// timing moves of a 24 kHz sample (a quarter symbol)
 	uint32_t sf_known;	// slots handed out with their superframe place
 } p25p2_rx_stats_t;
 
@@ -57,6 +57,7 @@ typedef struct {
 	uint32_t next;			// line index of the next symbol's center
 	uint8_t sym;			// its place in the slot
 	int32_t gain;			// line -> Q10 symbol levels, Q16
+	int32_t terr;			// timing error not yet followed, Q8 of a 24 kHz sample
 	int32_t w[P25P2_RX_TAPS + 1];	// Q14; the last one weighs a constant 1.0 (the offset)
 	bool train;			// this slot's ISCH is the sync: trained on
 	uint8_t dib[P25P2_SLOT_SYMS];

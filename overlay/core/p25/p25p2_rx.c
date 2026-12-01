@@ -104,6 +104,7 @@ static void lock(p25p2_rx_t *rx)
 	// The offset: the mean takes it away (the line's mean, scaled, in Q14 of a Q10 input of 1.0)
 	rx->w[P25P2_RX_TAPS] = (int32_t)(-(((int64_t)mean * rx->gain) >> 16) * (ONE_Q14 / LVL));
 	rx->next = rx->hunt_at - (uint32_t)(SPS * (P25P2_ISCH_SYMS - 1));
+	rx->terr = 0;
 	rx->sym = 0;
 	rx->train = true;
 	rx->pos = P25P2_RX_POS_NONE;
@@ -195,26 +196,46 @@ static void slot_out(p25p2_rx_t *rx)
 		rx->hooks->slot(rx->dib, rx->pos, rx->isch_errs, rx->hooks->ctx);
 }
 
-// The taps' weight off center by three quarters of a tap or more: the sampling point and the taps move a tap
-static void retime(p25p2_rx_t *rx)
+// An S-ISCH just in: its correlation around where it was sampled (the raw line, so the equalizer's own shifts don't
+// move it), the peak found to a fraction of a sample, and the sampling point moved by half the error. Between syncs
+// (60 ms at most) the clocks of a site and the radio drift a few parts per million: far less than a sample
+static void timing(p25p2_rx_t *rx)
 {
-	int64_t num = 0, den = 0;
+	uint32_t end = rx->next - SPS;	// the sync's last symbol, as sampled
+	int32_t c[5];
+	uint8_t best = 0;
 
-	for (uint8_t j = 0; j < P25P2_RX_TAPS; j++) {
-		int32_t a = rx->w[j] < 0 ? -rx->w[j] : rx->w[j];
+	for (uint8_t d = 0; d < 5; d++) {
+		int32_t corr = 0;
 
-		num += (int64_t)((int)j - CENTER) * a;
-		den += a;
+		for (uint8_t k = 0; k < P25P2_ISCH_SYMS; k++)
+			corr += sync_sign(k) * at(rx, end + d - 2u - (uint32_t)(SPS * (P25P2_ISCH_SYMS - 1 - k)));
+		c[d] = corr;
 	}
-	if (4 * num > 3 * den) {
-		rx->next += 2;
-		memmove(&rx->w[0], &rx->w[1], (P25P2_RX_TAPS - 1) * sizeof(rx->w[0]));
-		rx->w[P25P2_RX_TAPS - 1] = 0;
+	for (uint8_t d = 1; d < 5; d++)
+		if (c[d] > c[best])
+			best = d;
+	if (c[best] <= 0)
+		return;
+	int32_t err = ((int32_t)best - 2) * 256;
+	if (best > 0 && best < 4) {
+		int32_t den = c[best - 1] - 2 * c[best] + c[best + 1];	// negative at a peak
+
+		if (den < 0) {
+			int32_t f = (int32_t)((int64_t)128 * (c[best - 1] - c[best + 1]) / den);
+
+			err += f > 128 ? 128 : f < -128 ? -128 : f;
+		}
+	}
+	rx->terr += err / 2;
+	while (rx->terr >= 256) {
+		rx->next++;
+		rx->terr -= 256;
 		rx->st.shifts++;
-	} else if (4 * num < -3 * den) {
-		rx->next -= 2;
-		memmove(&rx->w[1], &rx->w[0], (P25P2_RX_TAPS - 1) * sizeof(rx->w[0]));
-		rx->w[0] = 0;
+	}
+	while (rx->terr <= -256) {
+		rx->next--;
+		rx->terr += 256;
 		rx->st.shifts++;
 	}
 }
@@ -267,10 +288,11 @@ static void symbol(p25p2_rx_t *rx)
 			lose(rx);
 			return;
 		}
+		if (rx->prev_ok && rx->prev_sync)
+			timing(rx);
 	}
 	if (rx->sym == P25P2_SLOT_SYMS) {
 		slot_out(rx);
-		retime(rx);
 		slot_next(rx);
 	}
 }
