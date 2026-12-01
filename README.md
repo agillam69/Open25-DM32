@@ -5,15 +5,33 @@
   <img src="images/open25-logo.svg" width="180" alt="Open25 logo">
 </p>
 
-# Open25-DM32 Classic — Retired
+# Open25 Radio and Console — Personal Development
 
-> **Fork note — `feature/p25-trunking`:** this branch turns on P25 Phase 1 trunking in the Classic build
-> (`CONFIG_P25_TRUNK=y`). The radio hunts for a system's control channel, holds it, and follows voice grants for the
-> channel's talk group (or every group with "follow all"), returning to the control channel when the call ends.
-> It is **receive only**: the trunked transmit side (registration, affiliation, voice requests) is compiled out by
-> the new `CONFIG_P25_TRUNK_TX ?= n` switch, so PTT on a trunked channel says "RX only". Only build with
-> `CONFIG_P25_TRUNK_TX=y` for a system you are authorized to use. Phase 2 (TDMA) voice channels are not supported.
-> Development builds use `tools/build_release.py --unpinned`; see `.github/workflows/classic-trunk.yml`.
+This personal fork continues receive-only P25 trunking and Windows console development based on Open25-DM32 Classic
+and RadioFoundry. It is not an official release of either project. The upstream Classic retirement notice is retained
+below as historical context; it does not describe the development status of this personal fork.
+
+**Current status:** Phase 1 audio has been heard working on the radio and PC. Console layout and screen-refresh
+problems remain open following user testing. Recording, diagnostics, encryption metadata, and a programmed-channel
+selector are implemented, but the complete application is not release-qualified. Phase 2 is not integrated into the
+console. There is no packaged Windows executable yet.
+
+- [Development progress, limitations, verification, and handover](PROGRESS.md)
+- [Radio features versus PC-only features](RADIO-AND-CONSOLE.md)
+- [Source preparation, firmware builds, and console tests](BUILD.md)
+
+The Classic development profile enables `CONFIG_P25_TRUNK=y` and keeps `CONFIG_P25_TRUNK_TX=n`: no trunked
+registration, affiliation, or voice requests. Monitoring a talkgroup must retain control-channel and voice-grant
+following; the console's frequency sweep is not a talkgroup selector. Do not flash firmware or write a codeplug
+without the radio owner's explicit approval.
+
+Development firmware builds use `tools/build_release.py --unpinned`; see `.github/workflows/classic-trunk.yml`.
+No firmware rebuild or flash was performed during the console work documented in `PROGRESS.md`.
+
+## Inherited upstream Classic retirement notice
+
+The following notice concerns the original upstream Classic project. References to future upstream development and
+private Next source are the upstream author's statements, not claims about this fork.
 
 Open25-DM32 Classic is no longer maintained. This repository is preserved as an archive of its published source, release history, issue reports and contributions.
 

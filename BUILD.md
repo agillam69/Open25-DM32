@@ -72,3 +72,23 @@ v3 for that operation. The application ZIP contains the original license and
 author notices, platform/MBE attribution, compiled font notices, the FreeRTOS
 license and the linked newlib notice. It includes no proprietary codec. Do not
 publish generated codec-bearing images, full-radio backups or recordings.
+
+## Console software verification
+
+The console tools need Python with Tk, pyserial, NumPy, and sounddevice. The radio debug-link helper comes from the
+prepared upstream tree or `--rfoundry-tools`. No additional library is required for WAV writing.
+
+From the repository root, in the same Python environment used by the console:
+
+```sh
+python -m unittest discover -s tools -p 'test_*.py'
+git diff --check
+```
+
+These tests do not connect to hardware. NumPy-dependent audio tests skip if NumPy is missing; do not count a skipped
+run as audio verification. Tests create WAV fixtures only in temporary directories. They do not qualify RF,
+firmware, visual layout on a particular Windows display, or live recording loudness.
+
+See [PROGRESS.md](PROGRESS.md) for the current test count, deployment details, unresolved visual defects, and the
+remaining integration and packaging work. Do not restart a working console, flash firmware, or write a codeplug
+without the radio owner's approval.
