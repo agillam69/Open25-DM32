@@ -169,6 +169,30 @@ class TgNames:
 
 
 TG_NAMES = None
+UNIT_NAMES = None
+
+
+def unit_name(uid):
+    """A radio's name from data/radio_ids.csv ("Radio Name,Radio ID", e.g. the Victorian Emergency Services Radio
+    IDs list), "" when unknown"""
+    global UNIT_NAMES
+    if UNIT_NAMES is None:
+        import csv
+        import os
+        UNIT_NAMES = {}
+        f = Path(os.environ.get("OPEN25_HOME") or Path(__file__).resolve().parent) / "data" / "radio_ids.csv"
+        try:
+            for r in csv.DictReader(open(f, encoding="utf-8-sig")):
+                try:
+                    UNIT_NAMES[int(r["Radio ID"])] = r["Radio Name"].strip()
+                except (KeyError, ValueError):
+                    continue
+        except OSError:
+            pass
+    try:
+        return UNIT_NAMES.get(int(uid), "")
+    except (TypeError, ValueError):
+        return ""
 
 
 def tg_name(tg, cc_hz=0):
@@ -213,6 +237,9 @@ class TrunkLog:
                     self.call_t = time.time()
                     extra = (f" TG {cur['p25t.tg']} {tg_name(cur['p25t.tg'], cur['p25t.cc_hz'])} on "
                              f"{int(cur['p25t.voice_hz'] or 0) / 1e6:.5f}")
+                    src = v.get("p25t.src")
+                    if src and str(src) != "0":
+                        extra += f" from {src} {unit_name(src)}"
                 elif last["p25t.state"] == "3" and self.call_t:
                     extra = (f" (call {time.time() - self.call_t:.1f} s, frames "
                              f"{int(cur['p25v.frames'] or 0) - int(self.call_frames or 0)})")
@@ -308,6 +335,8 @@ class Link(threading.Thread):
                 self.say(audio="no audio: this firmware has no speaker tap (needs r15-trunk-dev4)")
         expect = None
         self.scan = None
+        self.next_patch = 0.0
+        self.patches = {}
         self.mot_enable()
         while not self.stop.is_set():
             while not self.keys.empty():
@@ -333,6 +362,9 @@ class Link(threading.Thread):
                 w, h, rows = rd.to_rgb(info, data, crop=True)
                 self.frames.put((w, h, b"".join(rows)))
                 next_shot = time.monotonic() + 0.4      # from the end of the read: the link gets time for the rest
+            elif now >= self.next_patch:
+                self.next_patch = now + 10.0
+                self.patch_poll()
             elif now >= next_view:
                 v = self.dl.view(["core", "channel", "p25", "p25_trunk"])
                 if self.log:
@@ -346,6 +378,31 @@ class Link(threading.Thread):
                 self.dl.request(CMD_SPK_TAP, bytes([TAP_STOP]))
             except Exception:
                 pass
+
+    def patch_poll(self):
+        """The radio's Motorola regroup table (command 0x27): each change into the log, with talk group names"""
+        try:
+            _, rep = self.dl.request(CMD_P25_MOT, bytes([0]))
+        except Exception:                   # noqa: BLE001 - older firmware: no table
+            return
+        table = {}
+        at = 17
+        while at + 14 <= len(rep):
+            sg = struct.unpack_from("<H", rep, at)[0]
+            mem = [g for g in struct.unpack_from("<6H", rep, at + 2) if g]
+            if sg:
+                table[sg] = tuple(mem)
+            at += 14
+        if table != self.patches and self.log:
+            cc = (self.log.last or {}).get("p25t.cc_hz", 0)
+            for sg, mem in sorted(table.items()):
+                if self.patches.get(sg) != mem:
+                    self.log.write(f"patch {sg} = " + " + ".join(f"{g} {tg_name(g, cc)}" for g in mem))
+            for sg in sorted(set(self.patches) - set(table)):
+                self.log.write(f"patch {sg} removed")
+        self.patches = table
+        if table:
+            self.say(patches=table)
 
     def mot_enable(self):
         """Turn the radio's Motorola grant decode on (it starts off on every restart). A restart within two minutes
@@ -510,7 +567,11 @@ class Console:
 
     open_ports = set()
 
-    def __init__(self, app, rd, port=None, no_audio=False, scale=2):
+    def __init__(self, app, rd, port=None, no_audio=False, scale=0):
+        if not scale:
+            # Fit the display: the radio's 220x310 screen plus about 330 px of controls below it
+            h = app.root.winfo_screenheight()
+            scale = 2 if h >= 310 * 2 + 360 else 1.5 if h >= 310 * 1.5 + 330 else 1
         self.app, self.rd, self.scale, self.no_audio = app, rd, scale, no_audio
         self.link = None
         self.player = None
@@ -534,7 +595,7 @@ class Console:
         self.conn_btn.pack(side="left", padx=4)
         tk.Button(top, text="New window", command=lambda: app.new_console()).pack(side="left", padx=4)
 
-        self.screen = tk.Label(self.win, bg="black", bd=0, width=220 * scale // 8, height=310 * scale // 16)
+        self.screen = tk.Label(self.win, bg="black", bd=0)
         self.screen.grid(row=1, column=0, rowspan=3, padx=12, pady=12)
         self.info = tk.Label(self.win, text="", fg=FG, bg=BG, justify="left", anchor="w", font=("Consolas", 10))
         self.info.grid(row=4, column=0, sticky="we", padx=12)
@@ -580,10 +641,22 @@ class Console:
 
     # --- P25 scan ---
 
+    def toggle_scan(self):
+        self.scan_shown = not self.scan_shown
+        if self.scan_shown:
+            self.scan_box.grid(row=7, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 10))
+            self.scan_btn.configure(text="Hide P25 scan")
+        else:
+            self.scan_box.grid_remove()
+            self.scan_btn.configure(text="Show P25 scan")
+
     def build_scan(self):
         from tkinter import ttk
         box = tk.LabelFrame(self.win, text=" P25 scan ", fg=FG, bg=BG)
-        box.grid(row=6, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 10))
+        self.scan_box = box
+        self.scan_shown = False
+        self.scan_btn = tk.Button(self.win, text="Show P25 scan", command=self.toggle_scan)
+        self.scan_btn.grid(row=6, column=0, columnspan=2, sticky="w", padx=12, pady=(0, 10))
         self.scan_vars = {}
         for i, (key, label, default, w) in enumerate((("lo", "From MHz", "165.0000", 9), ("hi", "To MHz", "167.6000", 9),
                                                       ("step", "Step kHz", "12.5", 5), ("dwell", "Dwell ms", "400", 5))):
@@ -780,8 +853,10 @@ class Console:
             while True:
                 w, h, rgb = self.frames.get_nowait()
                 photo = tk.PhotoImage(data=b"P6 %d %d 255\n" % (w, h) + rgb, format="PPM")
-                if self.scale > 1:
-                    photo = photo.zoom(self.scale)
+                if self.scale == 1.5:
+                    photo = photo.zoom(3).subsample(2)
+                elif self.scale > 1:
+                    photo = photo.zoom(int(self.scale))
                 self.photo = photo
                 self.screen.configure(image=photo, width=photo.width(), height=photo.height())
         except queue.Empty:
@@ -823,7 +898,8 @@ class Console:
                 lines.append(f"trunk: {state}   CC {cc:.4f} MHz")
                 tg = v.get("p25t.tg", "0")
                 if str(tg) != "0":
-                    lines.append(f"TG {tg} {tg_name(tg, v.get('p25t.cc_hz'))}  from {v.get('p25t.src', '?')}")
+                    src = v.get("p25.src") if str(v.get("p25.src", "0")) != "0" else v.get("p25t.src", "?")
+                    lines.append(f"TG {tg} {tg_name(tg, v.get('p25t.cc_hz'))}  from {src} {unit_name(src)}")
                 lines.append(f"site {v.get('p25t.rfss')}-{v.get('p25t.site')}  grants {v.get('p25t.grants')} "
                              f"(TDMA {v.get('p25t.tdma')})  followed {v.get('p25t.follows')}  "
                              f"voice frames {v.get('p25v.frames', '?')}")
@@ -863,7 +939,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", action="append",
                     help="connect to this port at start; give it again for more radios, each in its own window")
-    ap.add_argument("--scale", type=int, default=2)
+    ap.add_argument("--scale", type=float, default=0, help="screen zoom (1, 1.5, 2); default: what fits the display")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--rfoundry-tools")
     a = ap.parse_args()
