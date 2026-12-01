@@ -7,11 +7,12 @@ sent to and hands every slot's 180 dibits to the debug link's Phase 2 slot tap (
 the K1 cable and does the rest: descrambling with the system's WACN / system ID / NAC (the radio reports them),
 DUIDs, the FACCH / SACCH MAC (call start, talker, talk group, encryption, end) and the voice frames.
 
-Voice: the 72-bit frames are DMR's AMBE+2 3600x2450 layout. This repository carries no AMBE+2 decoder. The radio
-plays the call itself through its own codec; the console (tools/radio_console.py) carries that audio to the PC over
-the speaker tap. --frames FILE writes each frame (hex, one a line) for a decoder of your choosing.
+Voice: the 72-bit frames are DMR's AMBE+2 3600x2450 layout. ambe.py corrects them and mbelib (ISC licence, built as
+p2mbe.dll by the p25p2-mbe workflow, tools/p25p2/mbe) turns them into speech: --play to the speakers (numpy and
+sounddevice), --wav FILE to a file. --frames FILE writes each frame too (hex, one a line). The radio also plays the
+call through its own codec.
 
-  python p2pc.py --port COM17                       watch the radio
+  python p2pc.py --port COM17 --play                watch the radio and hear the calls
   python p2pc.py --replay capture.wav --seed BEE00,164,16E [--slot 0]   offline, a discriminator recording through
                                                     the firmware's exact demodulator (p2rx_mirror.py)
 """
@@ -44,9 +45,9 @@ def slot_chan(pos):
 class Decoder:
     """One system's Phase 2 slots in (dibits as received, superframe place), events and voice frames out"""
 
-    def __init__(self, wacn, sysid, nac, chan=None, out=print, frames=None):
+    def __init__(self, wacn, sysid, nac, chan=None, out=print, frames=None, voice=None):
         self.mask = lfsr_bits(wacn, sysid, nac, 4320)
-        self.chan, self.out, self.frames = chan, out, frames
+        self.chan, self.out, self.frames, self.voice = chan, out, frames, voice
         self.n = dict(slots=0, unknown=0, voice=0, mac_ok=0, mac_bad=0, duid_bad=0)
         self.calls = {}           # chan -> {src, tg, alg, frames}
 
@@ -88,6 +89,8 @@ class Decoder:
                              f"{'clear' if call['alg'] in (0, 0x80) else 'ENCRYPTED alg %02X' % call['alg']})")
                 if self.frames:
                     self.frames.write(f"{t if t is not None else time.time():.3f} {ch} {frame.hex()}\n")
+                if self.voice and call["alg"] in (0, 0x80):
+                    self.voice.frame(ch, frame)
         elif duid in (3, 9, 12, 15, 4, 13):
             bits, res = acch(d, duid in (9, 15), duid in (4, 13))
             if res != "ok":
@@ -101,6 +104,8 @@ class Decoder:
                             frames=0, live=False)
                 self.out(f"ch{ch} MAC_PTT talk group {call['tg']} source {call['src']} alg {call['alg']:02X} key "
                          f"{int.from_bytes(by[11:13], 'big'):04X}")
+                if self.voice:
+                    self.voice.start(ch)
             elif op in (2, 3):
                 if call["live"] or op == 2:
                     self.out(f"ch{ch} {MAC_NAME[op]} after {call['frames']} frames ({call['frames'] * 20} ms)")
@@ -108,6 +113,54 @@ class Decoder:
 
     def summary(self):
         return " ".join(f"{k}={v}" for k, v in self.n.items())
+
+
+class Voice:
+    """Frames -> speech (ambe.py, mbelib) -> the speakers and/or a WAV file. One decoder state a logical channel"""
+
+    def __init__(self, play=False, wav=None, lib=None):
+        import ambe
+        self.ambe = ambe
+        self.vocs = {}
+        self.lib = lib
+        self.wav = None
+        self.player = None
+        self.frames = self.bad = 0
+        if wav:
+            import wave
+            self.wav = wave.open(wav, "wb")
+            self.wav.setnchannels(1)
+            self.wav.setsampwidth(2)
+            self.wav.setframerate(8000)
+        if play:
+            import numpy as np
+            import sounddevice as sd
+            sys.path.insert(0, str(HERE.parent))
+            import radio_console as rcp  # its jitter-buffered 8 kHz Player
+            self.np = np
+            self.player = rcp.Player(sd, np)
+
+    def _voc(self, ch):
+        if ch not in self.vocs:
+            self.vocs[ch] = self.ambe.Vocoder(self.lib)
+        return self.vocs[ch]
+
+    def start(self, ch):
+        self._voc(ch).reset()
+
+    def frame(self, ch, frame):
+        pcm, errs, bad = self._voc(ch).frame(frame)
+        self.frames += 1
+        self.bad += bad
+        data = struct.pack("<160h", *pcm)
+        if self.wav:
+            self.wav.writeframes(data)
+        if self.player:
+            self.player.push(self.np.frombuffer(data, dtype=self.np.int16))
+
+    def close(self):
+        if self.wav:
+            self.wav.close()
 
 
 def find_debuglink(extra):
@@ -127,6 +180,7 @@ def live(args):
     rd = find_debuglink(args.rfoundry_tools)
     dl = rd.DebugLink(args.port)
     dec, seed, expect = None, None, None
+    voice = Voice(args.play, args.wav, args.mbe) if (args.play or args.wav) else None
     print("waiting for a two-slot voice channel (the radio must be on a trunked P25 channel)")
     last_status = 0
     try:
@@ -138,7 +192,7 @@ def live(args):
                 last_status = now
                 if on and (wacn, sysid, nac) != seed and wacn < (1 << 20):
                     seed = (wacn, sysid, nac)
-                    dec = Decoder(wacn, sysid, nac, None if args.both else slot, frames=args.frames)
+                    dec = Decoder(wacn, sysid, nac, None if args.both else slot, frames=args.frames, voice=voice)
                     print(f"system WACN {wacn:05X} sysid {sysid:03X} NAC {nac:03X}; on {hz / 1e6:.5f} MHz slot {slot}, "
                           f"talk group {tg}")
             _, r = dl.request(CMD_P2_TAP, bytes([TAP_READ]))
@@ -162,6 +216,9 @@ def live(args):
             pass
         if dec:
             print(dec.summary())
+        if voice:
+            print(f"voice frames {voice.frames}, C0 failed {voice.bad}")
+            voice.close()
 
 
 def replay(args):
@@ -169,7 +226,8 @@ def replay(args):
     sys.argv = [sys.argv[0]]
     import p2rx_mirror as m
     wacn, sysid, nac = (int(v, 16) for v in args.seed.split(","))
-    dec = Decoder(wacn, sysid, nac, args.slot, frames=args.frames)
+    voice = Voice(False, args.wav, args.mbe) if args.wav else None
+    dec = Decoder(wacn, sysid, nac, args.slot, frames=args.frames, voice=voice)
     x, fs = m.load(args.replay)
     x = x - x.mean()
     xf = m.butter_lp(x, 3000, fs, 4)
@@ -178,6 +236,8 @@ def replay(args):
     rx = m.Rx(lambda d, pos: dec.slot(d, 0xFF if pos is None else pos, 0.0))
     rx.feed(s8)
     print(dec.summary(), rx.st)
+    if voice:
+        voice.close()
 
 
 def main():
@@ -186,6 +246,9 @@ def main():
     ap.add_argument("--rfoundry-tools", help="folder with RadioFoundry's rfoundry_debug.py")
     ap.add_argument("--both", action="store_true", help="decode both logical channels, not only the granted slot")
     ap.add_argument("--frames", type=argparse.FileType("w"), help="write each voice frame: time, channel, 72-bit hex")
+    ap.add_argument("--play", action="store_true", help="play the calls (mbelib; numpy and sounddevice)")
+    ap.add_argument("--wav", help="write the calls' speech to this WAV (8 kHz mono)")
+    ap.add_argument("--mbe", help="the AMBE+2 decoder library (default: p2mbe.dll / libp2mbe.so beside ambe.py)")
     ap.add_argument("--replay", help="a WAV of discriminator audio, decoded offline")
     ap.add_argument("--seed", default="BEE00,164,16E", help="WACN,SYSID,NAC in hex for --replay (default: RMR)")
     ap.add_argument("--slot", type=int, help="--replay: only this logical channel")

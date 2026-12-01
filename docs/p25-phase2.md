@@ -130,5 +130,9 @@ talker, talk group and algorithm; END_PTT; IDLE) and the voice frames. `--frames
 `--replay file.wav --seed WACN,SYSID,NAC` runs the same decoder offline on a recording, through the firmware's exact
 demodulator. On the SigIDWiki recording, every slot with a known superframe place decodes its MAC (172 of 172).
 
-The repository carries no AMBE+2 decoder for the PC. The radio plays the call through its own codec (section 4),
-and `tools/radio_console.py` carries that audio to the PC over the speaker tap.
+Voice on the PC: `tools/p25p2/ambe.py` does the AMBE+2 frame's FEC (the firmware's, checked on its silence frame)
+and hands the 49 bits to [mbelib](https://github.com/szechyjs/mbelib) (ISC licence; its README warns AMBE+2 may be
+patented) through a small shim. The `p25p2-mbe` workflow fetches mbelib at a pinned commit and builds and tests
+`p2mbe.dll` / `libp2mbe.so`; the library goes beside `ambe.py`. No codec is committed here or built into the
+firmware. `p2pc.py --play` plays the granted slot's calls, `--wav FILE` records them. The radio still plays the call
+through its own codec too.
