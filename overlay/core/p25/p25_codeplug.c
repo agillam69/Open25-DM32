@@ -269,6 +269,26 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	bool unit;
 	talk_target(ch, &tg, &unit);
 	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
+#if CONFIG_DMR
+	// Open25: the record's RX group list widens what is followed (p25-codeplug.md 4): its group contacts' talk groups
+	listen_list_t gl;
+	if (ch->listen_list != 0u && codeplug_listen_list(ch->listen_list, &gl)) {
+		for (uint8_t i = 0; i < gl.count && i < CODEPLUG_LIST_LEN && out->ngroups < P25_CP_GROUPS_MAX; i++) {
+			contact_t c;
+			if (gl.contacts[i] == 0u || !codeplug_contact(gl.contacts[i], &c) || c.type != CONTACT_GROUP ||
+			    c.id < 1u || c.id > 0xFFFFu || c.id == out->talk_group) {
+				continue;
+			}
+			bool dup = false;
+			for (uint8_t k = 0; k < out->ngroups; k++) {
+				dup = dup || out->groups[k] == (uint16_t)c.id;
+			}
+			if (!dup) {
+				out->groups[out->ngroups++] = (uint16_t)c.id;
+			}
+		}
+	}
+#endif
 	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
 	int n = codeplug_tag_params(number, ch, p, 1);
 	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;

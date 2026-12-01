@@ -114,6 +114,7 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN]);
 // talk group, whether it follows every group, the fallback
 #define P25_CP_CTL_MAX		64u	// Open25: 64 (upstream 16), so a statewide system's sites all hunt
 #define P25_CP_IDEN_MAX		16u
+#define P25_CP_GROUPS_MAX	32u	// Open25: the RX group list's talk groups a trunked channel follows
 typedef struct {
 	p25_tsys_t sys;
 	uint32_t unit_id;
@@ -125,6 +126,8 @@ typedef struct {
 	p25_iden_t iden[P25_CP_IDEN_MAX];
 	uint16_t talk_group;
 	bool follow_all;
+	uint8_t ngroups;		// Open25: the RX group list's group talk groups, the talk group not repeated
+	uint16_t groups[P25_CP_GROUPS_MAX];
 	uint16_t fallback;		// channel number, 0 = none
 } p25_trunk_cfg_t;
 // Channel number's set-up from its tag, its system and its record ch; false when it isn't a live P25 trunked channel

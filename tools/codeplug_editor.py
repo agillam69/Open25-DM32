@@ -280,8 +280,8 @@ class Editor(tk.Tk):
                             ("Add to zone…", self.add_to_zone), ("Delete", self.delete_channels)]).pack(anchor="w")
         ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
                   text="A trunked channel follows every talk group of its system with Follow all on; off, only its "
-                       "Talk group (the record's contact; none = talk group 1). This firmware doesn't read RX group "
-                       "lists for trunking yet.").pack(anchor="w", pady=(4, 0))
+                       "Talk group (the record's contact, else the RX group list's first group) and, on "
+                       "r15-trunk-dev6 and later, every group of its RX group list.").pack(anchor="w", pady=(4, 0))
 
     def _zones_tab(self):
         tab = ttk.Frame(self.nb, padding=6)
@@ -320,8 +320,12 @@ class Editor(tk.Tk):
             s = cp.systems.get(c.system) if c.system is not None else None
             k = c.kind
             ct = contacts.get(c.contact)
-            tg = f"{ct[0]} ({ct[1]})" if ct else ("TG 1 (no contact)" if k == M.KIND_P25_TRUNK else "")
             rl = lists.get(c.rx_list)
+            if not ct and k == M.KIND_P25_TRUNK:
+                first = next((contacts[m] for m in (rl[1] if rl else []) if m in contacts and contacts[m][2] == 0), None)
+                tg = f"list: {first[0]} ({first[1]})" if first else "TG 1 (no contact)"
+            else:
+                tg = f"{ct[0]} ({ct[1]})" if ct else ""
             self.ch_tree.insert("", "end", iid=str(c.n), values=(
                 c.n, c.name, c.mode_text(), M.mhz(c.rx_hz), s.name if s else "",
                 ("yes" if c.follow_all else "no") if k == M.KIND_P25_TRUNK else "",
