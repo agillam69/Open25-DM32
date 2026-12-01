@@ -1618,7 +1618,9 @@ static void testSiteScan(void)
 		scan_run(&f, 100);
 	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc == 2, "exploring the third");
 	uint8_t good = f.good;
-	scan_run(&f, P25_FOLLOW_DWELL_MS + 1000);
+	scan_run(&f, P25_FOLLOW_DWELL_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc == 2, "a site scan candidate gets longer than a hunt's");
+	scan_run(&f, P25_FOLLOW_SITE_PROBE_MS - P25_FOLLOW_DWELL_MS + 1000);
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == good && v.heard == 2 && v.cc_lost == 0, "a dead site: back to "
 	      "the last good one, not a hunt (cc %u state %u)", v.cc, v.state);

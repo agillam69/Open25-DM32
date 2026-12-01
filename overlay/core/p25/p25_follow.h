@@ -31,6 +31,7 @@
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_SITE_DWELL_MS 2500	// Open25 site scan: idle this long on a site, then the next one heard
+#define P25_FOLLOW_SITE_PROBE_MS 1500	// ... a site scan move's candidate gets this long to answer (a hunt's: DWELL)
 #define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
@@ -228,6 +229,7 @@ typedef struct {
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id;		// the candidate's system identity matched
+	bool probe;		// Open25: the candidate is a site scan move's
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
 	p25_follow_iden_e iden[P25_FOLLOW_IDENS];

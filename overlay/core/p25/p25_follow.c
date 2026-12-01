@@ -181,6 +181,7 @@ static void hunt_next(p25_follow_t *f, uint32_t now)
 	uint8_t n = cc_count(f);
 
 	f->tried++;
+	f->probe = false;
 	if (!n)
 		return;
 	heard_set(f, f->view.cc, false);
@@ -238,6 +239,7 @@ static void accept(p25_follow_t *f, uint16_t nac, uint32_t now)
 	f->good = f->view.cc;
 	f->t_good = now;
 	f->t_site = now;
+	f->probe = false;
 	heard_set(f, f->view.cc, true);
 	f->acc.t_cc = now;
 	f->acc.heard = true;
@@ -1023,6 +1025,7 @@ static void site_next(p25_follow_t *f, uint32_t now)
 	f->backoff = P25_FOLLOW_BACKOFF_MS;
 	f->view.cc = pick;
 	f->tried = (uint8_t)(n - 1);	// this candidate only: failing it, hunt_try goes back to the last good one
+	f->probe = true;
 	hunt_try(f, now);
 }
 
@@ -1040,7 +1043,8 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 			if (f->hooks->fallback)
 				f->hooks->fallback(f->ctx);
 		}
-		if (f->phase == PH_DWELL && elapsed(now, f->t_state, P25_FOLLOW_DWELL_MS)) {
+		if (f->phase == PH_DWELL &&
+		    elapsed(now, f->t_state, f->probe ? P25_FOLLOW_SITE_PROBE_MS : P25_FOLLOW_DWELL_MS)) {
 			hunt_next(f, now);
 		} else if (f->phase == PH_IDENT && elapsed(now, f->t_state, P25_FOLLOW_ID_MS)) {
 			hunt_next(f, now);
