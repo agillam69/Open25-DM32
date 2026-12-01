@@ -314,10 +314,17 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		refuse(f, P25_REFUSE_NO_IDEN, tg);
 		return false;
 	}
+	f->view.voice_slot = P25_FOLLOW_SLOT_NONE;
+	f->view.voice_slots = 1;
 	if (i->flags & IDEN_TDMA) {
 		count(&f->view.tdma);
-		refuse(f, P25_REFUSE_TDMA, tg);
-		return false;
+		if (!(c->flags & P25_FOLLOW_PHASE2) || i->slots < 2) {
+			refuse(f, P25_REFUSE_TDMA, tg);
+			return false;
+		}
+		// The channel number names the logical channel: its carrier (chan_hz) and its slot on it
+		f->view.voice_slot = (uint8_t)((ch & 0xFFFu) % i->slots);
+		f->view.voice_slots = i->slots;
 	}
 	f->view.state = P25_FOLLOW_VOICE;
 	f->view.voice_hz = hz;
@@ -670,6 +677,8 @@ static bool acc_grant(p25_follow_t *f, uint8_t op, const p25_grant_t *g, uint32_
 	f->view.req = P25_REQ_TALK;
 	f->view.state = P25_FOLLOW_VOICE;
 	f->view.voice_hz = rx;
+	f->view.voice_slot = P25_FOLLOW_SLOT_NONE;	// ours: an FDMA channel (TDMA grants are refused above)
+	f->view.voice_slots = 1;
 	f->view.talk_hz = tx;
 	f->view.unit_call = false;
 	f->view.enc = false;
@@ -813,6 +822,8 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->view.wacn = UINT32_MAX;
 	f->view.sysid = UINT16_MAX;
 	f->view.rfss = f->view.site = 0xFF;
+	f->view.voice_slot = P25_FOLLOW_SLOT_NONE;
+	f->view.voice_slots = 1;
 	for (uint8_t n = 0; cfg->iden && n < P25_FOLLOW_IDENS; n++) {
 		const p25_follow_iden_t *p = &cfg->iden[n];
 		p25_follow_iden_e *i = &f->iden[n];
@@ -1033,6 +1044,53 @@ static void site_next(p25_follow_t *f, uint32_t now)
 	hunt_try(f, now);
 }
 
+// ── Phase 2 voice channels (the caller's receiver, docs/p25-phase2.md 4) ──
+static bool on_p2(const p25_follow_t *f)
+{
+	return !f->tuning && f->view.state == P25_FOLLOW_VOICE && f->view.voice_slot != P25_FOLLOW_SLOT_NONE &&
+	       f->view.req != P25_REQ_TALK;
+}
+
+void p25_follow_p2_alive(p25_follow_t *f, uint32_t now)
+{
+	if (!on_p2(f))
+		return;
+	view_begin(f);
+	f->t_good = now;
+	view_end(f);
+}
+
+void p25_follow_p2_ptt(p25_follow_t *f, bool clear, uint32_t src, uint16_t group, uint32_t now)
+{
+	if (!on_p2(f))
+		return;
+	view_begin(f);
+	f->t_good = now;
+	if (!f->view.unit_call && group && group != f->view.tg) {
+		count(&f->view.wrong_call);
+		leave(f, LEAVE_OTHER, now);
+	} else if (!clear) {
+		f->view.enc = true;
+		if (f->cfg->flags & P25_FOLLOW_SKIP_ENC) {
+			count(&f->view.enc_skip);
+			refuse(f, P25_REFUSE_ENC, f->view.tg);
+			leave(f, LEAVE_ENC, now);
+		}
+	} else if (src && !f->view.src) {
+		f->view.src = src;
+	}
+	view_end(f);
+}
+
+void p25_follow_p2_end(p25_follow_t *f, uint32_t now)
+{
+	if (!on_p2(f))
+		return;
+	view_begin(f);
+	leave(f, LEAVE_TERM, now);
+	view_end(f);
+}
+
 void p25_follow_tick(p25_follow_t *f, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
@@ -1098,7 +1156,7 @@ void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out)
 	} while ((seq & 1) || seq != f->seq);
 }
 
-uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags)
+uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint16_t flags)
 {
 	if (!(flags & P25_FOLLOW_TX) || v->reg == P25_REG_NO_TX)
 		return P25_TALK_OFF;

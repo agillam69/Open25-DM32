@@ -3,7 +3,8 @@
 
 # Building Classic from source
 
-Current `main` builds unreleased `open25-classic-0.1.0-rc1-r15-trunk-dev12`, including
+Current `main` builds unreleased `open25-classic-0.1.0-rc1-r15-trunk-dev12-p2`, with receive-only P25 Phase 2 voice decoded on
+the PC ([docs/p25-phase2.md](docs/p25-phase2.md)), and
 the system-identity P25 transmit guard. These source build pins describe the
 development image; they do not publish or qualify a firmware release. Check out
 `classic-0.1.0-rc1-r14` to reproduce the existing downloadable r14 release.

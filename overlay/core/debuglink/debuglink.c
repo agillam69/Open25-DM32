@@ -12,6 +12,7 @@
 #include "debuglink/debuglink_proto.h"
 #include "debuglink/debuglink_air.h"
 #include "debuglink/spk_tap.h"	// the speaker tap (CONFIG_SPK_TAP, Open25)
+#include "debuglink/p2_tap.h"	// the Phase 2 slot tap (CONFIG_P25_PHASE2, Open25)
 #include "debuglink/dl_chip.h"
 #include "debuglink/dl_shot.h"
 #include "debuglink/dlog.h"
@@ -869,6 +870,10 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
 #if CONFIG_SPK_TAP
 	case DL_CMD_SPK_TAP:
 		return spk_tap_cmd(req, len, out, cap);
+#endif
+#if CONFIG_P25_PHASE2
+	case DL_CMD_P2_TAP:
+		return p2_tap_cmd(req, len, out, cap);
 #endif
 	case DL_CMD_CODEPLUG:
 #if CONFIG_CPS_FAST
