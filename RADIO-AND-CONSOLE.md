@@ -12,6 +12,7 @@ no PC. The PC tools add listening, names and logs while the programming cable is
 | Follow every talk group of the system, or only the channel's talk group and RX group list | dev7 | channel: Follow all; RX group list |
 | Skip encrypted calls | upstream | system option |
 | Site scan: idle 2.5 s on a site, then the next site heard; tries new sites now and then | dev9-dev11 | system option "Scan sites" |
+| Site preference (with site scan): a site where a wanted call was followed is kept while calls come (90 s since the last); the scan goes back to the good site heard last first and dwells there 20 s; the 4 latest good sites are remembered | dev23 | system option "Scan sites" |
 | Motorola systems (RMR, MMR): Motorola grants, link control, and patches (regroups): a patch is followed when it carries a listed talk group | dev13-dev16 | system option "Motorola" (on 5 s after a control channel is held) |
 | Whole transmissions: playing from the first voice frame, staying 2 s on the voice channel for the next transmission | dev16 | always |
 | Dead voice channels skipped: a channel where a follow heard nothing of the site (another site's signal on it, or too weak) is skipped for 15 s; another site's voice on it neither keeps nor ends a call | dev17 | always |

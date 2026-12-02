@@ -1768,7 +1768,25 @@ static void testSiteScan(void)
 	scan_run(&f, 2900);
 	CHECK(view(&f).scans == before && view(&f).cc == here, "the hold keeps the site");
 	scan_run(&f, 1000);
-	CHECK(view(&f).scans == before + 1, "after the hold and the dwell: the next site");
+	// dev23: a site that just gave a call is kept: no move after the hold and the dwell
+	CHECK(view(&f).scans == before && view(&f).cc == here, "dev23: a site with a call lately is kept");
+	uint32_t t0 = now_ms;
+	for (unsigned k = 0; k < 2000 && view(&f).scans == before; k++)
+		scan_run(&f, 100);
+	CHECK(view(&f).scans == before + 1 && now_ms - t0 >= P25_FOLLOW_SITE_KEEP_MS - 5000u,
+	      "dev23: kept until calls stop coming (moved after %u ms)", (unsigned)(now_ms - t0));
+	// From a site without calls the scan goes back to the good one first, and stays there longer
+	for (unsigned k = 0; k < 400 && !(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == here && view(&f).scans > before + 1); k++)
+		scan_run(&f, 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == here && v.scans <= before + 3,
+	      "dev23: back to the site with calls first (cc %u scans %u)", v.cc, v.scans - before);
+	unsigned at = view(&f).scans;
+	t0 = now_ms;
+	for (unsigned k = 0; k < 600 && view(&f).scans == at; k++)
+		scan_run(&f, 100);
+	CHECK(now_ms - t0 >= P25_FOLLOW_SITE_GOOD_DWELL_MS - 500u, "dev23: a good site's longer dwell (%u ms)",
+	      (unsigned)(now_ms - t0));
 	p25_follow_end(&f);
 
 	// Without the flag: never a move

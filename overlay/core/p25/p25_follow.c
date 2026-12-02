@@ -11,7 +11,7 @@
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
 // Open25: 544 (upstream 480): the site scan's heard list and times, the linger, the dead voice channel; this fork builds
 // for the DM-32UV only, whose vocoder lend (radio_p25.c) is checked on its own
-_Static_assert(sizeof(p25_follow_t) <= 576, "the trunking follower grew past its budget");
+_Static_assert(sizeof(p25_follow_t) <= 640, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -402,6 +402,8 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	f->t_call = f->t_good = now;
 	f->voiced = f->foreign = false;
 	count(&f->view.follows);
+	if (!unit)
+		site_useful(f, now);	// dev23: this site carries the channel's calls
 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
 	return true;
 }
@@ -1071,15 +1073,51 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 // ── Open25 site scan (receive only): idle on a site for P25_FOLLOW_SITE_DWELL_MS, move to the next control channel
 // heard, and now and then try one not heard yet. A move that finds nothing goes back to the last good one (hunt_try's
 // backoff), not a whole hunt. Not while a talk group hold runs, nor with the transmit side on
+// Open25 (dev23): the good-site entry of control channel hz, -1 none
+static int good_site(const p25_follow_t *f, uint32_t hz)
+{
+	for (int k = 0; hz && k < P25_FOLLOW_GOOD_SITES; k++)
+		if (f->good_sites[k].hz == hz && f->good_sites[k].t)
+			return k;
+	return -1;
+}
+
+// A call wanted here was followed: the control channel held is a good site (its entry, else the oldest one's place)
+static void site_useful(p25_follow_t *f, uint32_t now)
+{
+	uint32_t hz = f->view.cc_hz;
+	int k = good_site(f, hz);
+
+	if (!hz)
+		return;
+	if (k < 0) {
+		k = 0;
+		for (int i = 1; i < P25_FOLLOW_GOOD_SITES; i++)
+			if (!f->good_sites[i].t || (f->good_sites[k].t && f->good_sites[i].t - f->good_sites[k].t > 0x80000000u))
+				k = i;	// an empty place, else the one followed longest ago
+	}
+	f->good_sites[k].hz = hz;
+	f->good_sites[k].t = now ? now : 1u;
+}
+
 static bool site_due(const p25_follow_t *f, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
+	uint32_t dwell = P25_FOLLOW_SITE_DWELL_MS;
+	int k;
 
 	if (!(c->flags & P25_FOLLOW_SITE_SCAN) || tx_on(f) || cc_count(f) < 2)
 		return false;
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return false;
-	return elapsed(now, f->t_site, P25_FOLLOW_SITE_DWELL_MS);
+	// dev23: a site that gave a call lately is kept; one that gave one in the last minutes gets a longer look
+	if ((k = good_site(f, f->view.cc_hz)) >= 0) {
+		if (!elapsed(now, f->good_sites[k].t, P25_FOLLOW_SITE_KEEP_MS))
+			return false;
+		if (!elapsed(now, f->good_sites[k].t, P25_FOLLOW_SITE_GOOD_MS))
+			dwell = P25_FOLLOW_SITE_GOOD_DWELL_MS;
+	}
+	return elapsed(now, f->t_site, dwell);
 }
 
 static void site_next(p25_follow_t *f, uint32_t now)
@@ -1089,7 +1127,28 @@ static void site_next(p25_follow_t *f, uint32_t now)
 
 	bool explore = ++f->scan_n % P25_FOLLOW_SITE_EXPLORE == 0;
 
-	if (!explore) {
+	// dev23: from a site that isn't good, back to the good site that gave a call last (one that answered before)
+	int g = good_site(f, here);
+	if (g < 0 || elapsed(now, f->good_sites[g].t, P25_FOLLOW_SITE_GOOD_MS)) {
+		uint32_t best_t = 0;
+		for (int k = 0; k < P25_FOLLOW_GOOD_SITES; k++) {
+			uint32_t hz = f->good_sites[k].hz, t = f->good_sites[k].t;
+
+			if (!t || hz == here || elapsed(now, t, P25_FOLLOW_SITE_GOOD_MS) || (best_t && t - best_t > 0x80000000u))
+				continue;
+			for (uint8_t i = 0; i < n; i++) {
+				if (heard(f, i) && cc_hz(f, i) == hz) {
+					pick = i;
+					best_t = t;
+					break;
+				}
+			}
+		}
+		if (pick != 0xFF)
+			explore = false;
+	}
+
+	if (!explore && pick == 0xFF) {
 		for (uint8_t k = 1; k < n && pick == 0xFF; k++) {
 			uint8_t i = (uint8_t)((cur + k) % n);
 			uint32_t hz = cc_hz(f, i);

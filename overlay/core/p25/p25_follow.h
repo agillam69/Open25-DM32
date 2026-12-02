@@ -31,6 +31,12 @@
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_SITE_DWELL_MS 2500	// Open25 site scan: idle this long on a site, then the next one heard
+// Open25 (dev23) site preference: a site where a call was followed is kept while calls come (KEEP), and stays "good" a
+// while (GOOD): a scan goes back to the good site heard last first, and dwells there longer
+#define P25_FOLLOW_SITE_KEEP_MS		90000
+#define P25_FOLLOW_SITE_GOOD_MS		600000
+#define P25_FOLLOW_SITE_GOOD_DWELL_MS	20000
+#define P25_FOLLOW_GOOD_SITES		4
 #define P25_FOLLOW_SITE_PROBE_MS 1500	// ... a site scan move's candidate gets this long to answer (a hunt's: DWELL)
 #define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
@@ -232,6 +238,8 @@ typedef struct {
 	uint8_t nlearn;
 	uint8_t good;		// the last control channel that answered, 0xFF none
 	uint32_t t_site;	// Open25 site scan: on this site, or idle again, since
+	struct { uint32_t hz, t; } good_sites[P25_FOLLOW_GOOD_SITES];	// Open25 (dev23): control channels where a call was
+								// followed, and when (0: none)
 	uint32_t heard_bits[(P25_FOLLOW_CC_MAX + P25_FOLLOW_LEARN + 31) / 32];	// control channels that answered
 	uint8_t scan_n, explore;	// moves made; the next control channel not heard to try
 	uint8_t tried;		// candidates tried in this pass

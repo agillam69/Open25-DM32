@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev22` (flashed 14:0x); console logs Phase 2 counters per call.
+Last updated: 2026-12-02 — radio on `trunk-dev22`; dev23 (site preference) in CI.
 
 ## 1. The system at a glance
 
@@ -97,6 +97,7 @@ the system.
 | dev20 | Phase 2 (TDMA) voice on the radio itself (radio's AMBE+2 codec), merged from `feature/p25-phase2-dev16`; P2 slot tap to the PC |
 | dev21 | Phase 2 followed only for the channel's own talk groups (not Follow all); a silent Phase 2 talk group rests 60 s |
 | dev22 | Radio menu Settings > P25 trunking (system options saved in the codeplug); Phase 2: 2.5 s to first lock, counters in the status (p25p2.sum) and the console log |
+| dev23 | Site preference: keep a site that delivers the channel's calls, go back to it first, dwell there longer |
 
 ## 4. Console and editor features
 
@@ -130,5 +131,5 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Phase 2 voice on the radio | dev20 on air: grants followed, receiver locks at times (clear voice bursts seen by the PC monitor), but no audio yet and most follows end in voice lost; on Follow all it cost Phase 1 calls. dev21 limits it to listed talk groups. Next: an RMR channel with an SES/FRV Phase 2 list to test, then the demodulator |
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
-| Site choice | A system with any WACN/system ID (Follow all on a whole network) takes whichever site's control channel it finds first. On the Victorian network the metro talk groups (FRV) come through sites 1-x, the regional site 2-10 carries mostly Phase 2 / encrypted traffic: with site scan off the radio stayed on 2-10 and heard nothing for 20 min; with it on, it moves sites every few seconds and misses grants. Wanted: a site preference (stay on a site that carries the channel's groups; scan only when idle long or the signal is weak) |
+| Site choice | dev23 adds a site preference (with Scan sites on): stays on a site that delivers the channel's calls, returns to it first. Needs on-air checking on the Victorian network (metro sites 1-x vs regional 2-10) |
 | Talk group lockout / hold from the console | Needs firmware support |
