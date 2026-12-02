@@ -304,6 +304,17 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 	return false;
 }
 
+// The voice-lost time: the cfg's (or the default); Open25 (dev22): on a two-slot channel not yet heard, at least
+// P25_FOLLOW_P2_LOCK_MS, the Phase 2 receiver's time to lock, train and find its slot after the retune
+static uint32_t lost_ms(const p25_follow_t *f)
+{
+	uint32_t ms = f->cfg->voice_lost_ms ? f->cfg->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS;
+
+	if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE && !f->voiced && ms < P25_FOLLOW_P2_LOCK_MS)
+		ms = P25_FOLLOW_P2_LOCK_MS;
+	return ms;
+}
+
 static void refuse(p25_follow_t *f, uint8_t why, uint16_t tg)
 {
 	f->view.refused = why;
@@ -1206,7 +1217,7 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 		} else if (f->linger) {
 			if (elapsed(now, f->t_linger, c->linger_ms))
 				leave(f, LEAVE_TERM, now);
-		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
+		} else if (elapsed(now, f->t_good, lost_ms(f))) {
 			count(&f->view.voice_lost);
 			if (!f->voiced && !f->view.unit_call) {
 				if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE) {

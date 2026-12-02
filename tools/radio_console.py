@@ -598,6 +598,19 @@ class Phase2:
         self.voice.close()
 
 
+# The radio's Phase 2 counters in one line (p25p2.sum, r15-trunk-dev22): their names in order
+P2_SUM = ("on", "voice", "starts", "tap_fail", "syncs", "slots", "sf_known", "isch_bad", "lost", "ours", "duid_bad", "v4",
+          "v2", "frames", "enc_frames", "mac_ok", "mac_rs", "mac_crc", "ptt", "end", "idle", "calls", "played", "drops")
+
+
+def p2_sum(text):
+    """p25p2.sum as a dict, {} when absent"""
+    try:
+        return dict(zip(P2_SUM, (int(x) for x in str(text).split(","))))
+    except (TypeError, ValueError):
+        return {}
+
+
 class TrunkLog:
     """Every change of the trunking state into a log file, and the latest view as JSON next to it, so a tool can follow
     the radio while this window holds the port (logs/ beside this script, or OPEN25_HOME/logs)"""
@@ -615,6 +628,7 @@ class TrunkLog:
         self.t0 = time.time()
         self.call_t = None
         self.call_frames = None
+        self.call_p2 = {}
         self.write("log started")
 
     def write(self, text):
@@ -637,8 +651,18 @@ class TrunkLog:
                 elif last["p25t.state"] == "3" and self.call_t:
                     extra = (f" (call {time.time() - self.call_t:.1f} s, frames "
                              f"{int(cur['p25v.frames'] or 0) - int(self.call_frames or 0)})")
+                    p2 = p2_sum(v.get("p25p2.sum"))
+                    if p2 and self.call_p2 and p2["starts"] != self.call_p2.get("starts"):
+                        d = {k: p2[k] - self.call_p2.get(k, 0) for k in P2_SUM[2:]}
+                        # a Phase 2 visit: did the receiver lock, find its place, hear our slot, play?
+                        extra += (f" P2: locks {d['syncs']} lost {d['lost']} slots {d['slots']} placed {d['sf_known']} "
+                                  f"ours {d['ours']} isch_bad {d['isch_bad']} duid_bad {d['duid_bad']} voice "
+                                  f"{d['v4']}+{d['v2']} frames {d['frames']} enc {d['enc_frames']} played {d['played']} "
+                                  f"mac {d['mac_ok']}/{d['mac_ok'] + d['mac_rs'] + d['mac_crc']} ptt {d['ptt']} "
+                                  f"end {d['end']} tap_fail {d['tap_fail']}")
                 if cur["p25t.state"] == "3":
                     self.call_frames = cur["p25v.frames"]
+                    self.call_p2 = p2_sum(v.get("p25p2.sum"))
                 self.write(f"{st}{extra}")
             if cur["p25t.cc_hz"] != last["p25t.cc_hz"] or cur["p25t.site"] != last["p25t.site"]:
                 self.write(f"control channel {int(cur['p25t.cc_hz'] or 0) / 1e6:.5f} site {v.get('p25t.rfss')}-"

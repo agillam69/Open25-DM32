@@ -28,6 +28,23 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "p25.built=1\np25.on=%u\np25.rx=%u\np25.played=%u\np25.enc=%u\np25.unit=%u\np25.late=%u\n",
 		(p->flags & RADIO_P25_ON) != 0, (p->flags & RADIO_P25_RX) != 0, (p->flags & RADIO_P25_PLAYED) != 0,
 		(p->flags & RADIO_P25_ENC) != 0, (p->flags & RADIO_P25_UNIT) != 0, (p->flags & RADIO_P25_LATE) != 0);
+#if CONFIG_P25_PHASE2
+	{
+		// Open25 (dev22): the Phase 2 counters in one line near the top, where the section's size limit can't
+		// cut them (the p25p2.* keys below come last and are lost when the section is full). Order:
+		// on,voice,starts,tap_fail,syncs,slots,sf_known,isch_bad,lost,ours,duid_bad,v4,v2,frames,enc_frames,
+		// mac_ok,mac_rs,mac_crc,ptt,end,idle,calls,played,drops
+		radio_p25_p2_stats_t q;
+
+		radio_p25_p2_stats(&q);
+		dl_text(t, "p25p2.sum=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
+			q.on, q.voice, (unsigned)q.starts, (unsigned)q.tap_fail, (unsigned)q.syncs, (unsigned)q.slots,
+			(unsigned)q.sf_known, (unsigned)q.isch_bad, (unsigned)q.lost, (unsigned)q.ours,
+			(unsigned)q.duid_bad, (unsigned)q.v4, (unsigned)q.v2, (unsigned)q.frames, (unsigned)q.enc_frames,
+			(unsigned)q.mac_ok, (unsigned)q.mac_rs, (unsigned)q.mac_crc, (unsigned)q.ptt, (unsigned)q.end,
+			(unsigned)q.idle, (unsigned)q.calls, (unsigned)q.played, (unsigned)q.drops);
+	}
+#endif
 #if CONFIG_IMBE
 	dl_text(t, "p25v.tx_mic_agc=%u\n", vs.tx_mic_agc);
 #endif

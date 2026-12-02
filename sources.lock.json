@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev21",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev22",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -84,7 +84,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_p25.c": {
-      "sha256": "90c6522ea0ec5b5ecc0c397fb8f3ab9f99d999bbdf21107e52a27fcbbe50071c",
+      "sha256": "554c2ab7fa5e8c79d51966d23a1d75b32a0efc3682d9e09c642587a1979528ab",
       "mode": "100644"
     },
     "core/debuglink/spk_tap.c": {
@@ -172,11 +172,11 @@
       "mode": "100644"
     },
     "core/p25/p25_follow.c": {
-      "sha256": "df540092bbe5d40b04e21e9937b3245612af952107fe021439ab5d59ca11ad23",
+      "sha256": "5f121c5be78af5e30415059232cee919f2a56add5babd08ee9778ad0de774e3b",
       "mode": "100644"
     },
     "core/p25/p25_follow.h": {
-      "sha256": "4a56f0ade42488e736ae084f3b90a1c0fda210f252cc8ec3db0cf36d2ed221fc",
+      "sha256": "c05de8596e354b4e2e941ba76379514e6fc498bea79ebe80448db0af4d8335a4",
       "mode": "100644"
     },
     "core/p25/p25_mic_agc.h": {
@@ -248,7 +248,7 @@
       "mode": "100644"
     },
     "core/ui/ui_menus.c": {
-      "sha256": "a82bd041b1f9061e98be59fd14efdf7cae46cafe40c80e1f6ba36a4ad52e4709",
+      "sha256": "fa7079b4b837c577bd1276cff1cdc6dfef9d842e01ac20903b5fd52d7c0aaa28",
       "mode": "100644"
     },
     "core/ui/ui_screens.c": {
@@ -260,11 +260,11 @@
       "mode": "100644"
     },
     "core/ui/ui_svc.h": {
-      "sha256": "295c2a9bbaa2236bdd65101e51ab2ba8322f0620330b692940764b7839481f36",
+      "sha256": "dd919f970452afc11f4907dd9e910b7e814b63c429f389ed0fe9068cee889ef6",
       "mode": "100644"
     },
     "core/ui/ui_svc_radio.c": {
-      "sha256": "2b9ec3808be45bf1b5ba4985839cf6074ddefa7e2abf71ac649f692823ac467b",
+      "sha256": "fec7ea34f28e5a3433f5dafca7307d3579d09b0c71b03444c5c619de80cb53ae",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
@@ -352,7 +352,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "a3889999dfcb67efb1fca698068152aa4a9b2da17dddd4c5c391143351ef6d0a",
+      "sha256": "f625e3eee803a4ba994efd45834afc7764ae093fcde9230abce8b126d0163137",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "3265e35bd108bf8ec264b7d06b44197178f983d5931799cf64057957ce7bff97",
+      "sha256": "9fa51184b4909fe013d03557b2f295f0fc00a6ebe12c70b8e7f8b79d5409898f",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {
@@ -449,6 +449,10 @@
     },
     "tests/host/p25p2Test.c": {
       "sha256": "74b345326283a4b9c4cb0d6fc5a35541fd33b36679bf1754417424b4608d72ee",
+      "mode": "100644"
+    },
+    "core/ui/ui_svc_stub.c": {
+      "sha256": "57ed77378a8c459e225336f045da4f7ca7363516288a8bd6ffc1800842342fb1",
       "mode": "100644"
     }
   }

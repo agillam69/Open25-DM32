@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev21` (flashed 2026-12-02; Phase 2 only for listed talk groups).
+Last updated: 2026-12-02 — radio on `trunk-dev21`, site scan off in its codeplug; dev22 (radio settings menu, Phase 2 lock time and counters) in CI.
 
 ## 1. The system at a glance
 
@@ -70,6 +70,7 @@ the system.
 | `overlay/core/radio/radio_p25.c/.h` | Radio task glue: the view the screen reads, tuning, P25 names (dev18) |
 | `overlay/core/radio/radio_sm.c` | Radio state machine; `p25_names()` looks up talk group and caller names |
 | `overlay/core/ui/ui_screens.c` | Home screen: talk line, caller line, last call line |
+| `overlay/core/ui/ui_menus.c`, `ui_svc_radio.c`, `ui_svc_stub.c` | Settings > P25 trunking: rows in `ui_menus.c`, the codeplug read/write in `ui_svc_radio.c`, test stubs in `ui_svc_stub.c` |
 | `overlay/tests/host/` | Host tests (`p25TrunkTest.c`, ...) run by CI |
 | `overlay/tools/build_classic.py`, `BUILD.md` | Version string `open25-classic-0.1.0-rc1-r15-trunk-devNN` |
 | `sources.lock.json` | Pinned RadioFoundry revision + sha256 of every overlay file (CI refuses a mismatch) |
@@ -95,6 +96,7 @@ the system.
 | dev19 | Last call line drops words before cutting numbers |
 | dev20 | Phase 2 (TDMA) voice on the radio itself (radio's AMBE+2 codec), merged from `feature/p25-phase2-dev16`; P2 slot tap to the PC |
 | dev21 | Phase 2 followed only for the channel's own talk groups (not Follow all); a silent Phase 2 talk group rests 60 s |
+| dev22 | Radio menu Settings > P25 trunking (system options saved in the codeplug); Phase 2: 2.5 s to first lock, counters in the status (p25p2.sum) and the console log |
 
 ## 4. Console and editor features
 

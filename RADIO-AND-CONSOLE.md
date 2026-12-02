@@ -17,6 +17,8 @@ no PC. The PC tools add listening, names and logs while the programming cable is
 | Dead voice channels skipped: a channel where a follow heard nothing of the site (another site's signal on it, or too weak) is skipped for 15 s; another site's voice on it neither keeps nor ends a call | dev17 | always |
 | Call screen: the talk line shows the talk group and its contact name ("TG 10001 Z1 CH2"); a call that plays shows its caller big ("From 315533", with a name from the contacts or ID database), the signal under it; when quiet, the last call ("TG … From …") under "Last activity", dropping the names and "From" before cutting numbers (dev19) | dev18 | always |
 | Phase 2 (TDMA) voice on the radio: the 8 kHz receive tap demodulated (equalizer), the granted slot's AMBE+2 frames played by the radio's codec; dead-channel rule counts Phase 2 as voice. dev21: only the channel's own talk groups (its talk group or RX group list, not Follow all), and a talk group whose Phase 2 call gave nothing rests 60 s | dev20-dev21 | always (when the board has the tap and codec) |
+| Radio menu Settings > P25 trunking: Skip encrypted, Motorola, Scan sites, Stay for replies for the trunked channel's system, saved in the codeplug and applied at once | dev22 | on the radio |
+| Phase 2: up to 2.5 s to lock onto a two-slot channel before voice counts as lost; its counters in the radio status (p25p2.sum), logged by the console with each Phase 2 call | dev22 | always |
 | Talk group hold: 3 s on the last talk group after a call | upstream | system "Hold" |
 | Listen only: no registration, no transmit on these systems | - | system (never turned on) |
 

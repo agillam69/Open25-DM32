@@ -88,6 +88,11 @@ static inline const char *ui_mode_name(uint8_t mode)
 // Copy to VFO: the channel on view into the VFO, which opens (CONFIG_VFO). Returns a radio_vfo_copy_t: VFO_COPY_OK
 // when the request went to the radio core, else why nothing changed
 uint8_t ui_svc_vfo_copy(const radio_view_t *v);
+// Open25 (dev22): Settings > P25 trunking. An option bit (P25_TSYS_*) of the trunked system the channel in use is on:
+// 1 set, 0 clear, -1 when the channel isn't a trunked one; and setting it in the codeplug (the radio reloads the
+// channel). Weak defaults in ui_svc_stub.c (none: -1 / false)
+int ui_svc_p25t_option(uint8_t bit);
+bool ui_svc_p25t_set_option(uint8_t bit, bool on);
 bool ui_svc_hear_all(bool on);
 bool ui_svc_privacy(bool on);			// false also when there is no key: the UI says how to add one
 bool ui_svc_monitor(bool on);			// FM monitor latch

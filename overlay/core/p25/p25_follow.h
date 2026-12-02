@@ -35,6 +35,7 @@
 #define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_DEAD_MS	15000	// Open25: a voice channel where a follow heard nothing of the site: its grants skipped
+#define P25_FOLLOW_P2_LOCK_MS	2500	// Open25: a Phase 2 follow's time to lock and hear its slot before voice is lost
 #define P25_FOLLOW_P2_DEAD_MS	60000	// Open25: a talk group whose Phase 2 call gave nothing here: its TDMA grants skipped
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000

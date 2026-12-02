@@ -554,3 +554,56 @@ void ui_svc_apply(uint8_t id, int32_t value)
 	}
 	rs_send(&was);
 }
+
+#if CONFIG_P25_TRUNK
+#include "ui_nav.h"
+#include "codeplug/codeplug_kv.h"
+#include "codeplug/codeplug_tag.h"
+#include "codeplug/codeplug_records.h"
+#include "p25/p25_codeplug.h"
+
+// Open25 (dev22): Settings > P25 trunking. The options byte of the system the trunked channel in use is on: its system
+// record (key CODEPLUG_KEY_SYSTEM + system) is the generic header, then the type's block with options at its byte 7
+// (p25_tsys_encode). The record is rewritten whole with that byte changed, everything else as it was
+#define P25T_OPT_AT	(CODEPLUG_SYS_HDR + 7u)
+static uint8_t p25t_rec[CODEPLUG_SYS_HDR + 96u];	// static: the UI task's stack is short
+
+static int p25t_read(uint16_t *key)
+{
+	const radio_view_t *v = ui_view();
+	if (v->vfo || v->ch.kind != CODEPLUG_KIND_P25_TRUNK || v->ch.system == CODEPLUG_SYSTEM_NONE) {
+		return -1;
+	}
+	*key = (uint16_t)(CODEPLUG_KEY_SYSTEM + v->ch.system);
+	int len = codeplug_kv_get(*key, p25t_rec, (uint16_t)sizeof p25t_rec);
+	if (len <= (int)P25T_OPT_AT || len > (int)sizeof p25t_rec || p25t_rec[0] != CODEPLUG_SYSTYPE_P25_TRUNK) {
+		return -1;
+	}
+	return len;
+}
+
+int ui_svc_p25t_option(uint8_t bit)
+{
+	uint16_t key;
+	return p25t_read(&key) < 0 ? -1 : (p25t_rec[P25T_OPT_AT] & bit) != 0u;
+}
+
+bool ui_svc_p25t_set_option(uint8_t bit, bool on)
+{
+	uint16_t key;
+	int len = p25t_read(&key);
+	if (len < 0) {
+		return false;
+	}
+	if (on) {
+		p25t_rec[P25T_OPT_AT] |= bit;
+	} else {
+		p25t_rec[P25T_OPT_AT] &= (uint8_t)~bit;
+	}
+	if (!codeplug_kv_set(key, p25t_rec, (uint16_t)len)) {
+		return false;
+	}
+	radio_req_reload();	// the follower starts again with the system's new options
+	return true;
+}
+#endif

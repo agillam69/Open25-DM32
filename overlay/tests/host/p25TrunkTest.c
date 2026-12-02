@@ -1570,6 +1570,8 @@ static void testFollowPhase2(void)
 	p25_follow_tsbk(&f, b, NAC, now_ms);
 	retune(&f);
 	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "p2: dev22: still locking after the Phase 1 voice-lost time");
+	run_ms(&f, P25_FOLLOW_P2_LOCK_MS - P25_FOLLOW_VOICE_LOST_MS);
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1 && v.follows == 4, "p2: silent slot: back (lost %u follows %u)",
 	      v.voice_lost, v.follows);
