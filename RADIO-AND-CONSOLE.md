@@ -35,7 +35,7 @@ Not yet tested on air.
 | Trunk log: calls, sites, refusals, patches (`logs/`) | `radio_console.py` |
 | P25 frequency scan (VFO sweep) | `radio_console.py` |
 | Call history: talk group, name, talker, length; Play (or double click) plays the recording in the console, over the live audio turned down, with a progress bar; Stop ends it | `radio_console.py` (Calls panel) |
-| Call recording: one WAV per call, `recordings/<date>/`, index `recordings/calls.csv` (with the channel); rules by talk group and by channel (each all / only / except a list), joined by both or either; right click a call to always or never record its talk group or channel; shortest kept | `radio_console.py` (Record menu, Settings > Recording) |
+| Call recording: one WAV per call, `recordings/<date>/`, index `recordings/calls.csv` (with the channel); rules by talk group and by channel (each all / only / except a list), joined by both or either; right click a call to always or never record its talk group or channel; a call the radio finds encrypted keeps no file (history: "enc"); shortest kept | `radio_console.py` (Record menu, Settings > Recording) |
 | Settings: audio output and buffer, screen zoom and refresh (normal / slow / off), keypad, history, always on top | `radio_console.py` (Console > Settings) |
 | Phase 2 (TDMA) decode on the PC: plays and records like the rest; needs the Phase 2 firmware build | `radio_console.py` (Phase 2 menu), or `tools/p25p2/p2pc.py` alone |
 | Codeplug editing in the console (Codeplug menu): trunked systems, channels, talk groups, RX group lists, zones; read and write the radio with no Python installed, the console letting go of the port meanwhile; a backup before every write, verified after | `radio_console.py` + `codeplug_editor.py` |

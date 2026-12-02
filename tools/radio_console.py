@@ -367,6 +367,12 @@ class Calls:
         self.last_audio = 0.0
         self.channel = (0, "")   # (number, name) of the radio's channel, from its view
 
+    def mark_enc(self, tg=None):
+        """The radio found the call in hand encrypted (and left it): no recording is kept, the history says so. tg:
+        the talk group the radio named, which must be this call's"""
+        if self.cur and (tg is None or int(tg or 0) == self.cur["tg"]):
+            self.cur["enc"] = True
+
     def active(self):
         if "p2" in self.meta:
             return self.meta["p2"]
@@ -437,7 +443,8 @@ class Calls:
         tg, src, cc = meta
         name = tg_name(tg, cc) if tg else ""
         cur = {"tg": tg, "src": src, "cc": cc, "name": name, "start": time.time(), "t_meta": now, "samples": 0,
-               "wav": None, "file": "", "kind": "P2" if "p2" in self.meta else "P1", "ch": self.channel[1]}
+               "wav": None, "file": "", "kind": "P2" if "p2" in self.meta else "P1", "ch": self.channel[1],
+               "enc": False}
         if self.st["rec_on"] and self.wanted(tg):
             try:
                 import wave
@@ -469,7 +476,7 @@ class Calls:
         secs = cur["samples"] / RATE
         if cur["wav"]:
             cur["wav"].close()
-            if secs < self.st["rec_min_s"]:
+            if secs < self.st["rec_min_s"] or cur["enc"]:
                 try:
                     os_remove(cur["file"])
                 except OSError:
@@ -478,7 +485,7 @@ class Calls:
         src = cur["src"]
         row = {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cur["start"])), "tg": cur["tg"],
                "name": cur["name"], "src": src or "", "who": unit_name(src) if src else "", "secs": round(secs, 1),
-               "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"]}
+               "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"], "enc": cur["enc"]}
         if cur["file"]:
             try:
                 import csv
@@ -812,6 +819,18 @@ class Link(threading.Thread):
         else:
             active = str(v.get("p25.rx")) == "1"
             self.calls.set_meta("p1", active, v.get("p25.dst"), v.get("p25.src"))
+        skips = v.get("p25t.enc_skip")
+        if str(v.get("p25t.state")) == "3" and (str(v.get("p25t.enc")) == "1" or str(v.get("p25.enc")) == "1"):
+            self.calls.mark_enc(v.get("p25t.tg"))       # on the voice channel, the call says it is encrypted
+        elif str(v.get("p25t.on")) != "1" and str(v.get("p25.enc")) == "1":
+            self.calls.mark_enc(v.get("p25.dst"))       # conventional
+        if skips is not None:
+            if getattr(self, "_enc_skip", None) is not None and str(skips) != self._enc_skip:
+                try:                                    # the follower left a call for its encryption since the last
+                    self.calls.mark_enc(int(v.get("p25t.refused_tg") or 0))     # look: if it was this call's group
+                except (TypeError, ValueError):
+                    pass
+            self._enc_skip = str(skips)
 
     def phase2_step(self):
         """Phase 2 decode on the PC while the settings say so and the firmware has the slot tap"""
@@ -1365,7 +1384,7 @@ class Console:
         if row["kind"] == "P2":
             name = "P2 " + name
         iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, row.get("channel", ""), who,
-                                             f"{row['secs']:.0f}", "yes" if row["file"] else ""))
+                                             f"{row['secs']:.0f}", "yes" if row["file"] else ("enc" if row.get("enc") else "")))
         if row["file"]:
             self.hist_files[iid] = row["file"]
         for old in self.hist.get_children()[500:]:
