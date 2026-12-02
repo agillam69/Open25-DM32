@@ -677,10 +677,10 @@ static void p2_poll(uint32_t now)
 	for (uint8_t k = 0; k < 16 && (n = board.baseband->rx_read(p2.buf, (uint16_t)(sizeof(p2.buf) / 2))) != 0; k++) {
 		p2.st.samples += n;
 		if (p2raw.state == P2_RAW_TAKING) {
-			uint16_t k = (uint16_t)(P2_RAW_SAMPLES - p2raw.n < n ? P2_RAW_SAMPLES - p2raw.n : n);
+			uint16_t take = (uint16_t)(P2_RAW_SAMPLES - p2raw.n < n ? P2_RAW_SAMPLES - p2raw.n : n);
 
-			memcpy(&p2raw.s[p2raw.n], p2.buf, k * sizeof(int16_t));
-			p2raw.n = (uint16_t)(p2raw.n + k);
+			memcpy(&p2raw.s[p2raw.n], p2.buf, take * sizeof(int16_t));
+			p2raw.n = (uint16_t)(p2raw.n + take);
 			if (p2raw.n >= P2_RAW_SAMPLES)
 				p2raw.state = P2_RAW_DONE;
 		}
