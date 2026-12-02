@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev22`; dev23 (site preference) built, CI green (53c15e9), not yet flashed.
+Last updated: 2026-12-02 — radio on `trunk-dev23` (flashed 14:30), Scan sites on for MMR, off for RMR; on-air check of the site preference running.
 
 ## 1. The system at a glance
 
