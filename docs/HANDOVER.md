@@ -126,6 +126,6 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Item | State |
 |---|---|
 | Phase 2 voice on the radio | dev20 on air: grants followed, receiver locks at times (clear voice bursts seen by the PC monitor), but no audio yet and most follows end in voice lost; on Follow all it cost Phase 1 calls. dev21 limits it to listed talk groups. Next: an RMR channel with an SES/FRV Phase 2 list to test, then the demodulator |
-| Codeplug write from the in-console editor | Read and verify tested on a radio; write path unchanged but not yet run from the console |
+| Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Talk group lockout / hold from the console | Needs firmware support |
