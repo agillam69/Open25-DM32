@@ -556,7 +556,6 @@ void ui_svc_apply(uint8_t id, int32_t value)
 }
 
 #if CONFIG_P25_TRUNK
-#include "ui_nav.h"
 #include "codeplug/codeplug_kv.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
@@ -570,7 +569,8 @@ static uint8_t p25t_rec[CODEPLUG_SYS_HDR + 96u];	// static: the UI task's stack 
 
 static int p25t_read(uint16_t *key)
 {
-	const radio_view_t *v = ui_view();
+	radio_view_t *const v = &ui_svc_view;	// the radio's view now (ui_view isn't linked where the radio is tested)
+	radio_get_view(v);
 	if (v->vfo || v->ch.kind != CODEPLUG_KIND_P25_TRUNK || v->ch.system == CODEPLUG_SYSTEM_NONE) {
 		return -1;
 	}

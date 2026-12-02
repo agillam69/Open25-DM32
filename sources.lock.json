@@ -264,7 +264,7 @@
       "mode": "100644"
     },
     "core/ui/ui_svc_radio.c": {
-      "sha256": "fec7ea34f28e5a3433f5dafca7307d3579d09b0c71b03444c5c619de80cb53ae",
+      "sha256": "00e04cc75d2467e2f2dd3c089140ed4f403f2619896e5c0862726c59a60adcbb",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
