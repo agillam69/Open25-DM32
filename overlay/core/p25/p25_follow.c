@@ -315,6 +315,8 @@ static uint32_t lost_ms(const p25_follow_t *f)
 	return ms;
 }
 
+static void site_useful(p25_follow_t *f, uint32_t now);	// Open25 (dev23), below
+
 static void refuse(p25_follow_t *f, uint8_t why, uint16_t tg)
 {
 	f->view.refused = why;
