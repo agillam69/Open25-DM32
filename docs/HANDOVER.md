@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev24` (raw Phase 2 capture, 3490dca), MMR scan sites on, WA codeplug loaded; console rebuilt with the capture menu item. Next: collect captures of SES Phase 2 calls and tune the demodulator offline.
+Last updated: 2026-12-03 — radio on `trunk-dev24` (raw Phase 2 capture, 3490dca), MMR scan sites on, WA codeplug loaded plus seven receive-only WA DFES/DBCA zones (narrow FM, open squelch); console rebuilt with the capture menu item. Overnight run: no captures — SES Phase 2 grants were rare and were refused whenever their patch supergroup wasn't patched to a listed talk group. Next: list the SES patch supergroups on the channel, then collect captures and tune the demodulator offline.
 
 ## 1. The system at a glance
 
