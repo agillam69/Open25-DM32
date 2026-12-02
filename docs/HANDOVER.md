@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev23` (flashed 14:30), Scan sites on for MMR, off for RMR; on-air check of the site preference running.
+Last updated: 2026-12-02 — radio on `trunk-dev23`, MMR scan sites on: 10 min on air held metro site 1-9 throughout, 16 calls followed, 1 hunt.
 
 ## 1. The system at a glance
 
@@ -131,7 +131,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Phase 2 voice on the radio | dev20 on air: grants followed, receiver locks at times (clear voice bursts seen by the PC monitor), but no audio yet and most follows end in voice lost; on Follow all it cost Phase 1 calls. dev21 limits it to listed talk groups. Next: an RMR channel with an SES/FRV Phase 2 list to test, then the demodulator |
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
-| Site choice | dev23 adds a site preference (with Scan sites on): stays on a site that delivers the channel's calls, returns to it first. Needs on-air checking on the Victorian network (metro sites 1-x vs regional 2-10) |
+| Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | Needs firmware support |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
