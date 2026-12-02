@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev23`, MMR scan sites on, WA codeplug loaded; dev24 (raw Phase 2 capture) in CI.
+Last updated: 2026-12-02 — radio on `trunk-dev23`, MMR scan sites on, WA codeplug loaded; dev24 (raw Phase 2 capture) built, CI green (3490dca), not yet flashed.
 
 ## 1. The system at a glance
 
