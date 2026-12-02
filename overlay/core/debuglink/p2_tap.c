@@ -124,6 +124,37 @@ size_t p2_tap_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 	case P2_TAP_STOP:
 		armed = false;
 		return 1;
+	case P2_TAP_RAW_ARM:
+		radio_p25_p2_raw_arm();
+		out[1] = P2_RAW_ARMED;
+		return 2;
+	case P2_TAP_RAW: {
+		radio_p25_p2_raw_t ri;
+		uint32_t off = len >= 5 ? (uint32_t)req[1] | ((uint32_t)req[2] << 8) | ((uint32_t)req[3] << 16) |
+			((uint32_t)req[4] << 24) : 0u;
+		const int16_t *smp;
+		uint8_t count = 0;
+
+		radio_p25_p2_raw_info(&ri);
+		out[1] = ri.state;
+		put16(out + 2, ri.n);
+		out[4] = ri.slot;
+		put32(out + 5, ri.wacn);
+		put16(out + 9, ri.sysid);
+		put16(out + 11, ri.nac);
+		put32(out + 13, ri.voice_hz);
+		put16(out + 17, ri.tg);
+		put32(out + 19, off);
+		if ((smp = radio_p25_p2_raw_samples()) != NULL && cap > P2_TAP_RAW_HDR) {
+			size_t room = (cap - P2_TAP_RAW_HDR) / 2u;
+			while (count < 120u && count < room && off + count < ri.n) {
+				put16(out + P2_TAP_RAW_HDR + 2u * count, (uint16_t)smp[off + count]);
+				count++;
+			}
+		}
+		out[23] = count;
+		return P2_TAP_RAW_HDR + 2u * count;
+	}
 	default:
 		out[0] = DL_ST_BAD_ARG;
 		return 1;

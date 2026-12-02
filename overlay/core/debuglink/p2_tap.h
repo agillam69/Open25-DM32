@@ -21,7 +21,13 @@ enum {
 	//    bits). Arms the tap when it is off
 	P2_TAP_READ = 2,
 	P2_TAP_STOP = 3,
+	// Open25 (dev24): the raw sample capture (radio_p25.h P2_RAW_*). ARM: the next two-slot visit's first samples are
+	// kept -> state u8. RAW: offset u32 (samples) -> state u8, n u16 (held), slot u8, wacn u32, sysid u16, nac u16,
+	// voice_hz u32, tg u16, offset u32, count u8, then count x i16 (only once DONE; count 0 before)
+	P2_TAP_RAW_ARM = 4,
+	P2_TAP_RAW = 5,
 };
+#define P2_TAP_RAW_HDR	24u
 
 #define P2_TAP_DIB_BYTES	45
 #define P2_TAP_REC		(4u + 1u + 1u + P2_TAP_DIB_BYTES)

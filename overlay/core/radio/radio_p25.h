@@ -185,6 +185,21 @@ typedef struct {
 } radio_p25_p2_stats_t;
 void radio_p25_p2_stats(radio_p25_p2_stats_t *out);
 void radio_p25_p2_reset_stats(void);
+// Open25 (dev24): a one-shot capture of the tap's raw samples (8 kHz, as the Phase 2 receiver gets them) from the start
+// of the next two-slot visit, P2_RAW_SAMPLES at most (1.5 s); a visit that ends first keeps what came. Armed and read by
+// the debug link (any task: the samples are read only once DONE)
+#define P2_RAW_SAMPLES	12288u
+enum { P2_RAW_IDLE, P2_RAW_ARMED, P2_RAW_TAKING, P2_RAW_DONE };
+typedef struct {
+	uint8_t state;		// P2_RAW_*
+	uint16_t n;		// samples held
+	uint8_t slot;
+	uint32_t wacn, voice_hz;
+	uint16_t sysid, nac, tg;
+} radio_p25_p2_raw_t;
+void radio_p25_p2_raw_arm(void);
+uint8_t radio_p25_p2_raw_info(radio_p25_p2_raw_t *out);
+const int16_t *radio_p25_p2_raw_samples(void);	// NULL until DONE
 #endif
 
 // The transmit side above as radio_sm.c drives every air-framed mode

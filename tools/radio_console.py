@@ -778,6 +778,7 @@ class Link(threading.Thread):
             if self.tap:
                 expect = self.read_audio(expect)
             self.phase2_step()
+            self.p2raw_step()
             self.calls.tick()
             now = time.monotonic()
             if self.scan:
@@ -942,8 +943,69 @@ class Link(threading.Thread):
     # frames is reported with its NAC, talk group and source from the call's link control; with hold on, a step with
     # a call on it stays until the call has been quiet for a while, so it is heard
 
+    # --- dev24: the raw Phase 2 capture (p2_tap.h P2_TAP_RAW_ARM / P2_TAP_RAW) ---
+
+    def p2raw_step(self):
+        """While a capture is armed: ask the radio once a second; when it holds the samples, read them out (about 100
+        requests) and save them as a WAV with the system's seed beside it"""
+        cap = getattr(self, "p2raw", None)
+        now = time.monotonic()
+        if not cap or now - cap["t"] < 1.0:
+            return
+        cap["t"] = now
+        try:
+            _, r = self.dl.request(0x26, bytes([5]) + struct.pack("<I", 0))
+        except self.rd.DebugLinkError:
+            self.p2raw = None
+            self.say(p2="raw capture: this firmware has none (needs r15-trunk-dev24)")
+            return
+        state, n, slot, wacn, sysid, nac, hz, tg = struct.unpack_from("<BHBIHHIH", r, 1)
+        if state != 3:
+            if state != cap.get("state"):
+                cap["state"] = state
+                self.say(p2={1: "raw capture armed: waiting for a Phase 2 call", 2: "raw capture: taking samples"}
+                         .get(state, f"raw capture state {state}"))
+            return
+        samples = []
+        while len(samples) < n:
+            _, r = self.dl.request(0x26, bytes([5]) + struct.pack("<I", len(samples)))
+            count = r[23]
+            if not count:
+                break
+            samples += struct.unpack_from(f"<{count}h", r, 24)
+        self.p2raw = None
+        try:
+            import json
+            import wave
+            d = home() / "recordings" / "p2raw"
+            d.mkdir(parents=True, exist_ok=True)
+            stem = d / f"{time.strftime('%Y%m%d-%H%M%S')}_TG{tg}_slot{slot}"
+            with wave.open(str(stem) + ".wav", "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(RATE)
+                w.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+            info = {"wacn": f"{wacn:05X}", "sysid": f"{sysid:03X}", "nac": f"{nac:03X}", "slot": slot,
+                    "voice_hz": hz, "tg": tg, "samples": len(samples), "rate": RATE,
+                    "replay": f"python tools/p25p2/p2pc.py --replay {stem.name}.wav --tap --seed "
+                              f"{wacn:05X},{sysid:03X},{nac:03X} --slot {slot}"}
+            Path(str(stem) + ".json").write_text(json.dumps(info, indent=1), encoding="utf-8")
+            self.say(p2=f"raw capture saved: {stem.name}.wav ({len(samples) / RATE:.1f} s, TG {tg})")
+            if self.log:
+                self.log.write(f"P2 raw capture {stem.name}.wav: {len(samples)} samples, TG {tg}, slot {slot}, "
+                               f"{hz / 1e6:.5f} MHz, seed {wacn:05X},{sysid:03X},{nac:03X}")
+        except OSError as e:
+            self.say(p2=f"raw capture not saved: {e}")
+
     def command(self, what, arg=None):
         d = self.dl
+        if what == "p2raw_arm":
+            try:
+                d.request(0x26, bytes([4]))
+                self.p2raw = {"t": 0.0, "state": None}
+            except self.rd.DebugLinkError:
+                self.say(p2="raw capture: this firmware has none (needs r15-trunk-dev24)")
+            return
         if what == "scan":
             lo, hi, step, dwell, hold = arg
             d.vfo(True)
@@ -1205,6 +1267,8 @@ class Console:
         p.add_checkbutton(label="Decode Phase 2 on the PC", variable=self.p2_var,
                           command=lambda: self.flip("p2_on", self.p2_var))
         p.add_command(label="Phase 2 options...", command=lambda: SettingsDialog(self.app, "Phase 2"))
+        p.add_separator()
+        p.add_command(label="Capture raw Phase 2 signal (next call)", command=self.p2raw_arm)
         bar.add_cascade(label="Phase 2", menu=p)
         c = tk.Menu(bar, tearoff=0)
         c.add_command(label="Codeplug editor...", command=lambda: self.app.codeplug(self))
@@ -1213,6 +1277,14 @@ class Console:
         c.add_command(label="Add the selected call's talk group...", command=self.add_call_tg)
         bar.add_cascade(label="Codeplug", menu=c)
         self.win.configure(menu=bar)
+
+    def p2raw_arm(self):
+        """dev24: the radio keeps the first 1.5 s of raw samples of the next Phase 2 call; saved in recordings/p2raw"""
+        if self.link:
+            self.link.keys.put(("cmd", "p2raw_arm"))
+            self.p2l.configure(text="Phase 2: raw capture armed: waiting for a Phase 2 call")
+        else:
+            self.p2l.configure(text="Phase 2: connect to the radio first")
 
     def flip(self, key, var=None):
         var = var or self.view_vars[key]

@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev23`, MMR scan sites on: 10 min on air held metro site 1-9 throughout, 16 calls followed, 1 hunt.
+Last updated: 2026-12-02 — radio on `trunk-dev23`, MMR scan sites on, WA codeplug loaded; dev24 (raw Phase 2 capture) in CI.
 
 ## 1. The system at a glance
 
@@ -99,6 +99,7 @@ the system.
 | dev21 | Phase 2 followed only for the channel's own talk groups (not Follow all); a silent Phase 2 talk group rests 60 s |
 | dev22 | Radio menu Settings > P25 trunking (system options saved in the codeplug); Phase 2: 2.5 s to first lock, counters in the status (p25p2.sum) and the console log |
 | dev23 | Site preference: keep a site that delivers the channel's calls, go back to it first, dwell there longer |
+| dev24 | Raw Phase 2 capture: the next Phase 2 call's first 1.5 s of tap samples kept in RAM (24 KB), read by the console (Phase 2 menu) into recordings/p2raw/ for offline demodulator tuning |
 
 ## 4. Console and editor features
 

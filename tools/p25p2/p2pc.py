@@ -228,11 +228,17 @@ def replay(args):
     wacn, sysid, nac = (int(v, 16) for v in args.seed.split(","))
     voice = Voice(False, args.wav, args.mbe) if args.wav else None
     dec = Decoder(wacn, sysid, nac, args.slot, frames=args.frames, voice=voice)
-    x, fs = m.load(args.replay)
-    x = x - x.mean()
-    xf = m.butter_lp(x, 3000, fs, 4)
-    s8 = np.interp(np.arange(0, len(xf) - 2, fs / 8000), np.arange(len(xf)), xf)
-    s8 = np.clip(np.round(s8 / np.std(s8) * 3000), -32768, 32767)
+    if args.tap:
+        # the radio's own tap samples (the console's raw Phase 2 capture): as its receiver got them
+        import wave
+        with wave.open(args.replay, "rb") as w:
+            s8 = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.int64)
+    else:
+        x, fs = m.load(args.replay)
+        x = x - x.mean()
+        xf = m.butter_lp(x, 3000, fs, 4)
+        s8 = np.interp(np.arange(0, len(xf) - 2, fs / 8000), np.arange(len(xf)), xf)
+        s8 = np.clip(np.round(s8 / np.std(s8) * 3000), -32768, 32767)
     rx = m.Rx(lambda d, pos: dec.slot(d, 0xFF if pos is None else pos, 0.0))
     rx.feed(s8)
     print(dec.summary(), rx.st)
@@ -252,6 +258,8 @@ def main():
     ap.add_argument("--replay", help="a WAV of discriminator audio, decoded offline")
     ap.add_argument("--seed", default="BEE00,164,16E", help="WACN,SYSID,NAC in hex for --replay (default: RMR)")
     ap.add_argument("--slot", type=int, help="--replay: only this logical channel")
+    ap.add_argument("--tap", action="store_true", help="--replay: the WAV is the radio's own 8 kHz tap (a raw capture, "
+                    "r15-trunk-dev24): no filtering or resampling")
     args = ap.parse_args()
     if args.replay:
         replay(args)

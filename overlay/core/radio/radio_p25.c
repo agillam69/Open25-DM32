@@ -461,6 +461,43 @@ static struct {
 	int16_t buf[128];
 } p2;
 
+// Open25 (dev24): a one-shot capture of the tap's raw 8 kHz samples from the start of the next Phase 2 visit, for tuning
+// the demodulator offline (tools/p25p2 replay --tap). Armed and read over the debug link (p2_tap.c); filled by the radio
+// task, read only once done
+static struct {
+	volatile uint8_t state;		// P2_RAW_*
+	uint16_t n;			// samples held
+	uint8_t slot;
+	uint32_t wacn, voice_hz;
+	uint16_t sysid, nac, tg;
+	int16_t s[P2_RAW_SAMPLES];
+} p2raw;
+
+void radio_p25_p2_raw_arm(void)
+{
+	p2raw.n = 0;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	p2raw.state = P2_RAW_ARMED;
+}
+
+uint8_t radio_p25_p2_raw_info(radio_p25_p2_raw_t *out)
+{
+	out->state = p2raw.state;
+	out->n = p2raw.n;
+	out->slot = p2raw.slot;
+	out->wacn = p2raw.wacn;
+	out->sysid = p2raw.sysid;
+	out->nac = p2raw.nac;
+	out->voice_hz = p2raw.voice_hz;
+	out->tg = p2raw.tg;
+	return p2raw.state;
+}
+
+const int16_t *radio_p25_p2_raw_samples(void)
+{
+	return p2raw.state == P2_RAW_DONE ? p2raw.s : NULL;
+}
+
 static void p2_slot(const uint8_t dib[P25P2_SLOT_SYMS], uint8_t pos, int8_t isch_errs, void *ctx)
 {
 	(void)ctx;
@@ -576,6 +613,16 @@ static bool p2_start(p25_mem_t *m, uint8_t slot)
 	p2.t_tok = hal_millis();
 	ambeVoiceStart();
 	p2.on = true;
+	if (p2raw.state == P2_RAW_ARMED) {	// dev24: this visit's samples captured
+		p2raw.slot = slot;
+		p2raw.wacn = v->wacn;
+		p2raw.sysid = v->sysid;
+		p2raw.nac = v->nac;
+		p2raw.voice_hz = v->voice_hz;
+		p2raw.tg = v->unit_call ? 0 : v->tg;
+		p2raw.n = 0;
+		p2raw.state = P2_RAW_TAKING;
+	}
 	return true;
 }
 
@@ -612,6 +659,8 @@ static void p2_stop(p25_mem_t *m, bool back)
 	p2_voice_end();
 	ambeVoiceStop();
 	p2_add(&p2.st, &p2.rx.st, &p2.call.st);
+	if (p2raw.state == P2_RAW_TAKING)
+		p2raw.state = p2raw.n ? P2_RAW_DONE : P2_RAW_ARMED;	// the visit ended first: what came is kept
 	memset(&p2.rx.st, 0, sizeof(p2.rx.st));
 	memset(&p2.call.st, 0, sizeof(p2.call.st));
 	p2.on = false;
@@ -627,6 +676,14 @@ static void p2_poll(uint32_t now)
 
 	for (uint8_t k = 0; k < 16 && (n = board.baseband->rx_read(p2.buf, (uint16_t)(sizeof(p2.buf) / 2))) != 0; k++) {
 		p2.st.samples += n;
+		if (p2raw.state == P2_RAW_TAKING) {
+			uint16_t k = (uint16_t)(P2_RAW_SAMPLES - p2raw.n < n ? P2_RAW_SAMPLES - p2raw.n : n);
+
+			memcpy(&p2raw.s[p2raw.n], p2.buf, k * sizeof(int16_t));
+			p2raw.n = (uint16_t)(p2raw.n + k);
+			if (p2raw.n >= P2_RAW_SAMPLES)
+				p2raw.state = P2_RAW_DONE;
+		}
 		p25p2_rx_feed(&p2.rx, p2.buf, n);
 	}
 	uint32_t steps = (now - p2.t_tok) / P2_FRAME_MS;
