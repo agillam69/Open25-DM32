@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev21`, site scan off in its codeplug; dev22 (radio settings menu, Phase 2 lock time and counters) in CI.
+Last updated: 2026-12-02 — radio on `trunk-dev21`, site scan off in its codeplug; dev22 (radio settings menu, Phase 2 lock time and counters) built, CI green (8c19743), not yet flashed.
 
 ## 1. The system at a glance
 
