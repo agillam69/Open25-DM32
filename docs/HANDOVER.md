@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev23`, MMR scan sites on, WA codeplug loaded; dev24 (raw Phase 2 capture) built, CI green (3490dca), not yet flashed.
+Last updated: 2026-12-02 — radio on `trunk-dev24` (raw Phase 2 capture, 3490dca), MMR scan sites on, WA codeplug loaded; console rebuilt with the capture menu item. Next: collect captures of SES Phase 2 calls and tune the demodulator offline.
 
 ## 1. The system at a glance
 
