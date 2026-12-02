@@ -78,6 +78,7 @@ the system.
 | `tools/radio_console.py` | The console (screen, keys, audio, calls, recording, playback, Phase 2 menu, Codeplug menu) |
 | `tools/codeplug_editor.py`, `tools/cpmodel.py` | Codeplug editor and the codeplug model (systems, channels, contacts, RX lists, zones) |
 | `tools/build_console_exe.py` | PyInstaller one-file `Open25Console.exe` (`--no-p2mbe` for public builds) |
+| `tools/import_proscan.py` | A ProScan favorites export (Uniden) into the codeplug: receive-only FM, P25 sites as listen-only systems, a zone per list (radio runs 8 systems at most) |
 | `tools/make_release.py`, `tools/release/README.md` | Public download: firmware + exe + docs + licences + checksums, zipped |
 | `tools/p25p2/` | Phase 2 PC decoder, reference model, mbelib shim (`p2mbe.dll` is built by CI, never committed) |
 | `RADIO-AND-CONSOLE.md` | Feature table: what runs on the radio, what needs the PC |
