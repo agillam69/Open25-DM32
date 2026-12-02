@@ -133,3 +133,23 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Site choice | dev23 adds a site preference (with Scan sites on): stays on a site that delivers the channel's calls, returns to it first. Needs on-air checking on the Victorian network (metro sites 1-x vs regional 2-10) |
 | Talk group lockout / hold from the console | Needs firmware support |
+
+## 7. Compared with ProScan (24.15, checked 2026-12-02)
+
+ProScan is the reference PC program for Uniden scanners. What it has that this project does not yet, most useful first:
+
+| Gap | ProScan | Here now | Where it would go |
+|---|---|---|---|
+| Talk group lockout / avoid, temporary hold | lockouts with counts, Avoid | none from the PC or the radio | firmware (follower) + radio menu + console right click |
+| Call history that lasts, hit counters, search | history log with start, duration, avg RSSI, service type, hit counts (TG/UID), notes, reset at midnight | Calls panel for the session; calls.csv on disk, not loaded back | console |
+| Alerts | alert light and colours by talk group / service type | none | console (sound, Windows notification, row colours by RadioReference category) |
+| Remote listening | web server with live audio and recordings, Broadcastify / Icecast source, remote control over IP | none | console (local web page; optional Icecast source) |
+| Recording housekeeping | MP3 or WAV, max length, auto-delete by age, ID3/WAV tags, network drives | WAV, shortest kept, any folder | console |
+| Unit ID log | UID logging with lookup ranges, hit counts | names from radio_ids.csv in history | console |
+| Per-call signal | average RSSI per hit | RSSI on screen only | console (from the view) |
+| Site map | Google Maps of sites | sites in the log only | console (RadioReference site lat/lon) |
+| Band scope / waterfall | on SDS models | P25 scan only | limited by the radio (not an SDR) |
+
+Already here and not in ProScan: trunking in the radio itself, Phase 2 on the radio (receiver) and PC decode, recording rules by
+channel, RadioReference talk groups straight into the radio's codeplug, encrypted calls kept out of recordings, open source.
+
