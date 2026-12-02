@@ -652,7 +652,8 @@ class TrunkLog:
                     extra = (f" (call {time.time() - self.call_t:.1f} s, frames "
                              f"{int(cur['p25v.frames'] or 0) - int(self.call_frames or 0)})")
                     p2 = p2_sum(v.get("p25p2.sum"))
-                    if p2 and self.call_p2 and p2["starts"] != self.call_p2.get("starts"):
+                    if p2 and self.call_p2 and (p2["slots"] != self.call_p2.get("slots") or
+                                               p2["syncs"] != self.call_p2.get("syncs")):  # the receiver ran this call
                         d = {k: p2[k] - self.call_p2.get(k, 0) for k in P2_SUM[2:]}
                         # a Phase 2 visit: did the receiver lock, find its place, hear our slot, play?
                         extra += (f" P2: locks {d['syncs']} lost {d['lost']} slots {d['slots']} placed {d['sf_known']} "
