@@ -6926,15 +6926,16 @@ static const set_group_t groups[] = {
 	GROUP_T(TRN(SET_ROW_POWER_SAVING, "Power saving"), TRN(SET_TITLE_POWER_SAVING, "Power Saving"), s_power),
 	GROUP(TRN(SET_ROW_KEYS, "Keys"), s_keys), GROUP(TRN(WORD_KEY_LOCK, "Key lock"), s_lock),
 	GROUP_T(TRN(SET_ROW_MY_RADIO, "My radio"), TRN(SET_TITLE_MY_RADIO, "My Radio"), s_my_radio),
+#if CONFIG_P25_TRUNK
+	// Open25 (dev22): after the ten numbered groups (keys 1-9, 0) and before the last two, which the flows reach from the
+	// bottom (Up from the top), so every group keeps its key and its place from either end
+	GROUP(TRX(P25T_TITLE, "P25 trunking"), s_p25t),
+#endif
 #if CONFIG_SIG_TONES
 	GROUP_T(TRN(SET_ROW_SIGNALING_TONES, "Signaling tones"), TRN(SET_TITLE_SIGNALING_TONES, "Signaling Tones"),
 		s_sigtones),
 #endif
 	GROUP(TRN(SET_ROW_ADVANCED, "Advanced"), s_advanced),
-#if CONFIG_P25_TRUNK
-	// Open25 (dev22): last, so the groups above keep their places (and their tests' key presses)
-	GROUP(TRX(P25T_TITLE, "P25 trunking"), s_p25t),
-#endif
 };
 #define GROUPS	(sizeof groups / sizeof groups[0])
 
