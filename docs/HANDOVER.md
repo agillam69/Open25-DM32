@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — firmware `trunk-dev20` on the main line (Phase 2 merged; CI pending, not yet on air).
+Last updated: 2026-12-02 — firmware `trunk-dev20` on the main line (Phase 2 merged; CI green, not yet on air).
 
 ## 1. The system at a glance
 
@@ -124,7 +124,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 
 | Item | State |
 |---|---|
-| Phase 2 voice on the radio | Merged as dev20 (host tests in CI); **not yet tested on air**: needs a flash and listening on RMR SES / FRV Phase 2 talk groups |
+| Phase 2 voice on the radio | Merged as dev20, CI green (p25p2Test 72 checks); **not yet tested on air**: needs a flash and listening on RMR SES / FRV Phase 2 talk groups |
 | Codeplug write from the in-console editor | Read and verify tested on a radio; write path unchanged but not yet run from the console |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Talk group lockout / hold from the console | Needs firmware support |
