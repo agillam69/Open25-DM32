@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — radio on `trunk-dev20`; dev21 (Phase 2 only for listed talk groups) built, CI green, not yet flashed.
+Last updated: 2026-12-02 — radio on `trunk-dev21` (flashed 2026-12-02; Phase 2 only for listed talk groups).
 
 ## 1. The system at a glance
 
