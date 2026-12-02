@@ -98,7 +98,7 @@ the system.
 ## 4. Console and editor features
 
 See `RADIO-AND-CONSOLE.md` for the full table. In short: radio screen and keys on the PC, audio, call history,
-per-call WAV recording (all / only / except talk groups), in-app playback, settings, Phase 2 PC decode (needs the P2
+per-call WAV recording (rules by talk group and channel, both or either), in-app playback, settings, Phase 2 PC decode (needs the P2
 firmware tap and `p2mbe.dll`), error and crash logs, and the codeplug editor in a console window (read / write the
 radio with the port handed over, talk groups, RX group lists, RadioReference CSV import, add a call's talk group).
 
@@ -125,7 +125,6 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Item | State |
 |---|---|
 | Phase 2 voice on the radio | Written and host-tested on `feature/p25-phase2-dev16` (dev16 base); being merged onto dev19 as dev20; **not yet tested on air** |
-| Recording rules by talk group and channel | Being added to the console |
 | Codeplug write from the in-console editor | Read and verify tested on a radio; write path unchanged but not yet run from the console |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Talk group lockout / hold from the console | Needs firmware support |

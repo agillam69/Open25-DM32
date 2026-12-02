@@ -264,7 +264,8 @@ def tg_name(tg, cc_hz=0):
 
 SETTINGS = {
     # Recording
-    "rec_on": False, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_min_s": 1.0, "rec_tail_s": 2.5,
+    "rec_on": False, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_ch_mode": "all", "rec_chs": "",
+    "rec_join": "both", "rec_min_s": 1.0, "rec_tail_s": 2.5,
     # Audio
     "audio_device": "", "audio_buffer_ms": 160,
     # Interface
@@ -326,6 +327,23 @@ def parse_tgs(text):
     return lambda tg: tg in singles or any(a <= tg <= b for a, b in ranges)
 
 
+def parse_chs(text):
+    """A channel list ("MMR ALL, 73, cfa main") as a test of (number, name), None when empty: numbers match the
+    channel number, anything else the channel name (any case)"""
+    nums, names = set(), set()
+    for part in (text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if part.isdigit():
+            nums.add(int(part))
+        else:
+            names.add(part.lower())
+    if not nums and not names:
+        return None
+    return lambda ch: (ch[0] in nums) or (str(ch[1]).strip().lower() in names)
+
+
 def safe(text, n=40):
     keep = "".join(c if c.isalnum() or c in " -_.+" else " " for c in str(text))
     return "_".join(keep.split())[:n].strip("_.")
@@ -347,6 +365,7 @@ class Calls:
         self.pre = collections.deque()
         self.pre_n = 0
         self.last_audio = 0.0
+        self.channel = (0, "")   # (number, name) of the radio's channel, from its view
 
     def active(self):
         if "p2" in self.meta:
@@ -397,20 +416,28 @@ class Calls:
         elif meta:
             self.begin(meta, now)
 
-    def wanted(self, tg):
-        test = parse_tgs(self.st["rec_tgs"])
-        mode = self.st["rec_mode"]
-        if mode == "only":
-            return bool(test and test(tg))
-        if mode == "except":
-            return not (test and test(tg))
-        return True
+    def wanted(self, tg, ch=None):
+        """Whether a call is recorded: the talk group rule and the channel rule (each all / only / except a list),
+        both of them ("both") or either one ("either"); a rule on "all" has no say"""
+        ch = ch or self.channel
+
+        def rule(mode, test, x):
+            if mode == "only":
+                return bool(test and test(x))
+            if mode == "except":
+                return not (test and test(x))
+            return None
+        says = [r for r in (rule(self.st["rec_mode"], parse_tgs(self.st["rec_tgs"]), tg),
+                            rule(self.st["rec_ch_mode"], parse_chs(self.st["rec_chs"]), ch)) if r is not None]
+        if not says:
+            return True
+        return any(says) if self.st["rec_join"] == "either" else all(says)
 
     def begin(self, meta, now):
         tg, src, cc = meta
         name = tg_name(tg, cc) if tg else ""
         cur = {"tg": tg, "src": src, "cc": cc, "name": name, "start": time.time(), "t_meta": now, "samples": 0,
-               "wav": None, "file": "", "kind": "P2" if "p2" in self.meta else "P1"}
+               "wav": None, "file": "", "kind": "P2" if "p2" in self.meta else "P1", "ch": self.channel[1]}
         if self.st["rec_on"] and self.wanted(tg):
             try:
                 import wave
@@ -451,14 +478,29 @@ class Calls:
         src = cur["src"]
         row = {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cur["start"])), "tg": cur["tg"],
                "name": cur["name"], "src": src or "", "who": unit_name(src) if src else "", "secs": round(secs, 1),
-               "kind": cur["kind"], "file": cur["file"]}
+               "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"]}
         if cur["file"]:
             try:
                 import csv
                 index = self.st.rec_dir() / "calls.csv"
                 new = not index.exists()
+                fields = list(row)
+                if not new:
+                    with open(index, encoding="utf-8", newline="") as f:
+                        old = list(csv.DictReader(f))
+                        f.seek(0)
+                        have = next(csv.reader(f), []) or []
+                    missing = [k for k in fields if k not in have]
+                    if missing:              # an older index: its rows rewritten with the new columns (empty)
+                        fields = have + missing
+                        with open(index, "w", newline="", encoding="utf-8") as f:
+                            w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+                            w.writeheader()
+                            w.writerows(old)
+                    else:
+                        fields = have
                 with open(index, "a", newline="", encoding="utf-8") as f:
-                    w = csv.DictWriter(f, fieldnames=list(row))
+                    w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
                     if new:
                         w.writeheader()
                     w.writerow(row)
@@ -759,6 +801,10 @@ class Link(threading.Thread):
 
     def call_meta(self, v):
         """A call in the radio's view: trunked (the follower on a voice channel) or conventional (P25 received)"""
+        try:
+            self.calls.channel = (int(v.get("channel_number") or 0), str(v.get("channel_name") or ""))
+        except (TypeError, ValueError):
+            pass
         if str(v.get("p25t.on")) == "1":
             active = str(v.get("p25t.state")) == "3"
             src = v.get("p25.src") if str(v.get("p25.src", "0")) != "0" else v.get("p25t.src")
@@ -1155,8 +1201,13 @@ class Console:
         if not st["rec_on"]:
             self.recl.configure(text="Recording off", fg=DIM)
             return
-        mode = {"all": "all calls", "only": "only " + st["rec_tgs"],
-                "except": "all but " + st["rec_tgs"]}.get(st["rec_mode"], "all calls")
+        parts = []
+        for m, lst, what in ((st["rec_mode"], st["rec_tgs"], "TG"), (st["rec_ch_mode"], st["rec_chs"], "ch")):
+            if m == "only":
+                parts.append(f"only {what} {lst}")
+            elif m == "except":
+                parts.append(f"not {what} {lst}")
+        mode = (" or " if st["rec_join"] == "either" else ", ").join(parts) or "all calls"
         if self.rec_live:
             self.recl.configure(text=f"REC  ({mode})", fg="#e57373")
         else:
@@ -1170,11 +1221,11 @@ class Console:
         self.nowl = tk.Label(box, text="", fg="#81c784", bg=BG, anchor="w", justify="left", wraplength=400,
                              font=("Segoe UI", 9, "bold"))
         self.nowl.pack(fill="x", padx=4, pady=(2, 4))
-        cols = ("time", "tg", "name", "from", "secs", "rec")
+        cols = ("time", "tg", "name", "ch", "from", "secs", "rec")
         self.hist = ttk.Treeview(box, columns=cols, show="headings", height=16)
-        for c, label, w in zip(cols, ("Time", "TG", "Name", "From", "Sec", "Rec"), (62, 52, 130, 120, 36, 34)):
+        for c, label, w in zip(cols, ("Time", "TG", "Name", "Channel", "From", "Sec", "Rec"), (62, 52, 120, 90, 110, 36, 34)):
             self.hist.heading(c, text=label)
-            self.hist.column(c, width=w, anchor="w" if c in ("name", "from") else "center", stretch=c == "name")
+            self.hist.column(c, width=w, anchor="w" if c in ("name", "ch", "from") else "center", stretch=c == "name")
         self.hist.pack(fill="both", expand=True, padx=4)
         self.hist.bind("<Double-1>", lambda e: self.play_selected())
         self.hist.bind("<Button-3>", self.hist_menu)
@@ -1258,7 +1309,45 @@ class Console:
         m.add_command(label="Play", command=self.play_selected)
         if tg:
             m.add_command(label=f"Add talk group {tg} to the codeplug...", command=self.add_call_tg)
+            m.add_separator()
+            m.add_command(label=f"Always record talk group {tg}", command=lambda: self.rec_rule("tg", tg, True))
+            m.add_command(label=f"Never record talk group {tg}", command=lambda: self.rec_rule("tg", tg, False))
+        ch = self.hist.set(iid, "ch")
+        if ch:
+            m.add_command(label=f"Record only on channel {ch}", command=lambda: self.rec_rule("ch", ch, True))
+            m.add_command(label=f"Never record on channel {ch}", command=lambda: self.rec_rule("ch", ch, False))
         m.tk_popup(e.x_root, e.y_root)
+
+    def rec_rule(self, what, item, record):
+        """Right click: a talk group or channel into the recording rules. Recording it: on an "only" rule it joins the
+        list, on an "except" rule it leaves it, on "all" the rule becomes "only" it. Not recording it: the reverse"""
+        mk, lk = ("rec_mode", "rec_tgs") if what == "tg" else ("rec_ch_mode", "rec_chs")
+        st = self.settings
+        items = [x.strip() for x in st[lk].split(",") if x.strip()]
+        same = [x for x in items if x.lower() == str(item).lower()]
+        others = [x for x in items if x.lower() != str(item).lower()]
+        mode = st[mk]
+        if record:
+            if mode == "except":
+                items = others
+            elif mode == "only":
+                items = items if same else items + [str(item)]
+            else:
+                mode, items = "only", [str(item)]
+        else:
+            if mode == "only":
+                items = others
+                if not items:
+                    mode = "all"
+            elif mode == "except":
+                items = items if same else items + [str(item)]
+            else:
+                mode, items = "except", [str(item)]
+        st[mk], st[lk] = mode, ", ".join(items)
+        if not st["rec_on"] and record:
+            st["rec_on"] = True
+        st.save()
+        self.app.apply_settings()
 
     def add_call_tg(self):
         sel = self.hist.selection()
@@ -1275,8 +1364,8 @@ class Console:
         name = row["name"].split(" [")[0] if row["name"] else ""
         if row["kind"] == "P2":
             name = "P2 " + name
-        iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, who, f"{row['secs']:.0f}",
-                                             "yes" if row["file"] else ""))
+        iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, row.get("channel", ""), who,
+                                             f"{row['secs']:.0f}", "yes" if row["file"] else ""))
         if row["file"]:
             self.hist_files[iid] = row["file"]
         for old in self.hist.get_children()[500:]:
@@ -1685,11 +1774,18 @@ class SettingsDialog:
         ttk.Button(dirf, text="Browse", command=self.browse_dir).pack(side="left", padx=4)
         row(f, 1, "Folder", dirf, f"empty: {home() / 'recordings'}")
         mode = ttk.Combobox(f, values=["all", "only", "except"], state="readonly", width=10, textvariable=var("rec_mode"))
-        row(f, 2, "Which calls", mode, "all; only the talk groups below; all except them")
+        row(f, 2, "Talk group rule", mode, "all; only the talk groups below; all except them")
         row(f, 3, "Talk groups", ttk.Entry(f, textvariable=var("rec_tgs"), width=36), "e.g. 30584, 30580-30589")
-        row(f, 4, "Shortest kept (s)", ttk.Spinbox(f, from_=0, to=30, increment=0.5, width=6,
+        chm = ttk.Combobox(f, values=["all", "only", "except"], state="readonly", width=10,
+                           textvariable=var("rec_ch_mode"))
+        row(f, 4, "Channel rule", chm, "all; only on the channels below; all except them")
+        row(f, 5, "Channels", ttk.Entry(f, textvariable=var("rec_chs"), width=36),
+            "names or numbers, e.g. MMR ALL, CFA MAIN, 74")
+        join = ttk.Combobox(f, values=["both", "either"], state="readonly", width=10, textvariable=var("rec_join"))
+        row(f, 6, "Record when", join, "both rules allow it; or either one does")
+        row(f, 7, "Shortest kept (s)", ttk.Spinbox(f, from_=0, to=30, increment=0.5, width=6,
                                                    textvariable=var("rec_min_s", tk.DoubleVar)))
-        row(f, 5, "Call ends after (s)", ttk.Spinbox(f, from_=0.5, to=15, increment=0.5, width=6,
+        row(f, 8, "Call ends after (s)", ttk.Spinbox(f, from_=0.5, to=15, increment=0.5, width=6,
                                                      textvariable=var("rec_tail_s", tk.DoubleVar)),
             "of silence: replies within it stay in the same file")
 
