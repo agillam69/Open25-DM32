@@ -454,6 +454,10 @@
     "core/ui/ui_svc_stub.c": {
       "sha256": "57ed77378a8c459e225336f045da4f7ca7363516288a8bd6ffc1800842342fb1",
       "mode": "100644"
+    },
+    "tests/host/uiFlowTest.c": {
+      "sha256": "cf0070d25c58cd37a84b5c05fd94750a1a09732aaf21290c3e2f83dda8e0871e",
+      "mode": "100644"
     }
   }
 }
