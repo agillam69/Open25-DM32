@@ -251,6 +251,32 @@ static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
 static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
 
 // ── Following ──
+// Open25: tg is the channel's own: its talk group, one of its RX group list, or a Motorola patch carrying one of them
+// (not just any group, as Follow all takes)
+static bool group_listed(const p25_follow_t *f, uint16_t tg)
+{
+	const p25_follow_cfg_t *c = f->cfg;
+
+	if (!tg)
+		return false;
+	if (tg == c->talk_group)
+		return true;
+	for (uint8_t i = 0; i < c->ngroups; i++)
+		if (c->groups[i] == tg)
+			return true;
+	uint16_t mem[P25_MOT_MEMBERS];
+	uint8_t n = p25_tsbk_patch_members(tg, mem);
+
+	for (uint8_t k = 0; k < n; k++) {
+		if (c->talk_group && mem[k] == c->talk_group)
+			return true;
+		for (uint8_t i = 0; i < c->ngroups; i++)
+			if (c->groups[i] == mem[k])
+				return true;
+	}
+	return false;
+}
+
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
@@ -337,6 +363,17 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		count(&f->view.tdma);
 		if (!(c->flags & P25_FOLLOW_PHASE2) || i->slots < 2) {
 			refuse(f, P25_REFUSE_TDMA, tg);
+			return false;
+		}
+		// Open25 (dev21): Phase 2 only for the channel's own talk groups (its talk group or RX group list), never
+		// through Follow all: a two-slot call that can't be heard costs the Phase 1 calls meanwhile
+		if (!unit && !group_listed(f, tg)) {
+			refuse(f, P25_REFUSE_TDMA, tg);
+			return false;
+		}
+		// ... and a talk group whose Phase 2 call gave nothing here a moment ago is left alone for a while
+		if (!unit && tg == f->p2_dead_tg && !elapsed(now, f->t_p2_dead, P25_FOLLOW_P2_DEAD_MS)) {
+			refuse(f, P25_REFUSE_DEAD, tg);
 			return false;
 		}
 		// The channel number names the logical channel: its carrier (chan_hz) and its slot on it
@@ -1172,8 +1209,13 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
 			count(&f->view.voice_lost);
 			if (!f->voiced && !f->view.unit_call) {
-				f->dead_ch = f->left_ch;
-				f->t_dead = now;
+				if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE) {
+					f->p2_dead_tg = f->view.tg;	// Phase 2: the talk group rests, not the carrier
+					f->t_p2_dead = now;
+				} else {
+					f->dead_ch = f->left_ch;
+					f->t_dead = now;
+				}
 			}
 			leave(f, LEAVE_OTHER, now);
 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {

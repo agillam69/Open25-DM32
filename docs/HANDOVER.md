@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — firmware `trunk-dev20` on the main line (Phase 2 merged; CI green, not yet on air).
+Last updated: 2026-12-02 — radio on `trunk-dev20`; dev21 (Phase 2 only for listed talk groups) in CI.
 
 ## 1. The system at a glance
 
@@ -94,6 +94,7 @@ the system.
 | dev18 | Call screen: talk group name, "From" caller, last call |
 | dev19 | Last call line drops words before cutting numbers |
 | dev20 | Phase 2 (TDMA) voice on the radio itself (radio's AMBE+2 codec), merged from `feature/p25-phase2-dev16`; P2 slot tap to the PC |
+| dev21 | Phase 2 followed only for the channel's own talk groups (not Follow all); a silent Phase 2 talk group rests 60 s |
 
 ## 4. Console and editor features
 
@@ -124,7 +125,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 
 | Item | State |
 |---|---|
-| Phase 2 voice on the radio | Merged as dev20, CI green (p25p2Test 72 checks); **not yet tested on air**: needs a flash and listening on RMR SES / FRV Phase 2 talk groups |
+| Phase 2 voice on the radio | dev20 on air: grants followed, receiver locks at times (clear voice bursts seen by the PC monitor), but no audio yet and most follows end in voice lost; on Follow all it cost Phase 1 calls. dev21 limits it to listed talk groups. Next: an RMR channel with an SES/FRV Phase 2 list to test, then the demodulator |
 | Codeplug write from the in-console editor | Read and verify tested on a radio; write path unchanged but not yet run from the console |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Talk group lockout / hold from the console | Needs firmware support |

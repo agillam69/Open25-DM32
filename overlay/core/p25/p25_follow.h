@@ -35,6 +35,7 @@
 #define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_DEAD_MS	15000	// Open25: a voice channel where a follow heard nothing of the site: its grants skipped
+#define P25_FOLLOW_P2_DEAD_MS	60000	// Open25: a talk group whose Phase 2 call gave nothing here: its TDMA grants skipped
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
@@ -243,6 +244,8 @@ typedef struct {
 	bool foreign;		// Open25: the last unit on the voice channel was of another NAC (a co-channel site)
 	uint16_t dead_ch;	// Open25: a voice channel followed with nothing of the site heard, skipped until
 	uint32_t t_dead;	// ... t_dead + P25_FOLLOW_DEAD_MS
+	uint16_t p2_dead_tg;	// Open25: ... a talk group whose Phase 2 follow heard nothing, until
+	uint32_t t_p2_dead;	// ... t_p2_dead + P25_FOLLOW_P2_DEAD_MS
 	uint32_t t_linger;
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;

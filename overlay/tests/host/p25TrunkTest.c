@@ -1499,9 +1499,12 @@ static void mot_block(uint8_t b[P25_TSBK_BYTES], uint8_t std_op, uint8_t mot_op,
 static void testFollowPhase2(void)
 {
 	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	// dev21: Phase 2 follows only the channel's own talk groups, so they are listed (Follow all would not do)
+	static const uint16_t groups[] = { 300, 301, 302, 303, 304 };
 	static p25_follow_t f;
 	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC,
 				 .flags = P25_FOLLOW_SKIP_ENC | P25_FOLLOW_PHASE2 | P25_FOLLOW_ALL_GROUPS, .ncc = 1, .cc = cc,
+				 .ngroups = 5, .groups = groups,
 				 .linger_ms = 2000 };	// (a TDU's linger: Phase 2's MAC end still leaves at once)
 	uint8_t b[P25_TSBK_BYTES];
 	p25_follow_view_t v;
@@ -1584,6 +1587,27 @@ static void testFollowPhase2(void)
 	retune(&f);
 	p25_follow_p2_end(&f, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "p2: Motorola call ended");
+	retune(&f);
+	// dev21: a two-slot grant for a group the channel only takes through Follow all: refused, still on the control
+	// channel (a Phase 1 grant for it would be followed)
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2003, 305, 81);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.refused == P25_REFUSE_TDMA && v.refused_tg == 305 && ntunes == n,
+	      "p2: unlisted group on a two-slot channel refused (state %u refused %u)", v.state, v.refused);
+	// ... and 303, whose Phase 2 call gave nothing, rests: its next two-slot grant is skipped, on another carrier too
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x200B, 303, 82);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.refused == P25_REFUSE_DEAD && v.refused_tg == 303 && ntunes == n,
+	      "p2: silent group rests (state %u refused %u)", v.state, v.refused);
+	run_ms(&f, P25_FOLLOW_P2_DEAD_MS + 100);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x200B, 303, 82);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "p2: the group is followed again after its rest");
+	retune(&f);
+	p25_follow_p2_end(&f, now_ms);
 	retune(&f);
 	cc_alive = false;
 	p25_follow_end(&f);
