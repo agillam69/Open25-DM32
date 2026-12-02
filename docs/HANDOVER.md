@@ -129,7 +129,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 
 | Item | State |
 |---|---|
-| Phase 2 voice on the radio | dev20 on air: grants followed, receiver locks at times (clear voice bursts seen by the PC monitor), but no audio yet and most follows end in voice lost; on Follow all it cost Phase 1 calls. dev21 limits it to listed talk groups. Next: an RMR channel with an SES/FRV Phase 2 list to test, then the demodulator |
+| Phase 2 voice on the radio | On air 2026-12-02 (dev23, ch 78 SES EAST/CENT, site 1-9 at -103..-107 dBm): 14 SES P2 calls followed, receiver locked (18 syncs) but 117 of 158 slots had a bad ISCH (74%), 0 MAC PDUs decoded (9 RS failures), 46 voice frames played (garbled): every call ends in voice lost. Next: capture the raw 8 kHz tap during a P2 call and tune the demodulator offline (tools/p25p2 replay), and try a stronger signal |
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
