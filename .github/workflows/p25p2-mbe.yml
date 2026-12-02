@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Open25-DM32 Contributors
+# The PC's AMBE+2 decoder for tools/p25p2 (tools/p25p2/mbe/README.md): mbelib (ISC licence) fetched at a pinned commit
+# and built with our shim into p2mbe.dll (Windows x64) and libp2mbe.so (Linux), each tested through ambe.py, then
+# uploaded as the artifact p25p2-mbe. Nothing here touches the firmware or a radio.
+name: p25p2-mbe
+
+on:
+  push:
+    paths:
+      - "tools/p25p2/**"
+      - ".github/workflows/p25p2-mbe.yml"
+  workflow_dispatch:
+
+env:
+  MBELIB_URL: https://github.com/szechyjs/mbelib
+  MBELIB_COMMIT: e2d84c12b41419b5a051d16b39e4510b4b552065   # v1.3.0
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            lib: libp2mbe.so
+            flags: -fPIC
+          - os: windows-2022
+            lib: p2mbe.dll
+            flags: -static-libgcc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Fetch mbelib
+        run: |
+          git init -q mbelib
+          git -C mbelib fetch -q --depth 1 "$MBELIB_URL" "$MBELIB_COMMIT"
+          git -C mbelib checkout -q FETCH_HEAD
+          test "$(git -C mbelib rev-parse HEAD)" = "$MBELIB_COMMIT"
+      - name: Build
+        run: |
+          gcc --version | head -1
+          gcc -O2 -shared ${{ matrix.flags }} -o tools/p25p2/${{ matrix.lib }} -Imbelib tools/p25p2/mbe/p2mbe.c \
+            mbelib/mbelib.c mbelib/ecc.c mbelib/ambe3600x2450.c mbelib/ambe3600x2400.c mbelib/imbe7200x4400.c \
+            mbelib/imbe7100x4400.c -lm
+      - name: Test (the FEC, then speech through the library)
+        run: python tools/p25p2/test_ambe.py
+      - name: Package
+        run: |
+          mkdir -p out
+          cp tools/p25p2/${{ matrix.lib }} out/
+          cp mbelib/COPYRIGHT out/mbelib-COPYRIGHT.txt
+          cp mbelib/README.md out/mbelib-README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p25p2-mbe-${{ matrix.os }}
+          path: out/

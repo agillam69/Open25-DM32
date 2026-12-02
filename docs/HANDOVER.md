@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-02 — firmware `trunk-dev19` on the main line; Phase 2 being merged as dev20.
+Last updated: 2026-12-02 — firmware `trunk-dev20` on the main line (Phase 2 merged; CI pending, not yet on air).
 
 ## 1. The system at a glance
 
@@ -21,7 +21,7 @@ flowchart LR
     RFIC["HR_C7000 receiver<br/>4800 bd 4FSK + FM receive copy (8 kHz tap)"]
     ENG["P25 engine<br/>p25_engine / p25_rx / p25_call"]
     FOL["Trunk follower<br/>p25_follow (hunt, hold CC, grants,<br/>RX lists, patches, dead channels, site scan)"]
-    P2["Phase 2 receiver<br/>p25p2_rx (equalizer, ISCH, MAC)<br/>(branch: feature/p25-phase2-dev16)"]
+    P2["Phase 2 receiver (dev20)<br/>p25p2_rx (equalizer, ISCH, MAC)"]
     VOC["Vocoders<br/>IMBE (P1) / AMBE+2 codec (DMR, P2)"]
     UI["Screen<br/>ui_screens: TG + name, From caller,<br/>last call"]
     CP[("Codeplug in flash<br/>channels, systems, contacts,<br/>RX lists, zones")]
@@ -93,7 +93,7 @@ the system.
 | dev17 | Dead voice channels skipped 15 s; another site's voice ignored |
 | dev18 | Call screen: talk group name, "From" caller, last call |
 | dev19 | Last call line drops words before cutting numbers |
-| dev20 (in progress) | Phase 2 (TDMA) voice on the radio itself, merged from `feature/p25-phase2-dev16` |
+| dev20 | Phase 2 (TDMA) voice on the radio itself (radio's AMBE+2 codec), merged from `feature/p25-phase2-dev16`; P2 slot tap to the PC |
 
 ## 4. Console and editor features
 
@@ -124,7 +124,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 
 | Item | State |
 |---|---|
-| Phase 2 voice on the radio | Written and host-tested on `feature/p25-phase2-dev16` (dev16 base); being merged onto dev19 as dev20; **not yet tested on air** |
+| Phase 2 voice on the radio | Merged as dev20 (host tests in CI); **not yet tested on air**: needs a flash and listening on RMR SES / FRV Phase 2 talk groups |
 | Codeplug write from the in-console editor | Read and verify tested on a radio; write path unchanged but not yet run from the console |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Talk group lockout / hold from the console | Needs firmware support |
