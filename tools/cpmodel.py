@@ -404,6 +404,26 @@ class Codeplug:
         self.dirty = True
         return n
 
+    def add_fm_channel(self, name, rx_hz, wide=False, zone=None):
+        """A new analog FM channel, receive only (the record cps_client's test channels use: no tones, 12.5 kHz unless
+        wide). Its number"""
+        n = self.free_channel()
+        r = bytearray(CHANNEL_SIZE)
+        r[0:16] = name_bytes(name)
+        r[0x10:0x14] = bcd_freq(rx_hz)
+        r[0x14:0x18] = bcd_freq(rx_hz)
+        r[0x18] = 0                                 # FM
+        r[0x20:0x24] = b"\xff\xff\xff\xff"          # no tones
+        r[0x28] = 0x16
+        r[0x33] = 0x04 | (0x02 if wide else 0)      # receive only; 25 kHz when wide
+        c = Channel(self, n)
+        self.img[c.addr:c.addr + CHANNEL_SIZE] = r
+        self._set_used(n, True)
+        if zone is not None:
+            self.zone_add(zone, n)
+        self.dirty = True
+        return n
+
     def make_trunked(self, n, sysn, follow_all=True):
         """An existing channel onto system sysn: its record made the receive-only DMR stand-in, a new tag"""
         c = Channel(self, n)
