@@ -460,7 +460,7 @@
       "mode": "100644"
     },
     "tests/host/uiFlowTest.c": {
-      "sha256": "2f6b2858a1d7f7d6d686fd236e3cda4931052c796a291980507c9b5741d77f92",
+      "sha256": "db68d7fc904662d2527f844426ffcc67cef484abb91a65db7561eb58ef04eccc",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
