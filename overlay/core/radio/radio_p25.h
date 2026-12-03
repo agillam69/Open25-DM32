@@ -130,7 +130,7 @@ uint16_t radio_p25_tg_last(void);
 // add (radio task) puts channel number's talk groups into its system's set, and into the follower at once when it runs
 // that system. The groups followed now: radio_p25_stats' scan_groups
 #define RADIO_P25_SCAN_SYSTEMS	2
-#define RADIO_P25_SCAN_GROUPS	64
+#define RADIO_P25_SCAN_GROUPS	128	// dev29: 64 cut off on air (six MMR lists hold 117)
 void radio_p25_scan_reset(void);
 void radio_p25_scan_add(uint16_t number, const channel_t *ch);
 

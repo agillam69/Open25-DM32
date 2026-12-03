@@ -922,6 +922,7 @@ static struct {
 	uint8_t n;
 	uint16_t g[RADIO_P25_SCAN_GROUPS];
 } scan_sys[RADIO_P25_SCAN_SYSTEMS];
+_Static_assert(RADIO_P25_SCAN_GROUPS <= 255, "cfg.ngroups is 8-bit");
 static p25_trunk_groups_t scan_load;	// static: a frame of its own (p25_codeplug.c list_groups)
 static uint8_t own_n;			// the running channel's own count, while cfg.groups is a scan set
 static bool own_all;

@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev28",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev29",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -276,11 +276,11 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "c15b394dda0726bf3ee6d667e265913e1f9343eca994715a6bbb54ba870fea87",
+      "sha256": "5b5de94fdeeb4ff3550d102cc84bd0fd2f39cd2a0f470c8f6151a0a64530e136",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
-      "sha256": "49067926f00d1eaec070ec3f5970cbddc534deb5db5fb91d59c7fe6b751e0f76",
+      "sha256": "9147c88db2f52b769b33df2e38900ef98acf58e9fffce8ae494b5cf1157705d5",
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
@@ -476,7 +476,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "a8933aca9f086cd1ae6c05b8614a3ee22844677189081c16ef43a645e192b657",
+      "sha256": "634b8155a00320efb7ceaab6e493b718a8301ae0e25ad8c1190f4840a753f5fa",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {
