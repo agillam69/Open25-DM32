@@ -55,6 +55,9 @@ jobs:
       - name: Build application (unpinned development build)
         run: |
           python tools/build_release.py --cross "$HOME/toolchains/csky-elf/bin/csky-elf-" --unpinned --stack-check
+      - name: Build log on failure
+        if: failure()
+        run: tail -n 80 build/upstream/build/classic-test/logs/*.log || find build -name "*.log" -exec tail -n 80 {} +
       - uses: actions/upload-artifact@v4
         with:
           name: open25-classic-trunk-dev
