@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. Next: one stop per system that watches the grants for every scanned channel of that system, and a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
+Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. dev28 (built, CI green, not flashed): one stop per system that listens for every scanned channel's talk groups. Next after that: a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
 
 ## 1. The system at a glance
 
@@ -104,6 +104,7 @@ the system.
 | dev24 | Raw Phase 2 capture: the next Phase 2 call's first 1.5 s of tap samples kept in RAM (24 KB), read by the console (Phase 2 menu) into recordings/p2raw/ for offline demodulator tuning |
 | dev25 | Zone scan stops on P25 trunked channels (scan_trunk: 1.2 s to find the control channel, up to 3.5 s for a grant, holds on a followed call; dual watch still leaves them out); per-channel control channel memory (radio_p25 trunk_mem, p25_follow_mem_t: hunted first, taken without the identity wait for 10 min); talk group lockout (16, RAM) and hold in the follower, side key functions Lock out TG / Hold TG (KEYFN 20 / 21), debug link DL_CMD_TG 0x28 (tg_ctl.c) |
 | dev26 | Found on air with dev25: a zone scan of trunked channels hung the radio task (watchdog hang reset; crash pc resolved with the new CI symbols artifact to tune() from scan_step): a trunked channel's start holds the radio task about 1.5 s, the stop's clock was taken before it, so the scan stepped on at once and two starts back to back starved the idle task. The first poll after a step onto a trunked channel now restarts the stop's clock; `p25.begin_ms` (last, longest) in the view measures a start |
+| dev28 | Found on air with dev27: every trunked stop locked, but six channels of one system each restarted the follower (~1.9 s) and listened ~4.7 s for their own talk groups only; no call followed in 8 min. A zone scan now folds a system's later channels into the first one's stop (up to 2 systems), whose follower listens for all their talk groups (collected one channel per poll); as the zone's only stop it keeps its control channel between listens. `p25.scan_groups` in the view |
 | dev27 | Found on air with dev26: a zone scan's trunked stops each hunted the control channel list from the top and rarely locked within a stop. The control channel memory is kept per system (any channel's visit serves the others) and an unanswered hunt keeps where it got to (unverified, NAC 0) |
 
 ## 4. Console and editor features
@@ -141,7 +142,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | dev25 (not flashed yet): right click a call, Radio > Locked-out talk groups; resent on connect |
 | RadioReference download | Built (editor Talk groups tab); untested against the live API until the application key is issued |
-| Trunked scan on air | dev27: every stop locks (73/73, 0 resets) but no call followed in 8 min: each channel of one system restarts the follower (~1.9 s) and listens ~4.7 s. Next: share one control channel stop across a system's scanned channels (watch all their groups), then cut the start time (`p25.begin_ms`) |
+| Trunked scan on air | dev27: every stop locks (73/73, 0 resets) but no call followed in 8 min: each channel of one system restarts the follower (~1.9 s) and listens ~4.7 s. dev28 (built, CI green, not flashed) shares one stop per system across its scanned channels. Then cut the start time (`p25.begin_ms`) |
 | DMR Tier III / Capacity Max follow | Victorian DMR systems loaded as conventional DMR channels (scan with digital monitor); following Tier III grants needs DMR system support in cpmodel |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
