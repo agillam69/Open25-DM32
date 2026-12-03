@@ -5031,6 +5031,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	bool carrier = carrier_heard(sm, st->noise);
 	bool active, sync = false, digital = false;	// digital: the stop's own digital mode heard (scan_mixed)
 	bool trunked = false;
+	(void)trunked;
 #if CONFIG_P25_TRUNK
 	trunked = sc->kind == SCAN_ZONE && scan_trunk(sm, st, now_ms, &active, &carrier, &sync);
 	if (trunked) {

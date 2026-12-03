@@ -6946,11 +6946,16 @@ static void test_p25_scan(void)
 	CHECK(sm.view.scan == SCAN_ZONE && !scan_holds_on(3, 3000, &visits) && visits == 0);
 	req(RREQ_SCAN, RSCAN_STOP);
 	air_nofit = false;
-	// A trunked channel: left out (it follows its system's control channel)
+	// A trunked channel: Open25 (dev25) visits it as a stop of its own (scan_trunk) when trunking is built in; with no
+	// call followed there it holds nothing. Without trunking it is left out
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_SCAN, RSCAN_ZONE);
+#if CONFIG_P25_TRUNK
+	CHECK(sm.view.scan == SCAN_ZONE && !scan_holds_on(3, 12000, &visits) && visits >= 1);
+#else
 	CHECK(sm.view.scan == SCAN_ZONE && !scan_holds_on(3, 3000, &visits) && visits == 0);
+#endif
 	req(RREQ_SCAN, RSCAN_STOP);
 	far_hz = 0;
 	far_stop();
