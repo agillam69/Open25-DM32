@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — radio on `trunk-dev26` (flashed with the console's firmware wizard, update route: backup + flash worked end to end). dev26 zone scan of six trunked channels: 154 stops in 8 min, no resets (dev25's hang fixed); but stops rarely locked (18 of 154, 0.7 s when they did) and none followed a call: dev27 (built, CI green, not flashed) keeps the control channel memory per system and carries an unanswered hunt on. A trunked start costs 1470 ms (`p25.begin_ms`). Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
+Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. Next: one stop per system that watches the grants for every scanned channel of that system, and a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
 
 ## 1. The system at a glance
 
@@ -141,7 +141,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | dev25 (not flashed yet): right click a call, Radio > Locked-out talk groups; resent on connect |
 | RadioReference download | Built (editor Talk groups tab); untested against the live API until the application key is issued |
-| Trunked scan on air | dev26: no hang (154 stops, 0 resets). dev27 to flash: stops should lock (memory per system). Then bring a trunked start's 1470 ms down (`p25.begin_ms`) |
+| Trunked scan on air | dev27: every stop locks (73/73, 0 resets) but no call followed in 8 min: each channel of one system restarts the follower (~1.9 s) and listens ~4.7 s. Next: share one control channel stop across a system's scanned channels (watch all their groups), then cut the start time (`p25.begin_ms`) |
 | DMR Tier III / Capacity Max follow | Victorian DMR systems loaded as conventional DMR channels (scan with digital monitor); following Tier III grants needs DMR system support in cpmodel |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
