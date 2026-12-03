@@ -167,6 +167,8 @@ class Wizard(tk.Toplevel):
                     self.log.configure(state="disabled")
                 elif kind == "prog" and getattr(self, "prog", None) and self.prog.winfo_exists():
                     self.prog["value"] = val
+                elif kind == "hook_after":
+                    self.hooks[1](val)
                 elif kind == "done":
                     self.busy = False
                     ok, then = val
@@ -197,7 +199,7 @@ class Wizard(tk.Toplevel):
                 self.say(f"error: {e}")
             finally:
                 if release and self.hooks:
-                    self.after(0, lambda: self.hooks[1](port))
+                    self.q.put(("hook_after", port))
                 self.q.put(("done", (ok, then)))
         threading.Thread(target=go, daemon=True).start()
 
@@ -259,12 +261,13 @@ class Wizard(tk.Toplevel):
         if messagebox.askyesno("Firmware", q, parent=self):
             fn()
 
-    def backup(self, name):
+    def backup(self, name, port):
+        """Worker thread: no Tk here (values come in as arguments, results go out through the queue)"""
         cc = load_mod("cps_client")
         out = self.home / "backup" / f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.bin"
         out.parent.mkdir(parents=True, exist_ok=True)
         self.say(f"reading the codeplug into {out} ...")
-        cps = cc.open_cps(self.port.get().strip(), None, offset=OFFSET)
+        cps = cc.open_cps(port, None, offset=OFFSET)
         try:
             img = cps.read_image(cc.REGIONS["codeplug"],
                                  progress=lambda d, t: self.q.put(("prog", d * 100 // max(t, 1))))
@@ -279,7 +282,7 @@ class Wizard(tk.Toplevel):
         fw, port = self.fw.get(), self.port.get().strip()
 
         def go():
-            self.backup("radio-before-update")
+            self.backup("radio-before-update", port)
             cli = rfoundry_cli()
             self.say("writing the firmware (rfoundry flash) ...")
             out = _Out(self.say)
@@ -340,14 +343,14 @@ class Wizard(tk.Toplevel):
                                           self.do_stock)
 
     def do_stock(self):
-        raw, port = self.image, self.port.get().strip()
+        raw, port, name = self.image, self.port.get().strip(), Path(self.fw.get()).name
 
         def go():
             fl = load_mod("serial_loader")
             sp = fl.SerialPort(port)
             try:
                 fl.Flasher(sp, log=self.say, progress=lambda d, t: self.q.put(("prog", d * 100 // max(t, 1))),
-                           model=fl.MODELS["dm32"]).flash(raw, Path(self.fw.get()).name)
+                           model=fl.MODELS["dm32"]).flash(raw, name)
             finally:
                 sp.close()
             self.say("written: the radio restarts. If it stays dark, remove and refit the battery and switch it on.")
