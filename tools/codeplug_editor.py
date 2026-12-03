@@ -292,6 +292,7 @@ class Editor(tk.Toplevel):
         self._talkgroups_tab()
         self._rxlists_tab()
         self._zones_tab()
+        self._keys_tab()
         self.scan_ports()
 
     def _tree(self, parent, cols, widths, height=8):
@@ -435,9 +436,54 @@ class Editor(tk.Toplevel):
         f.pack(fill="both", expand=True)
         self._buttons(tab, [("New zone…", self.new_zone)]).pack(anchor="w")
 
+    def _keys_tab(self):
+        """Side keys (dev25 editor): what SK1 / SK2 (and the arrow keys P1 / P2, on Home) do on a press and a long
+        press. Kept in the codeplug (quick-key slots); the radio's Settings > Keys edits the same thing"""
+        tab = ttk.Frame(self.nb, padding=10)
+        self.nb.add(tab, text="Side keys")
+        ttk.Label(tab, text="What each key does. SK1 is the side key just below PTT, SK2 the one below it; P1 / P2 "
+                            "are the left / right arrows, which act on the Home screen only.\n"
+                            "Lock out TG and Hold TG act on the trunked call followed now (or last). Changes go to "
+                            "the radio with Write to radio.", wraplength=760, justify="left").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        ttk.Label(tab, text="Press").grid(row=1, column=1, sticky="w")
+        ttk.Label(tab, text="Long press").grid(row=1, column=2, sticky="w")
+        self.key_vars = {}
+        for i, role in enumerate(M.KEY_ROLES):
+            ttk.Label(tab, text=role).grid(row=2 + i, column=0, sticky="w", padx=(0, 12), pady=3)
+            pv, hv = tk.StringVar(), tk.StringVar()
+            press = [n for k, n in M.KEY_FNS.items() if not (i >= 2 and k in M.KEY_NOT_HOME)]
+            hold = [n for k, n in M.KEY_FNS.items() if k not in M.KEY_PRESS_ONLY and not (i >= 2 and k in M.KEY_NOT_HOME)]
+            for col, var, vals in ((1, pv, press), (2, hv, hold)):
+                cb = ttk.Combobox(tab, textvariable=var, values=vals, state="readonly", width=20)
+                cb.grid(row=2 + i, column=col, sticky="w", padx=4, pady=3)
+                cb.bind("<<ComboboxSelected>>", lambda e, r=role: self.key_changed(r))
+            self.key_vars[role] = (pv, hv)
+
+    def show_keys(self):
+        cp = self.cp
+        for role, (pv, hv) in getattr(self, "key_vars", {}).items():
+            p, h = cp.side_keys()[role] if cp is not None else (0, 0)
+            pv.set(M.KEY_FNS[p])
+            hv.set(M.KEY_FNS[h])
+
+    def key_changed(self, role):
+        if self.cp is None:
+            self.show_keys()
+            return
+        by_name = {n: k for k, n in M.KEY_FNS.items()}
+        pv, hv = self.key_vars[role]
+        try:
+            self.cp.set_side_key(role, by_name[pv.get()], by_name[hv.get()])
+            self.dirty = True
+        except ValueError as e:
+            messagebox.showerror("Side keys", str(e), parent=self)
+        self.show_keys()
+
     # ── refresh ──
     def refresh(self):
         cp = self.cp
+        self.show_keys()
         for t in (self.ch_tree, self.zone_tree):
             t.delete(*t.get_children())
         if cp is None:

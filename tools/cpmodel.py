@@ -30,6 +30,19 @@ RXL_DATA = 0xAD6A0
 
 # ── the settings area ──
 AREA, CONT, SECTOR, HDR = 0xE000, 0xF000, 0x1000, 16
+
+# Side keys (firmware core/input/keyassign.h): the open-firmware codeplug's ten quick-key slots at EEPROM 0x7524, ten
+# u16 LE. Slot 0 the marker (layout 2), slot 1 + role: the press function in the low byte, the long press in the high.
+# DM-32UV roles: its side keys SK1, SK2, then the arrow keys P1 (left) and P2 (right), which act on Home only.
+QUICK_KEYS, KEYASSIGN_MARKER = 0x7524, 0x4B02
+KEY_ROLES = ("SK1", "SK2", "P1", "P2")
+# The functions offered (stored values: append only in the firmware). Listen only: the transmit ones (Talk target,
+# Emergency, Tone burst, Call back) are left out
+KEY_FNS = {0: "Default", 1: "Nothing", 2: "Monitor", 4: "Power level", 5: "Next zone", 6: "Prev zone", 7: "Scan",
+           11: "Key lock", 13: "Home zone", 14: "Copy to VFO", 15: "Dual watch", 16: "A/B", 17: "VFO/Channel",
+           19: "TG name / number", 20: "Lock out TG", 21: "Hold TG"}
+KEY_PRESS_ONLY = {2}        # Monitor needs the key held: a press only
+KEY_NOT_HOME = {2}          # ... and never on an arrow key
 ROOM = SECTOR - HDR
 K_SYS, K_ENT, K_SEC, K_TAG = 0x0100, 0x0200, 0x0300, 0x0400
 ENTRY_KEYS = 256
@@ -703,6 +716,26 @@ class Codeplug:
             raise CodeplugError(f"the settings need {kv_size(rest) + kv_size(second)} bytes; the two blocks hold "
                                 f"{2 * ROOM}")
         return rest, second
+
+    # ── side keys ──
+    def side_keys(self):
+        """{role name: (press fn, long press fn)}; Default (0) for keys never set or set by another firmware"""
+        slots = struct.unpack_from("<10H", self.img, QUICK_KEYS)
+        out = {}
+        for r, name in enumerate(KEY_ROLES):
+            v = slots[1 + r] if slots[0] == KEYASSIGN_MARKER else 0
+            out[name] = (v & 0xFF if (v & 0xFF) in KEY_FNS else 0, v >> 8 if (v >> 8) in KEY_FNS else 0)
+        return out
+
+    def set_side_key(self, name, press, hold):
+        r = KEY_ROLES.index(name)
+        if press not in KEY_FNS or hold not in KEY_FNS or hold in KEY_PRESS_ONLY or                 (r >= 2 and (press in KEY_NOT_HOME or hold in KEY_NOT_HOME)):
+            raise ValueError(f"{name}: {KEY_FNS.get(press, press)} / {KEY_FNS.get(hold, hold)} not allowed there")
+        slots = list(struct.unpack_from("<10H", self.img, QUICK_KEYS))
+        if slots[0] != KEYASSIGN_MARKER:
+            slots = [KEYASSIGN_MARKER] + [0] * 9     # another firmware's (or never set): every key back to Default
+        slots[1 + r] = press | hold << 8
+        struct.pack_into("<10H", self.img, QUICK_KEYS, *slots)
 
     def usage(self):
         try:
