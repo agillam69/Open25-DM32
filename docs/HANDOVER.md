@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — radio on `trunk-dev24` (raw Phase 2 capture, 3490dca), MMR scan sites on, WA codeplug loaded plus seven receive-only WA DFES/DBCA zones (narrow FM, open squelch); console rebuilt with the capture menu item. Overnight run: no captures — SES Phase 2 grants were rare and were refused whenever their patch supergroup wasn't patched to a listed talk group. SES patch supergroups since added to the channel's RX group list. Next: arm a capture, collect SES Phase 2 calls and tune the demodulator offline.
+Last updated: 2026-12-03 — dev25 built and green in CI on `dev/scan-dev25` (not flashed yet): trunked channels in zone scan, control channel memory per channel, talk group lockout / hold (side keys and console), Side keys tab, console Radio menu (scan options, lockouts), firmware wizard (stock or update), RadioReference download, release SETUP.md. Radio still on `trunk-dev24` with the WA DFES zones and SES patch groups. Next: flash dev25, check trunked stops in a mixed zone on air, arm Phase 2 captures.
 
 ## 1. The system at a glance
 
@@ -79,7 +79,9 @@ the system.
 | `tools/codeplug_editor.py`, `tools/cpmodel.py` | Codeplug editor and the codeplug model (systems, channels, contacts, RX lists, zones) |
 | `tools/build_console_exe.py` | PyInstaller one-file `Open25Console.exe` (`--no-p2mbe` for public builds) |
 | `tools/import_proscan.py` | A ProScan favorites export (Uniden) into the codeplug: receive-only FM, P25 sites as listen-only systems, a zone per list (radio runs 8 systems at most) |
-| `tools/make_release.py`, `tools/release/README.md` | Public download: firmware + exe + docs + licences + checksums, zipped |
+| `tools/flash_wizard.py` | Console > Install or update firmware: stock route (codec merged from the user's DM32.01.01.049.bin, serial_loader, settings area claim) or update (backup, rfoundry flash) |
+| `tools/rr_client.py` | RadioReference database web service (SOAP over HTTPS): talk groups, categories, sites, saved as the export CSVs |
+| `tools/make_release.py`, `tools/release/README.md`, `tools/release/SETUP.md` | Public download: firmware + exe + docs + licences + checksums, zipped |
 | `tools/p25p2/` | Phase 2 PC decoder, reference model, mbelib shim (`p2mbe.dll` is built by CI, never committed) |
 | `RADIO-AND-CONSOLE.md` | Feature table: what runs on the radio, what needs the PC |
 | `docs/HANDOVER.md` | This file |
@@ -100,6 +102,7 @@ the system.
 | dev22 | Radio menu Settings > P25 trunking (system options saved in the codeplug); Phase 2: 2.5 s to first lock, counters in the status (p25p2.sum) and the console log |
 | dev23 | Site preference: keep a site that delivers the channel's calls, go back to it first, dwell there longer |
 | dev24 | Raw Phase 2 capture: the next Phase 2 call's first 1.5 s of tap samples kept in RAM (24 KB), read by the console (Phase 2 menu) into recordings/p2raw/ for offline demodulator tuning |
+| dev25 | Zone scan stops on P25 trunked channels (scan_trunk: 1.2 s to find the control channel, up to 3.5 s for a grant, holds on a followed call; dual watch still leaves them out); per-channel control channel memory (radio_p25 trunk_mem, p25_follow_mem_t: hunted first, taken without the identity wait for 10 min); talk group lockout (16, RAM) and hold in the follower, side key functions Lock out TG / Hold TG (KEYFN 20 / 21), debug link DL_CMD_TG 0x28 (tg_ctl.c) |
 
 ## 4. Console and editor features
 
@@ -134,7 +137,9 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
 | Public release | dev19 package built; rebuild after dev20 / console changes |
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
-| Talk group lockout / hold from the console | Needs firmware support |
+| Talk group lockout / hold from the console | dev25 (not flashed yet): right click a call, Radio > Locked-out talk groups; resent on connect |
+| RadioReference download | Built (editor Talk groups tab); untested against the live API until the application key is issued |
+| DMR Tier III / Capacity Max follow | Victorian DMR systems loaded as conventional DMR channels (scan with digital monitor); following Tier III grants needs DMR system support in cpmodel |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
 
