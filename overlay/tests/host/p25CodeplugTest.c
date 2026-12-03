@@ -408,6 +408,31 @@ static void test_trunk_load(void)
 	put(CODEPLUG_KEY_SYSTEM + 2, hd, sizeof hd, blk, 0);
 	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.sys.wacn == 0 && cfg.sys.cc_nac == P25_NAC_ANY && !cfg.listen_only);
 	CHECK(cfg.unit_id == 1234567);
+
+	// Open25 (dev30): the entries in one walk, as entry by entry before. Another system's control channel among them
+	// is left out; a second plan row for an identifier counts only when its number is lower; past P25_CP_CTL_MAX
+	// control channels, the lowest-numbered are kept, in number order, whatever order they are stored in
+	uint8_t oh[4] = { 7, CODEPLUG_ENTRY_CHANNEL, 0, CODEPLUG_ENTRY_CONTROL }, ob[10] = { 0 };
+	ob[2] = 0x20;
+	put(CODEPLUG_KEY_SYS_CHAN + 5, oh, 4, ob, 10);
+	id.type = P25_IDEN_FDMA;
+	id.slots = 1;
+	id.tx_offset_hz = 5000000;
+	p25_iden_encode(&id, ib);
+	ph[2] = 0;
+	put(CODEPLUG_KEY_SYS_CHAN + 22, ph, 4, ib, sizeof ib);	// identifier 0 again, a higher number: not taken
+	ph[2] = 3;
+	put(CODEPLUG_KEY_SYS_CHAN + 19, ph, 4, ib, sizeof ib);	// identifier 3 again, a lower number: taken
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl_count == 3 && cfg.ctl[0].rx_hz == 851012500 &&
+	      cfg.ctl[1].rx_hz == 851025000 && cfg.ctl[2].rx_hz == 851500000);
+	CHECK(cfg.iden_set == 0x0009 && cfg.iden[0].tx_offset_hz == -45000000 && cfg.iden[3].tx_offset_hz == 5000000 &&
+	      cfg.iden[3].type == P25_IDEN_FDMA);
+	for (int n = 163; n >= 100; n--) {
+		put_ctl((uint8_t)n, 2, 852000000u + (uint32_t)(n - 100) * 12500u);
+	}
+	CHECK(p25_trunk_load(21, &c, &cfg) && cfg.ctl_count == P25_CP_CTL_MAX && cfg.ctl[0].rx_hz == 851012500 &&
+	      cfg.ctl[2].rx_hz == 851500000 && cfg.ctl[3].rx_hz == 852000000 && cfg.ctl_site[3] == 2);
+	CHECK(cfg.ctl[P25_CP_CTL_MAX - 1u].rx_hz == 852000000u + 60u * 12500u);	// entry 160: 161-163 past the limit
 	// No system: no set-up
 	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2));
 	CHECK(!p25_trunk_load(21, &c, &cfg));

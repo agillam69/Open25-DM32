@@ -7,6 +7,7 @@
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
+#include "codeplug/codeplug_kv.h"
 
 #if CONFIG_P25
 
@@ -294,6 +295,57 @@ bool p25_trunk_groups(uint16_t number, const channel_t *ch, p25_trunk_groups_t *
 	return true;
 }
 
+// Open25 (dev30): a system's control channels (in hunt order: by entry number, the lowest P25_CP_CTL_MAX) and plan rows
+// (each identifier's lowest-numbered row), in one walk of the entries. codeplug_sys_entry_next, once per entry, walked
+// them all again each time, every walk re-checking the settings area whole: about 70 000 flash reads and 1.4 s of the
+// radio task for a system of 38 entries (found on air with dev29, p25.begin_ms; counted on the codeplug, PC side). This
+// walk is about 7 000. v: CODEPLUG_SYS_ENTRY_HDR + 24 octets
+static uint8_t ctl_key[P25_CP_CTL_MAX];
+static uint8_t plan_key[P25_CP_IDEN_MAX];
+
+static void sys_entries(uint8_t system, p25_trunk_cfg_t *out, uint8_t *v)
+{
+	codeplug_kv_cursor_t c;
+	uint16_t k;
+	int n;
+
+	codeplug_kv_begin(&c, CODEPLUG_KEY_SYS_CHAN, (uint16_t)(CODEPLUG_KEY_SYS_CHAN + 0xFFu));
+	while ((n = codeplug_kv_next(&c, &k, v, (uint16_t)(CODEPLUG_SYS_ENTRY_HDR + 24u))) >= 0) {
+		if (n < (int)CODEPLUG_SYS_ENTRY_HDR || v[0] != system) {
+			continue;
+		}
+		uint8_t key = (uint8_t)(k - CODEPLUG_KEY_SYS_CHAN);
+		int blen = n - (int)CODEPLUG_SYS_ENTRY_HDR < 24 ? n - (int)CODEPLUG_SYS_ENTRY_HDR : 24;
+		const uint8_t *body = &v[CODEPLUG_SYS_ENTRY_HDR];
+		if (v[1] == CODEPLUG_ENTRY_CHANNEL && (v[3] & CODEPLUG_ENTRY_CONTROL) != 0) {
+			uint8_t i = out->ctl_count;
+			while (i > 0 && ctl_key[i - 1u] > key) {
+				i--;
+			}
+			if (i >= P25_CP_CTL_MAX) {
+				continue;	// past the lowest P25_CP_CTL_MAX
+			}
+			uint8_t last = out->ctl_count < P25_CP_CTL_MAX ? out->ctl_count : (uint8_t)(P25_CP_CTL_MAX - 1u);
+			memmove(&ctl_key[i + 1u], &ctl_key[i], (size_t)(last - i));
+			memmove(&out->ctl_site[i + 1u], &out->ctl_site[i], (size_t)(last - i));
+			memmove(&out->ctl[i + 1u], &out->ctl[i], (size_t)(last - i) * sizeof(out->ctl[0]));
+			ctl_key[i] = key;
+			out->ctl_site[i] = v[2];
+			p25_ctl_decode(body, blen, &out->ctl[i]);
+			if (out->ctl_count < P25_CP_CTL_MAX) {
+				out->ctl_count++;
+			}
+		} else if (v[1] == CODEPLUG_ENTRY_PLAN && v[2] < P25_CP_IDEN_MAX) {
+			uint8_t g = v[2];
+			if ((out->iden_set & (1u << g)) == 0 || key < plan_key[g]) {
+				out->iden_set |= (uint16_t)(1u << g);
+				plan_key[g] = key;
+				p25_iden_decode(body, blen, &out->iden[g]);
+			}
+		}
+	}
+}
+
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
 	uint8_t b[24 + CODEPLUG_SYS_HDR];
@@ -311,23 +363,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
 	out->unit_id = unit_id(ch, sy.own_id);
 
-	codeplug_sys_entry_t e;
-	int at = -1;
-	while (out->ctl_count < P25_CP_CTL_MAX &&
-	       codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-			out->ctl_site[out->ctl_count] = e.group;
-			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count++]);
-		}
-	}
-	at = -1;
-	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {
-		if (e.group < P25_CP_IDEN_MAX && (out->iden_set & (1u << e.group)) == 0) {
-			out->iden_set |= (uint16_t)(1u << e.group);
-			p25_iden_decode(b, e.len, &out->iden[e.group]);
-		}
-	}
-
+	sys_entries(ch->system, out, b);
 	trunk_groups(number, ch, &out->talk_group, &out->follow_all, out->groups, &out->ngroups);
 	if ((t.flags & P25_TAG_NO_FALLBACK) == 0) {
 		bool own = (t.flags & CODEPLUG_TAG_FALLBACK) != 0;
