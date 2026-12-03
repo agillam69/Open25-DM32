@@ -964,7 +964,7 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 
 		if (m->good < cc_count(f)) {
 			f->good = m->good;
-			if (!elapsed(now, m->t, P25_FOLLOW_MEM_MS)) {
+			if (m->nac && !elapsed(now, m->t, P25_FOLLOW_MEM_MS)) {
 				f->trust = m->good;
 				f->trust_nac = m->nac;
 			}
@@ -992,10 +992,15 @@ void p25_follow_memory(const p25_follow_t *f, p25_follow_mem_t *out, uint32_t no
 		out->good = f->good;
 		out->nac = f->view.nac;
 		out->t = now ? now : 1u;
-	} else if (f->cfg->mem && f->cfg->mem->t) {
-		*out = *f->cfg->mem;	// nothing new learned: the last memory stands
+	} else if (f->cfg->mem && f->cfg->mem->t && f->cfg->mem->nac) {
+		*out = *f->cfg->mem;	// nothing new learned: the last verified one stands
 	} else {
-		out->t = 1u;	// the sites alone
+		// Open25 (dev27): nothing answered on this visit: where its hunt got to (the next candidate), so the next
+		// visit carries on down the list instead of from the top. Not verified (NAC 0): it orders the hunt only
+		uint8_t n = cc_count(f);
+
+		out->good = n && f->view.cc < n ? (uint8_t)((f->view.cc + 1u) % n) : 0xFF;
+		out->t = now ? now : 1u;
 	}
 }
 

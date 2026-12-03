@@ -118,7 +118,7 @@ typedef struct {
 // taken on its first block of the system's NAC (its identity was verified then), and the good sites
 typedef struct p25_follow_mem_s {
 	uint8_t good;		// cfg.cc index, 0xFF none
-	uint16_t nac;		// the NAC it had
+	uint16_t nac;		// the NAC it had; 0 (dev27): good is only where an unanswered hunt got to
 	uint32_t t;		// when it was learned (0: nothing)
 	struct { uint32_t hz, t; } sites[P25_FOLLOW_GOOD_SITES];
 } p25_follow_mem_t;

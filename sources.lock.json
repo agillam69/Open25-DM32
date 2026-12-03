@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev26",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev27",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -208,11 +208,11 @@
       "mode": "100644"
     },
     "core/p25/p25_follow.c": {
-      "sha256": "2ba99e022c0aa7e90d3841c64880986ba999944b8e6e394a41b1413b7ea08df5",
+      "sha256": "248b6b363032c2d0d5358cb820b4f578e572558fdbdc3defffd62e8c0b6bf0ba",
       "mode": "100644"
     },
     "core/p25/p25_follow.h": {
-      "sha256": "2ab02888e37ae274dbdbb8e825f5dcb3f23eb7d905f0b5b56543c751dd27c9ef",
+      "sha256": "beeb84bf6dea4299da1debbda7864b71f82cb52eff815537c855e3bd05807879",
       "mode": "100644"
     },
     "core/p25/p25_mic_agc.h": {
@@ -276,7 +276,7 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "475d2c37b0043bae30159976bb377a3c801bbcc9b38ad136cbfbfc6d62d79904",
+      "sha256": "78fd3bc826ce5ed477329294b68c3d59c9f2543ea3b310a1974a94f4e6c390c9",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
@@ -428,7 +428,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "417c3be6ca228c32890651287c2665df1d5d0bc715c9615176cb37a937d9185e",
+      "sha256": "5bf3488323b524f4063bdd27967e620bca3fda3415c1f1cb110137c8b0bef534",
       "mode": "100644"
     },
     "tests/host/p25TxPolicyTest.c": {
@@ -476,7 +476,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "d18281d3abcb23b5561559a77e3d24185e561f4ddd93b69e29cfd07feb4e10ed",
+      "sha256": "75ffb489ecb61e8d9c2526323c5e2c39a6c331bfb254514522a450feb87146ce",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {

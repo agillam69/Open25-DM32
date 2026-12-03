@@ -2869,6 +2869,27 @@ static void testFollowMemory(void)
 	p25_follow_tsbk(&f, b, 0x111, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_HUNT, "another NAC: not taken");
 	p25_follow_end(&f);
+
+	// Open25 (dev27): a visit where nothing answered keeps where its hunt got to: the next visit starts at the next
+	// candidate (not the top of the list), and doesn't trust it
+	cfg.mem = NULL;
+	now_ms += 1000;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc == 0, "unanswered visit: on the first");
+	p25_follow_memory(&f, &m, now_ms);
+	CHECK(m.good == 1 && m.nac == 0 && m.t, "unanswered visit: the next candidate kept, not verified");
+	p25_follow_end(&f);
+	cfg.mem = &m;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC2, "next visit: carries on with the second");
+	retune(&f);
+	mk_rfss(b, P25_TSBK_RFSS, SYSID, 4, 0x1004);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "next visit: the identity is still waited for");
+	p25_follow_end(&f);
 	cfg.mem = NULL;
 }
 

@@ -108,15 +108,17 @@ static air_session_stats_t air_base;
 static uint32_t rx_calls_base, tx_calls_base, filler_base;
 #if CONFIG_P25_TRUNK
 static bool trunk;			// the engine runs a trunked channel
-// Open25 (dev25): what each of the last few trunked channels' visits learned (p25_follow_memory), so a zone scan's
-// next pass finds the control channel at once instead of hunting the list again
+// Open25 (dev25): what the last visits learned (p25_follow_memory), so a zone scan's next stop finds the control
+// channel at once instead of hunting the list again. Open25 (dev27): kept per trunked system, not per channel (found on
+// air with dev26: six channels of one system each hunted from the top, as none had locked on itself within a stop; the
+// control channel list and its indexes are the system's, so any channel's visit serves them all)
 #define TRUNK_MEMS	8
 static struct {
-	uint16_t number;	// the channel's (0: free)
+	uint16_t number;	// the system's number + 1 (0: free)
 	p25_follow_mem_t m;
 } trunk_mem[TRUNK_MEMS];
 static uint8_t trunk_mem_next;
-static uint16_t trunk_no;		// the trunked channel running
+static uint16_t trunk_no;		// the trunked system running (its number + 1)
 static p25_follow_mem_t trunk_seed;	// cfg.mem of the follower running (kept until it ends)
 // Open25 (dev25): talk groups locked out and the one held, for every trunked channel (RAM: until the radio is off;
 // the console sends its list again when it connects). Written by the UI and debug link tasks, read by the follower:
@@ -1118,9 +1120,9 @@ static bool begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			return false;
 		}
 		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, &cfg);
-		trunk_no = number;
+		trunk_no = (uint16_t)(ch->system + 1u);
 		{
-			const p25_follow_mem_t *m = trunk_mem_find(number);
+			const p25_follow_mem_t *m = trunk_mem_find(trunk_no);
 
 			if (m != NULL) {
 				trunk_seed = *m;
