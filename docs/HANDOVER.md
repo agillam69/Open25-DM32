@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. dev28 flashed: one stop per system works, but its 64-group set dropped the SES groups (Phase 2 calls need listed groups); dev29 raises it to 128, not flashed yet. Next after that: a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
+Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. dev29 flashed: a one-hour MMR zone scan followed calls (TG 10001, SES TG 32301), one stop, 0 resets. Next after that: a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
 
 ## 1. The system at a glance
 
@@ -143,7 +143,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | dev25 (not flashed yet): right click a call, Radio > Locked-out talk groups; resent on connect |
 | RadioReference download | Built (editor Talk groups tab); untested against the live API until the application key is issued |
-| Trunked scan on air | dev27: every stop locks (73/73, 0 resets) but no call followed in 8 min: each channel of one system restarts the follower (~1.9 s) and listens ~4.7 s. dev28 on air: one stop per system works (one MMR stop, follower kept, 0 resets) but its 64-group set cut off SES's Phase 2 groups; dev29 (128) to flash. Then cut the start time (`p25.begin_ms`) |
+| Trunked scan on air | dev27: every stop locks (73/73, 0 resets) but no call followed in 8 min: each channel of one system restarts the follower (~1.9 s) and listens ~4.7 s. dev29 on air: a one-hour zone scan of the MMR zone made one stop (MMR ALL), kept the follower (one start), had 0 resets and followed calls (TG 10001 and SES TG 32301, 104 call changes). Next: cut the start time (`p25.begin_ms`, ~1.4 s), show the folded channel's name on a followed call. Then cut the start time (`p25.begin_ms`) |
 | DMR Tier III / Capacity Max follow | Victorian DMR systems loaded as conventional DMR channels (scan with digital monitor); following Tier III grants needs DMR system support in cpmodel |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
