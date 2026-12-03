@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. dev29 flashed: a one-hour MMR zone scan followed calls (TG 10001, SES TG 32301), one stop, 0 resets. Next after that: a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
+Last updated: 2026-12-03 — radio on `trunk-dev27` (flashed with the console's firmware wizard, update route). dev27 zone scan of six trunked channels (all one system): 73 stops in 8 min, every stop locked the control channel (0 or 0.7 s), no resets; but no call was followed, because each stop restarts the same system (about 1.9 s, `p25.begin_ms`) and then waits only about 4.7 s for a grant to that one channel's groups. dev29 flashed and published as pre-release `open25-dm32-trunk-dev29`: a one-hour MMR zone scan followed calls (TG 10001, SES TG 32301), one stop, 0 resets. Next after that: a cheaper trunked start. Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
 
 ## 1. The system at a glance
 
