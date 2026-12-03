@@ -74,7 +74,7 @@ the system.
 | `overlay/tests/host/` | Host tests (`p25TrunkTest.c`, ...) run by CI |
 | `overlay/tools/build_classic.py`, `BUILD.md` | Version string `open25-classic-0.1.0-rc1-r15-trunk-devNN` |
 | `sources.lock.json` | Pinned RadioFoundry revision + sha256 of every overlay file (CI refuses a mismatch) |
-| `.github/workflows/classic-trunk.yml` | CI: `host-tests` and `firmware` jobs; the firmware artifact is the flashable `rfoundry_dm32.bin` |
+| `.github/workflows/classic-trunk.yml` | CI: `host-tests` and `firmware` jobs; the firmware artifact is the flashable `rfoundry_dm32.bin`, and `open25-classic-trunk-symbols` holds the same build's ELF and map (a crash record's pc / lr to a function and line: pyelftools on the ELF's DWARF line table) |
 | `tools/radio_console.py` | The console (screen, keys, audio, calls, recording, playback, Phase 2 menu, Codeplug menu) |
 | `tools/codeplug_editor.py`, `tools/cpmodel.py` | Codeplug editor and the codeplug model (systems, channels, contacts, RX lists, zones) |
 | `tools/build_console_exe.py` | PyInstaller one-file `Open25Console.exe` (`--no-p2mbe` for public builds) |
@@ -103,6 +103,7 @@ the system.
 | dev23 | Site preference: keep a site that delivers the channel's calls, go back to it first, dwell there longer |
 | dev24 | Raw Phase 2 capture: the next Phase 2 call's first 1.5 s of tap samples kept in RAM (24 KB), read by the console (Phase 2 menu) into recordings/p2raw/ for offline demodulator tuning |
 | dev25 | Zone scan stops on P25 trunked channels (scan_trunk: 1.2 s to find the control channel, up to 3.5 s for a grant, holds on a followed call; dual watch still leaves them out); per-channel control channel memory (radio_p25 trunk_mem, p25_follow_mem_t: hunted first, taken without the identity wait for 10 min); talk group lockout (16, RAM) and hold in the follower, side key functions Lock out TG / Hold TG (KEYFN 20 / 21), debug link DL_CMD_TG 0x28 (tg_ctl.c) |
+| dev26 | Found on air with dev25: a zone scan of trunked channels hung the radio task (watchdog hang reset; crash pc resolved with the new CI symbols artifact to tune() from scan_step): a trunked channel's start holds the radio task about 1.5 s, the stop's clock was taken before it, so the scan stepped on at once and two starts back to back starved the idle task. The first poll after a step onto a trunked channel now restarts the stop's clock; `p25.begin_ms` (last, longest) in the view measures a start |
 
 ## 4. Console and editor features
 
@@ -139,6 +140,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | dev25 (not flashed yet): right click a call, Radio > Locked-out talk groups; resent on connect |
 | RadioReference download | Built (editor Talk groups tab); untested against the live API until the application key is issued |
+| Trunked scan on air | dev25 hang fixed in dev26 (to flash and check); then bring a trunked start's ~1.5 s down (`p25.begin_ms`) |
 | DMR Tier III / Capacity Max follow | Victorian DMR systems loaded as conventional DMR channels (scan with digital monitor); following Tier III grants needs DMR system support in cpmodel |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
