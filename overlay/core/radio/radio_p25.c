@@ -1072,6 +1072,7 @@ static bool begin(const channel_t *ch, uint16_t number, uint32_t own_id);
 
 bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 {
+#if CONFIG_P25_TRUNK	// the builds with a clock here (the conventional-only host tests have none)
 	uint32_t t_begin = hal_millis();
 	bool ok = begin(ch, number, own_id);
 
@@ -1079,6 +1080,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 	if (stats.begin_ms > stats.begin_ms_max)
 		stats.begin_ms_max = stats.begin_ms;
 	return ok;
+#else
+	return begin(ch, number, own_id);
+#endif
 }
 
 // radio_p25_begin's work (timed above)
