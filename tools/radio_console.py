@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = getattr(sys, "frozen", False)
@@ -698,6 +698,67 @@ class TrunkLog:
         self.f.close()
 
 
+class ScanOptions:
+    """dev25: the radio's own scan settings. Priority: a zone scan goes back to the channel it started on after every
+    two others. Listen time: how long each channel with nothing on it is listened to (a trunked channel has its own,
+    longer stop). Resume: when the scan moves on from a signal"""
+    RESUME = ["after the hold time", "when the signal ends", "never (stop on the first signal)"]
+
+    def __init__(self, console):
+        self.c = console
+        w = self.w = tk.Toplevel(console.win)
+        w.title("Scan options (on the radio)")
+        self.v = {"scan_dwell_ms": tk.IntVar(value=150), "scan_priority": tk.BooleanVar(),
+                  "scan_resume": tk.StringVar(value=self.RESUME[1]), "scan_hold_s": tk.IntVar(value=5),
+                  "scan_delay_ms": tk.IntVar(value=2000)}
+        rows = [("Listen time per channel (ms)", tk.Spinbox(w, from_=50, to=1000, increment=25, width=8,
+                                                           textvariable=self.v["scan_dwell_ms"])),
+                ("Priority: back to the start channel after every two others",
+                 tk.Checkbutton(w, variable=self.v["scan_priority"])),
+                ("Move on", ttk.Combobox(w, values=self.RESUME, state="readonly", width=30,
+                                         textvariable=self.v["scan_resume"])),
+                ("Hold time on a signal (s, with 'after the hold time')",
+                 tk.Spinbox(w, from_=1, to=60, width=8, textvariable=self.v["scan_hold_s"])),
+                ("Wait after a signal ends (ms)", tk.Spinbox(w, from_=0, to=10000, increment=250, width=8,
+                                                             textvariable=self.v["scan_delay_ms"]))]
+        for i, (label, widget) in enumerate(rows):
+            tk.Label(w, text=label).grid(row=i, column=0, sticky="w", padx=8, pady=3)
+            widget.grid(row=i, column=1, sticky="w", padx=8, pady=3)
+        self.state = tk.Label(w, text="reading the radio...")
+        self.state.grid(row=len(rows), column=0, columnspan=2, sticky="w", padx=8)
+        tk.Button(w, text="Apply to the radio", command=self.apply).grid(row=len(rows) + 1, column=0, sticky="w",
+                                                                         padx=8, pady=8)
+        tk.Button(w, text="Close", command=w.destroy).grid(row=len(rows) + 1, column=1, sticky="e", padx=8, pady=8)
+
+    def fill(self, opts):
+        if not self.w.winfo_exists():
+            return
+        for k, val in opts.items():
+            if k == "scan_resume":
+                self.v[k].set(self.RESUME[val] if 0 <= val < 3 else self.RESUME[1])
+            elif k == "scan_priority":
+                self.v[k].set(bool(val))
+            else:
+                self.v[k].set(val)
+        self.state.configure(text="as the radio has them")
+
+    def apply(self):
+        try:
+            vals = {"scan_dwell_ms": max(50, min(1000, int(self.v["scan_dwell_ms"].get()))),
+                    "scan_priority": int(bool(self.v["scan_priority"].get())),
+                    "scan_resume": self.RESUME.index(self.v["scan_resume"].get()),
+                    "scan_hold_s": max(1, min(60, int(self.v["scan_hold_s"].get()))),
+                    "scan_delay_ms": max(0, min(10000, int(self.v["scan_delay_ms"].get())))}
+        except (ValueError, tk.TclError):
+            self.state.configure(text="numbers only")
+            return
+        if not self.c.link:
+            self.state.configure(text="not connected")
+            return
+        self.state.configure(text="writing...")
+        self.c.link.keys.put(("cmd", "scan_opts", vals))
+
+
 class Link(threading.Thread):
     """The only user of the serial port: keys first, then the speaker, the screen and the status in turn"""
 
@@ -1034,10 +1095,26 @@ class Link(threading.Thread):
         if self.log:
             self.log.write(f"TG op {op} {tg}: held {held}, locked out {locked}")
 
+    SCAN_OPTS = ("scan_dwell_ms", "scan_priority", "scan_resume", "scan_hold_s", "scan_delay_ms")
+
+    def scan_opts(self, values):
+        """dev25 console: the radio's own scan settings (radio op SETTING; saved by the radio): values written first
+        when given, then read back from the view"""
+        for k, v in (values or {}).items():
+            self.dl.setting(k, int(v))
+        v = self.dl.view()
+        self.say(scan_opts={k: int(v.get("set." + k, 0) or 0) for k in self.SCAN_OPTS if "set." + k in v})
+
     def command(self, what, arg=None):
         d = self.dl
         if what == "tg":
             self.tg_command(*arg)
+            return
+        if what == "scan_opts":
+            try:
+                self.scan_opts(arg)
+            except Exception as e:
+                self.say(audio=f"scan options: {e}")
             return
         if what == "p2raw_arm":
             try:
@@ -1303,6 +1380,10 @@ class Console:
         r.add_command(label="Recording options...", command=lambda: SettingsDialog(self.app, "Recording"))
         r.add_command(label="Open recordings folder", command=lambda: open_path(self.settings.rec_dir()))
         bar.add_cascade(label="Record", menu=r)
+        rm = tk.Menu(bar, tearoff=0)
+        rm.add_command(label="Scan options (on the radio)...", command=self.scan_options)
+        rm.add_command(label="Locked-out talk groups...", command=self.lockout_list)
+        bar.add_cascade(label="Radio", menu=rm)
         p = tk.Menu(bar, tearoff=0)
         p.add_checkbutton(label="Decode Phase 2 on the PC", variable=self.p2_var,
                           command=lambda: self.flip("p2_on", self.p2_var))
@@ -1317,6 +1398,32 @@ class Console:
         c.add_command(label="Add the selected call's talk group...", command=self.add_call_tg)
         bar.add_cascade(label="Codeplug", menu=c)
         self.win.configure(menu=bar)
+
+    def scan_options(self):
+        if not self.link:
+            self.playl.configure(text="connect to the radio first", fg=DIM)
+            return
+        self.scan_dlg = ScanOptions(self)
+        self.link.keys.put(("cmd", "scan_opts", None))
+
+    def lockout_list(self):
+        tgs = self.tg_locked()
+        win = tk.Toplevel(self.win)
+        win.title("Locked-out talk groups")
+        tk.Label(win, text="Never followed on any trunked channel (kept here, sent to the radio when it connects)",
+                 justify="left").pack(anchor="w", padx=8, pady=6)
+        lb = tk.Listbox(win, height=12, width=48, selectmode="extended")
+        for tg in tgs:
+            lb.insert("end", f"{tg}  {tg_name(tg)}")
+        lb.pack(fill="both", expand=True, padx=8)
+
+        def unlock():
+            for i in reversed(lb.curselection()):
+                self.tg_lockout(tgs[i], False)
+                lb.delete(i)
+                del tgs[i]
+        tk.Button(win, text="Let the selected back in", command=unlock).pack(side="left", padx=8, pady=8)
+        tk.Button(win, text="Close", command=win.destroy).pack(side="right", padx=8, pady=8)
 
     def p2raw_arm(self):
         """dev24: the radio keeps the first 1.5 s of raw samples of the next Phase 2 call; saved in recordings/p2raw"""
@@ -1800,6 +1907,8 @@ class Console:
             self.recl.configure(text=kv["rec"], fg=BAD)
         if "p2" in kv:
             self.p2l.configure(text="Phase 2: " + kv["p2"])
+        if "scan_opts" in kv and getattr(self, "scan_dlg", None) is not None:
+            self.scan_dlg.fill(kv["scan_opts"])
         if "tg_state" in kv:
             held, locked = kv["tg_state"]
             self.audiol.configure(text=(f"holding TG {held}" if held else "no talk group held") +
