@@ -72,6 +72,7 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	}
 	radio_p25_stats(&c);
 	dl_text(t, "p25.begin_ms=%u,%u\n", (unsigned)c.begin_ms, (unsigned)c.begin_ms_max);	// Open25 (dev26)
+	dl_text(t, "p25.scan_groups=%u\n", (unsigned)c.scan_groups);	// Open25 (dev28)
 	dl_text(t, "p25.begins=%u\np25.begin_fails=%u\np25.mem_lent=%u\np25.rx_calls=%u\np25.tx_calls=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.mem_lent, (unsigned)c.rx_calls,
 		(unsigned)c.tx_calls);

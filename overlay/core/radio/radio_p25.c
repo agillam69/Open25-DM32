@@ -913,6 +913,102 @@ uint16_t radio_p25_tg_last(void)
 	return v.v.unit_call ? 0 : v.v.tg;
 }
 
+// Open25 (dev28): a zone scan's talk groups per trunked system (radio_p25.h). Radio task only. A set's groups only
+// grow while the scan runs: the follower (the provider's task too) reads them through cfg.groups, each put before the
+// count that shows it
+static struct {
+	uint16_t number;		// the system's number + 1 (0: free)
+	bool all;			// a channel follows every group
+	uint8_t n;
+	uint16_t g[RADIO_P25_SCAN_GROUPS];
+} scan_sys[RADIO_P25_SCAN_SYSTEMS];
+static p25_trunk_groups_t scan_load;	// static: a frame of its own (p25_codeplug.c list_groups)
+static uint8_t own_n;			// the running channel's own count, while cfg.groups is a scan set
+static bool own_all;
+
+static void scan_put(uint8_t i, uint16_t tg)
+{
+	if (tg == 0)
+		return;
+	for (uint8_t k = 0; k < scan_sys[i].n; k++)
+		if (scan_sys[i].g[k] == tg)
+			return;
+	if (scan_sys[i].n < RADIO_P25_SCAN_GROUPS) {
+		scan_sys[i].g[scan_sys[i].n] = tg;
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
+		scan_sys[i].n++;
+	}
+}
+
+static int scan_find(uint16_t number)
+{
+	for (uint8_t i = 0; number && i < RADIO_P25_SCAN_SYSTEMS; i++)
+		if (scan_sys[i].number == number)
+			return i;
+	return -1;
+}
+
+// The running follower listens for set i when it runs that system: its own channel's groups go in first
+static void scan_apply(uint8_t i)
+{
+	p25_follow_cfg_t *c;
+
+	if (mem == NULL || !trunk || trunk_no != scan_sys[i].number)
+		return;
+	c = &mem->trunk.cfg;
+	if (c->groups != scan_sys[i].g) {
+		own_n = c->ngroups;
+		own_all = (c->flags & P25_FOLLOW_ALL_GROUPS) != 0;
+		scan_put(i, c->talk_group);
+		for (uint8_t k = 0; k < own_n; k++)
+			scan_put(i, mem->trunk.groups[k]);
+		scan_sys[i].all = scan_sys[i].all || own_all;
+		c->groups = scan_sys[i].g;
+	}
+	c->ngroups = scan_sys[i].n;
+	if (scan_sys[i].all)
+		c->flags |= P25_FOLLOW_ALL_GROUPS;
+	stats.scan_groups = c->ngroups;
+}
+
+void radio_p25_scan_reset(void)
+{
+	// A follower still on a set goes back to its own channel's groups
+	if (mem != NULL && trunk && scan_find(trunk_no) >= 0 && mem->trunk.cfg.groups == scan_sys[scan_find(trunk_no)].g) {
+		p25_follow_cfg_t *c = &mem->trunk.cfg;
+
+		c->ngroups = own_n;
+		__atomic_signal_fence(__ATOMIC_SEQ_CST);
+		c->groups = mem->trunk.groups;
+		if (!own_all)
+			c->flags &= (uint16_t)~P25_FOLLOW_ALL_GROUPS;
+		stats.scan_groups = own_n;
+	}
+	memset(scan_sys, 0, sizeof(scan_sys));
+}
+
+void radio_p25_scan_add(uint16_t number, const channel_t *ch)
+{
+	uint16_t sys = (uint16_t)(ch->system + 1u);
+	int i;
+
+	if (ch->kind != CODEPLUG_KIND_P25_TRUNK)
+		return;
+	i = scan_find(sys);
+	for (uint8_t k = 0; i < 0 && k < RADIO_P25_SCAN_SYSTEMS; k++)
+		if (scan_sys[k].number == 0) {
+			scan_sys[k].number = sys;
+			i = k;
+		}
+	if (i < 0 || !p25_trunk_groups(number, ch, &scan_load))
+		return;
+	scan_put((uint8_t)i, scan_load.talk_group);
+	for (uint8_t k = 0; k < scan_load.ngroups; k++)
+		scan_put((uint8_t)i, scan_load.groups[k]);
+	scan_sys[i].all = scan_sys[i].all || scan_load.follow_all;
+	scan_apply((uint8_t)i);
+}
+
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 {
 	uint8_t seq;
@@ -1128,6 +1224,13 @@ static bool begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 				trunk_seed = *m;
 				mem->trunk.cfg.mem = &trunk_seed;
 			}
+		}
+		stats.scan_groups = mem->trunk.cfg.ngroups;
+		{
+			int i = scan_find(trunk_no);	// Open25 (dev28): a zone scan's stop for the whole system
+
+			if (i >= 0)
+				scan_apply((uint8_t)i);
 		}
 		mem->trunk.cfg.lockout = tg_lockout;
 		mem->trunk.cfg.nlockout = RADIO_P25_LOCKOUTS;

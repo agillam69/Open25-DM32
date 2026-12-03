@@ -87,6 +87,7 @@ typedef struct {
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
 	uint32_t begin_ms, begin_ms_max;	// Open25 (dev26): how long the last start took (the radio task's), and the longest
+	uint32_t scan_groups;		// Open25 (dev28): the talk groups the follower listens for (a scan's system stop: all)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
 	// calls the follower missed because the radio task was inside it
@@ -121,6 +122,17 @@ uint8_t radio_p25_tg_lockouts(uint16_t out[RADIO_P25_LOCKOUTS]);
 void radio_p25_tg_hold(uint16_t tg);
 uint16_t radio_p25_tg_held(void);
 uint16_t radio_p25_tg_last(void);
+
+// Open25 (dev28): a zone scan stops once per trunked system (the first of its channels in the zone, for up to
+// RADIO_P25_SCAN_SYSTEMS systems), and that stop's follower listens for the talk groups of all the system's channels
+// scanned (found on air with dev27: six channels of one system each restarted the follower, about 1.9 s, then listened
+// about 4.7 s for their own groups only, and no call was followed in 8 minutes). Reset at a zone scan's start and end;
+// add (radio task) puts channel number's talk groups into its system's set, and into the follower at once when it runs
+// that system. The groups followed now: radio_p25_stats' scan_groups
+#define RADIO_P25_SCAN_SYSTEMS	2
+#define RADIO_P25_SCAN_GROUPS	64
+void radio_p25_scan_reset(void);
+void radio_p25_scan_add(uint16_t number, const channel_t *ch);
 
 // Transmitting on a trunked channel (radio task; docs/spec/p25-trunking.md 7). The follower's transmit side is on
 bool radio_p25_trunk_tx(void);

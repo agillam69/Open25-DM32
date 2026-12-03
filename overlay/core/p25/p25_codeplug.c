@@ -240,26 +240,59 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 static listen_list_t list_gl;
 static contact_t list_c;
 
-__attribute__((noinline)) static void list_groups(const channel_t *ch, p25_trunk_cfg_t *out)
+__attribute__((noinline)) static void list_groups(const channel_t *ch, uint16_t talk_group, uint16_t *groups,
+						   uint8_t *ngroups)
 {
 	if (ch->listen_list == 0u || !codeplug_listen_list(ch->listen_list, &list_gl)) {
 		return;
 	}
-	for (uint8_t i = 0; i < list_gl.count && i < CODEPLUG_LIST_LEN && out->ngroups < P25_CP_GROUPS_MAX; i++) {
+	for (uint8_t i = 0; i < list_gl.count && i < CODEPLUG_LIST_LEN && *ngroups < P25_CP_GROUPS_MAX; i++) {
 		if (list_gl.contacts[i] == 0u || !codeplug_contact(list_gl.contacts[i], &list_c) ||
-		    list_c.type != CONTACT_GROUP || list_c.id < 1u || list_c.id > 0xFFFFu || list_c.id == out->talk_group) {
+		    list_c.type != CONTACT_GROUP || list_c.id < 1u || list_c.id > 0xFFFFu || list_c.id == talk_group) {
 			continue;
 		}
 		bool dup = false;
-		for (uint8_t k = 0; k < out->ngroups; k++) {
-			dup = dup || out->groups[k] == (uint16_t)list_c.id;
+		for (uint8_t k = 0; k < *ngroups; k++) {
+			dup = dup || groups[k] == (uint16_t)list_c.id;
 		}
 		if (!dup) {
-			out->groups[out->ngroups++] = (uint16_t)list_c.id;
+			groups[(*ngroups)++] = (uint16_t)list_c.id;
 		}
 	}
 }
 #endif
+
+// The channel's talk group, follow-all and RX group list (p25_trunk_load's last part)
+static void trunk_groups(uint16_t number, const channel_t *ch, uint16_t *talk_group, bool *follow_all,
+			 uint16_t *groups, uint8_t *ngroups)
+{
+	uint32_t tg;
+	bool unit;
+	talk_target(ch, &tg, &unit);
+	*talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
+	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
+	int n = codeplug_tag_params(number, ch, p, 1);
+	*follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
+	*ngroups = 0;
+#if CONFIG_DMR
+	if (!*follow_all) {
+		list_groups(ch, *talk_group, groups, ngroups);
+	}
+#else
+	(void)groups;
+#endif
+}
+
+bool p25_trunk_groups(uint16_t number, const channel_t *ch, p25_trunk_groups_t *out)
+{
+	codeplug_tag_t t;
+	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !codeplug_tag_read(number, &t) || t.kind != ch->kind) {
+		return false;
+	}
+	memset(out, 0, sizeof *out);
+	trunk_groups(number, ch, &out->talk_group, &out->follow_all, out->groups, &out->ngroups);
+	return true;
+}
 
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
@@ -295,18 +328,7 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 		}
 	}
 
-	uint32_t tg;
-	bool unit;
-	talk_target(ch, &tg, &unit);
-	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
-	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
-	int n = codeplug_tag_params(number, ch, p, 1);
-	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
-#if CONFIG_DMR
-	if (!out->follow_all) {
-		list_groups(ch, out);
-	}
-#endif
+	trunk_groups(number, ch, &out->talk_group, &out->follow_all, out->groups, &out->ngroups);
 	if ((t.flags & P25_TAG_NO_FALLBACK) == 0) {
 		bool own = (t.flags & CODEPLUG_TAG_FALLBACK) != 0;
 		uint16_t fb = own ? t.fb_chan : sy.fb_chan;

@@ -137,6 +137,15 @@ typedef struct {
 // Channel number's set-up from its tag, its system and its record ch; false when it isn't a live P25 trunked channel
 // or its system is missing
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out);
+// Open25 (dev28): only the talk groups channel number follows (its talk group, follow-all, its RX group list's), without
+// reading its system: what a zone scan's one stop for that system listens for besides its own channel's. False as above
+typedef struct {
+	uint16_t talk_group;
+	bool follow_all;
+	uint8_t ngroups;
+	uint16_t groups[P25_CP_GROUPS_MAX];
+} p25_trunk_groups_t;
+bool p25_trunk_groups(uint16_t number, const channel_t *ch, p25_trunk_groups_t *out);
 #endif
 
 #endif
