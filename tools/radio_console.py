@@ -2338,6 +2338,17 @@ def selftest(a):
         v = m.Voice(False, None, Settings()["p2_mbe"] or None)
         return f"{m.__file__}, vocoder {len(v._voc(0).frame(bytes(9))[0])} samples a frame"
     check("Phase 2 decoder", p2)
+
+    def wizard():
+        import flash_wizard as W
+        mods = [W.load_mod("serial_loader"), W.load_mod("hrc7000_codec"), W.load_mod("cps_client"), W.rfoundry_cli()]
+        return ", ".join(m.__name__ for m in mods) + f"; dm32 loader model {mods[0].MODELS['dm32'].name}"
+    check("firmware wizard", wizard)
+
+    def rr():
+        import rr_client
+        return f"{rr_client.ENDPOINT} (HTTPS only)"
+    check("RadioReference download", rr)
     out = home() / "logs" / "selftest.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

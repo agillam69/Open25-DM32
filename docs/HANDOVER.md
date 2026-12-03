@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — dev25 built and green in CI on `dev/scan-dev25` (not flashed yet): trunked channels in zone scan, control channel memory per channel, talk group lockout / hold (side keys and console), Side keys tab, console Radio menu (scan options, lockouts), firmware wizard (stock or update), RadioReference download, release SETUP.md. Radio still on `trunk-dev24` with the WA DFES zones and SES patch groups. Next: flash dev25, check trunked stops in a mixed zone on air, arm Phase 2 captures.
+Last updated: 2026-12-03 — radio on `trunk-dev25` (flashed 12:00; trunked channels in zone scan, control channel memory, talk group lockout / hold checked over the debug link), codeplug with the WA DFES zones, SES patch groups and two Victorian DMR zones (receive-only conventional DMR, scanned with digital monitor); console rebuilt (Side keys tab, Radio menu, firmware wizard, RadioReference download; self test covers the wizard and the download). Next: check trunked stops in a mixed zone on air, arm Phase 2 captures, the RadioReference key.
 
 ## 1. The system at a glance
 
