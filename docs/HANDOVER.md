@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-03 — radio on `trunk-dev25` (flashed 12:00; trunked channels in zone scan, control channel memory, talk group lockout / hold checked over the debug link), codeplug with the WA DFES zones, SES patch groups and two Victorian DMR zones (receive-only conventional DMR, scanned with digital monitor); console rebuilt (Side keys tab, Radio menu, firmware wizard, RadioReference download; self test covers the wizard and the download). Next: check trunked stops in a mixed zone on air, arm Phase 2 captures, the RadioReference key.
+Last updated: 2026-12-03 — radio on `trunk-dev26` (flashed with the console's firmware wizard, update route: backup + flash worked end to end). dev26 zone scan of six trunked channels: 154 stops in 8 min, no resets (dev25's hang fixed); but stops rarely locked (18 of 154, 0.7 s when they did) and none followed a call: dev27 (built, CI green, not flashed) keeps the control channel memory per system and carries an unanswered hunt on. A trunked start costs 1470 ms (`p25.begin_ms`). Phase 2: 255 raw captures of SES TG 32301 (console keeps capturing); offline baseline: 40% of slots ISCH bad, MAC 10 ok / 91 bad, 724 voice frames.
 
 ## 1. The system at a glance
 
@@ -104,6 +104,7 @@ the system.
 | dev24 | Raw Phase 2 capture: the next Phase 2 call's first 1.5 s of tap samples kept in RAM (24 KB), read by the console (Phase 2 menu) into recordings/p2raw/ for offline demodulator tuning |
 | dev25 | Zone scan stops on P25 trunked channels (scan_trunk: 1.2 s to find the control channel, up to 3.5 s for a grant, holds on a followed call; dual watch still leaves them out); per-channel control channel memory (radio_p25 trunk_mem, p25_follow_mem_t: hunted first, taken without the identity wait for 10 min); talk group lockout (16, RAM) and hold in the follower, side key functions Lock out TG / Hold TG (KEYFN 20 / 21), debug link DL_CMD_TG 0x28 (tg_ctl.c) |
 | dev26 | Found on air with dev25: a zone scan of trunked channels hung the radio task (watchdog hang reset; crash pc resolved with the new CI symbols artifact to tune() from scan_step): a trunked channel's start holds the radio task about 1.5 s, the stop's clock was taken before it, so the scan stepped on at once and two starts back to back starved the idle task. The first poll after a step onto a trunked channel now restarts the stop's clock; `p25.begin_ms` (last, longest) in the view measures a start |
+| dev27 | Found on air with dev26: a zone scan's trunked stops each hunted the control channel list from the top and rarely locked within a stop. The control channel memory is kept per system (any channel's visit serves the others) and an unanswered hunt keeps where it got to (unverified, NAC 0) |
 
 ## 4. Console and editor features
 
@@ -134,13 +135,13 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 
 | Item | State |
 |---|---|
-| Phase 2 voice on the radio | On air 2026-12-02 (dev23, ch 78 SES EAST/CENT, site 1-9 at -103..-107 dBm): 14 SES P2 calls followed, receiver locked (18 syncs) but 117 of 158 slots had a bad ISCH (74%), 0 MAC PDUs decoded (9 RS failures), 46 voice frames played (garbled): every call ends in voice lost. Next: capture the raw 8 kHz tap during a P2 call and tune the demodulator offline (tools/p25p2 replay), and try a stronger signal |
+| Phase 2 voice on the radio | 2026-12-03: 255 raw captures (recordings/p2raw, SES TG 32301); offline replay baseline: 1369 slots, 40% ISCH bad, MAC 10 ok / 91 bad, 724 voice frames: tune the demodulator against these. Earlier: on air 2026-12-02 (dev23, ch 78 SES EAST/CENT, site 1-9 at -103..-107 dBm): 14 SES P2 calls followed, receiver locked (18 syncs) but 117 of 158 slots had a bad ISCH (74%), 0 MAC PDUs decoded (9 RS failures), 46 voice frames played (garbled): every call ends in voice lost. Next: capture the raw 8 kHz tap during a P2 call and tune the demodulator offline (tools/p25p2 replay), and try a stronger signal |
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
 | Public release | dev25 package built 2026-12-03 (release/open25-dm32-trunk-dev25.zip, not published): firmware, exe without p2mbe.dll, SETUP.md, README, FEATURES, licences; self test in an empty folder passes except the PC Phase 2 decoder (left out on purpose) |
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | dev25 (not flashed yet): right click a call, Radio > Locked-out talk groups; resent on connect |
 | RadioReference download | Built (editor Talk groups tab); untested against the live API until the application key is issued |
-| Trunked scan on air | dev25 hang fixed in dev26 (to flash and check); then bring a trunked start's ~1.5 s down (`p25.begin_ms`) |
+| Trunked scan on air | dev26: no hang (154 stops, 0 resets). dev27 to flash: stops should lock (memory per system). Then bring a trunked start's 1470 ms down (`p25.begin_ms`) |
 | DMR Tier III / Capacity Max follow | Victorian DMR systems loaded as conventional DMR channels (scan with digital monitor); following Tier III grants needs DMR system support in cpmodel |
 
 ## 7. Compared with ProScan (24.15, checked 2026-12-02)
