@@ -28,6 +28,7 @@
 #include "audio_pcm.h"
 #if CONFIG_AIR
 #include "modem/hrc7000/hrc7000_air.h"
+#include "radio/radio_tap_diag.h"
 #endif
 #include "hal_time.h"
 #include "FreeRTOS.h"
@@ -677,6 +678,35 @@ const hal_baseband_t hrc_baseband = {
 	.rx_stop = tap_stop, .tx_start = NULL, .tx_write = NULL, .tx_stop = NULL, .now_us = air_now_us,
 	.rx_time_us = tap_time,
 };
+
+// Open25 (dev31): the Phase 2 stall watch's view of the tap and its re-arm (radio_p25.c; weak there for other boards)
+HRC_FLASHFUNC bool radio_tap_diag(radio_tap_diag_t *d)
+{
+	hrc7000_air_tap_diag_t q;
+
+	if (!air_on || !AIR->tap) {
+		return false;
+	}
+	hrc7000_air_tap_diag(AIR, &q);
+	d->halves = q.halves;
+	d->overruns = q.overruns;
+	d->no_half = q.no_half;
+	d->sys_ints = q.sys_ints;
+	d->sys_stuck = q.sys_stuck;
+	d->flags = (uint8_t)((q.tap ? 1u : 0u) | (q.copy ? 2u : 0u) | (q.suspended ? 4u : 0u) | (active ? 8u : 0u));
+	d->mode = q.mode;
+	d->mask = q.mask;
+	d->list = q.list;
+	d->audio = q.audio;
+	d->sw = q.sw;
+	d->l2 = q.l2;
+	return true;
+}
+
+HRC_FLASHFUNC bool radio_tap_rearm(void)
+{
+	return air_on && AIR->tap && hrc7000_air_tap_rearm(AIR);
+}
 
 HRC_FLASHFUNC void hrc_air_stats(hrc7000_air_stats_t *st)
 {

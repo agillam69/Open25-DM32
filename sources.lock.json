@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev30",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev31",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -84,7 +84,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_p25.c": {
-      "sha256": "9434ff6080fb7fe852fad2a3bc61b4015156eb67861977c5d1b70ba789d52421",
+      "sha256": "b3839afec8d0f8381e59bb35e3381656ef06d77ba3d3a32e27ee621a2eb1482d",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
@@ -276,15 +276,19 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "5b5de94fdeeb4ff3550d102cc84bd0fd2f39cd2a0f470c8f6151a0a64530e136",
+      "sha256": "f89877940f3c29568eea37b5dcdf1972ad26b34437e68a5cf97e913b37d1f68a",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
-      "sha256": "9147c88db2f52b769b33df2e38900ef98acf58e9fffce8ae494b5cf1157705d5",
+      "sha256": "2420c95f9711e292db6de02242ce1af2830fed5de77734ca36baa29f8b5ebf80",
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
       "sha256": "b53b097582553137c681a9d09ac6cbe23ba4826f75945e82ca38b5d47eeb20d2",
+      "mode": "100644"
+    },
+    "core/radio/radio_tap_diag.h": {
+      "sha256": "12f1a7a31f71e8f7e2a070cf78e43649c32dae393687dd79d70ade89dc36b92f",
       "mode": "100644"
     },
     "core/settings/settings.h": {
@@ -336,11 +340,11 @@
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
-      "sha256": "755c6468d330f78b3f4c1135a21e1bef3b4a6c23e2bd9e23bd5dcffc1439a5eb",
+      "sha256": "ed6c1a362329f32b935054781fb33b67fb3e561a42c4d1a32bd44501da23a1b2",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.h": {
-      "sha256": "51b18b8bb3e5fd87766487eaf53e24876d9cd7ff98223dff48a036084f51879a",
+      "sha256": "c4b8db83bc27740367ef224acd083f11674de588ca316a7c6c281091aa16e25a",
       "mode": "100644"
     },
     "hal/board.h": {
@@ -356,7 +360,7 @@
       "mode": "100644"
     },
     "platform/hrc7000/dmr_glue.c": {
-      "sha256": "613bc2d3be0c650bae844533d8bc88cdcdb5e6e0dd7a1bd914fdcf5a47b10990",
+      "sha256": "c1705af5b06bf05cccb842d9ae8151b231adf16249712cf0101aff872d19859b",
       "mode": "100644"
     },
     "tests/host/Makefile": {

@@ -610,6 +610,12 @@ P2_SUM = ("on", "voice", "starts", "tap_fail", "syncs", "slots", "sf_known", "is
           "v2", "frames", "enc_frames", "mac_ok", "mac_rs", "mac_crc", "ptt", "end", "idle", "calls", "played", "drops")
 
 
+# The tap's stall watch in one line (p25p2.tap, r15-trunk-dev31): counters, the last stalled visit's tap and registers
+P2_TAP = ("stalls", "rearms", "rearm_ok", "gap_max", "stall_ms", "voice_ms", "voice_halves", "s_halves", "s_overruns",
+          "s_no_half", "s_sys_ints", "s_sys_stuck", "s_flags", "s_mode", "s_mask", "s_list", "s_audio", "s_sw", "s_l2",
+          "a_flags", "a_mode", "a_mask", "a_audio", "a_l2")
+
+
 def p2_sum(text):
     """p25p2.sum as a dict, {} when absent"""
     try:
@@ -636,6 +642,7 @@ class TrunkLog:
         self.call_t = None
         self.call_frames = None
         self.call_p2 = {}
+        self.call_tap = ""
         self.write("log started")
 
     def write(self, text):
@@ -668,9 +675,13 @@ class TrunkLog:
                                   f"{d['v4']}+{d['v2']} frames {d['frames']} enc {d['enc_frames']} played {d['played']} "
                                   f"mac {d['mac_ok']}/{d['mac_ok'] + d['mac_rs'] + d['mac_crc']} ptt {d['ptt']} "
                                   f"end {d['end']} tap_fail {d['tap_fail']}")
+                        tap = str(v.get("p25p2.tap") or "")
+                        if tap and tap != self.call_tap:  # dev31: the stall watch saw this visit
+                            extra += " tap " + " ".join(f"{k}={x}" for k, x in zip(P2_TAP, tap.split(",")))
                 if cur["p25t.state"] == "3":
                     self.call_frames = cur["p25v.frames"]
                     self.call_p2 = p2_sum(v.get("p25p2.sum"))
+                    self.call_tap = str(v.get("p25p2.tap") or "")
                 self.write(f"{st}{extra}")
             if cur["p25t.cc_hz"] != last["p25t.cc_hz"] or cur["p25t.site"] != last["p25t.site"]:
                 self.write(f"control channel {int(cur['p25t.cc_hz'] or 0) / 1e6:.5f} site {v.get('p25t.rfss')}-"

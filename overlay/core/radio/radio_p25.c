@@ -481,6 +481,19 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 #define P2_AHEAD	6	// handed to the voice path ahead of its playing, at most
 #define P2_FRAME_MS	20
 #define P2_TAIL_MS	200	// no frame for this long after the last: the voice path's call ends
+#define P2_STALL_MS	100	// Open25 (dev31): no samples for this long on a visit: the tap is stalled (a half is 32 ms)
+
+// Open25 (dev31): the platform's tap view and re-arm (platform/hrc7000/dmr_glue.c); none elsewhere
+__attribute__((weak)) bool radio_tap_diag(radio_tap_diag_t *d)
+{
+	(void)d;
+	return false;
+}
+
+__attribute__((weak)) bool radio_tap_rearm(void)
+{
+	return false;
+}
 
 static void count(const p25_engine_view_t *ev);
 
@@ -494,6 +507,11 @@ static struct {
 	uint8_t fh, ft;
 	uint8_t tokens;
 	uint32_t t_tok, t_frame;
+	// Open25 (dev31): the stall watch. t_start: the visit's start; t_samp: the last samples (or re-arm); t_poll: the
+	// last poll; voice_ms, voice_halves: the first voice frame's time and the tap's halves then
+	uint32_t t_start, t_samp, t_poll, voice_ms, voice_halves;
+	bool stalled, rearm_wait;
+	radio_tap_diag_t at_start;
 	p25_engine_cfg_t cfg;	// the engine's, to open it again
 	p25_engine_hooks_t hooks;
 	radio_p25_p2_stats_t st;
@@ -650,6 +668,11 @@ static bool p2_start(p25_mem_t *m, uint8_t slot)
 	p2.voice = p2.heard = false;
 	p2.tokens = P2_AHEAD;
 	p2.t_tok = hal_millis();
+	p2.t_start = p2.t_samp = p2.t_poll = p2.t_tok;
+	p2.voice_ms = p2.voice_halves = 0;
+	p2.stalled = p2.rearm_wait = false;
+	if (!radio_tap_diag(&p2.at_start))
+		memset(&p2.at_start, 0, sizeof(p2.at_start));
 	ambeVoiceStart();
 	p2.on = true;
 	if (p2raw.state == P2_RAW_ARMED) {	// dev24: this visit's samples captured
@@ -724,6 +747,33 @@ static void p2_poll(uint32_t now)
 				p2raw.state = P2_RAW_DONE;
 		}
 		p25p2_rx_feed(&p2.rx, p2.buf, n);
+		p2.t_samp = now;
+		if (p2.rearm_wait) {
+			p2.st.rearm_ok++;
+			p2.rearm_wait = false;
+		}
+	}
+	// Open25 (dev31): the stall watch. Samples stopped for P2_STALL_MS: the tap and the chip as they are now, once a
+	// visit, then the copy set-up written again (every P2_STALL_MS while they stay away)
+	if (now - p2.t_poll > p2.st.gap_max)
+		p2.st.gap_max = now - p2.t_poll;
+	p2.t_poll = now;
+	if (now - p2.t_samp >= P2_STALL_MS) {
+		if (!p2.stalled) {
+			p2.stalled = true;
+			p2.st.stalls++;
+			p2.st.stall_ms = now - p2.t_start;
+			p2.st.voice_ms = p2.voice_ms;
+			p2.st.voice_halves = p2.voice_halves;
+			p2.st.at_start = p2.at_start;
+			if (!radio_tap_diag(&p2.st.at_stall))
+				memset(&p2.st.at_stall, 0, sizeof(p2.st.at_stall));
+		}
+		if (radio_tap_rearm()) {
+			p2.st.rearms++;
+			p2.rearm_wait = true;
+		}
+		p2.t_samp = now;
 	}
 	uint32_t steps = (now - p2.t_tok) / P2_FRAME_MS;
 
@@ -737,6 +787,12 @@ static void p2_poll(uint32_t now)
 				s->begin(NULL, s->ctx);
 			p2.voice = true;
 			p2.st.calls++;
+			if (!p2.voice_ms) {
+				radio_tap_diag_t d;
+
+				p2.voice_ms = now - p2.t_start ? now - p2.t_start : 1;
+				p2.voice_halves = radio_tap_diag(&d) ? d.halves : 0;
+			}
 		}
 		s->frame(p2.fifo[p2.ft & (P2_FIFO - 1)], s->ctx);
 		p2.ft++;

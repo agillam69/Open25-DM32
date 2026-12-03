@@ -43,6 +43,19 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 			(unsigned)q.duid_bad, (unsigned)q.v4, (unsigned)q.v2, (unsigned)q.frames, (unsigned)q.enc_frames,
 			(unsigned)q.mac_ok, (unsigned)q.mac_rs, (unsigned)q.mac_crc, (unsigned)q.ptt, (unsigned)q.end,
 			(unsigned)q.idle, (unsigned)q.calls, (unsigned)q.played, (unsigned)q.drops);
+		// Open25 (dev31): the tap's stall watch, the last stalled visit. Order (registers in hex):
+		// stalls,rearms,rearm_ok,gap_max,stall_ms,voice_ms,voice_halves, at the stall: halves,overruns,no_half,
+		// sys_ints,sys_stuck,flags,mode,mask,list,audio,sw,l2, at the start: flags,mode,mask,audio,l2
+		const radio_tap_diag_t *s = &q.at_stall, *a = &q.at_start;
+
+		dl_text(t, "p25p2.tap=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x
+",
+			(unsigned)q.stalls, (unsigned)q.rearms, (unsigned)q.rearm_ok, (unsigned)q.gap_max,
+			(unsigned)q.stall_ms, (unsigned)q.voice_ms, (unsigned)q.voice_halves, (unsigned)s->halves,
+			(unsigned)s->overruns, (unsigned)s->no_half, (unsigned)s->sys_ints, (unsigned)s->sys_stuck,
+			(unsigned)s->flags, (unsigned)s->mode, (unsigned)s->mask, (unsigned)s->list, (unsigned)s->audio,
+			(unsigned)s->sw, (unsigned)s->l2, (unsigned)a->flags, (unsigned)a->mode, (unsigned)a->mask,
+			(unsigned)a->audio, (unsigned)a->l2);
 	}
 #endif
 #if CONFIG_IMBE
