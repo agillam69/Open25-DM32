@@ -399,6 +399,10 @@
       "sha256": "50fce5c42791a30aa1c75c6727ec5d968271787add85a118d47c27e7997c865a",
       "mode": "100644"
     },
+    "tests/host/keyassignTest.c": {
+      "sha256": "67520d701098d75a0fbce7ef373e70605607ed0d75b5e353e1a2c51c8f885d1a",
+      "mode": "100644"
+    },
     "tests/host/mbeTest.c": {
       "sha256": "b60e5c33075bc051592fb610995ed8a9266bf2b759095ccdfa1aacc4f314bb25",
       "mode": "100644"

@@ -49,6 +49,9 @@ def home():
 
 CMD_SPK_TAP = 0x25
 CMD_P25_MOT = 0x27     # Motorola grants switch (r15-trunk-dev13+): op 0 status, 1 on, 2 off
+CMD_TG = 0x28          # talk group lockout and hold (r15-trunk-dev25+, tg_ctl.h): op, tg u16 ->
+                       # status, held u16, last u16, n u8, n x tg u16
+TG_LIST, TG_LOCK, TG_UNLOCK, TG_CLEAR, TG_HOLD, TG_RELEASE = range(6)
 TAP_START, TAP_READ, TAP_STOP = 1, 2, 3
 TAP_REC = 4 + 2 + 1 + 80
 RATE = 8000
@@ -272,6 +275,8 @@ SETTINGS = {
     "scale": 0, "screen": "normal", "keypad": True, "history": True, "on_top": False,
     # Phase 2
     "p2_on": False, "p2_both": False, "p2_mbe": "",
+    # Trunking (dev25): talk groups locked out on the radio, sent again each time it connects (it keeps them in RAM)
+    "tg_lockouts": "",
 }
 SCREEN_EVERY = {"normal": 0.4, "slow": 2.0, "off": None}
 
@@ -767,6 +772,7 @@ class Link(threading.Thread):
         self.next_patch = 0.0
         self.patches = {}
         self.mot_enable()
+        self.tg_sync()
         while not self.stop.is_set():
             while not self.keys.empty():
                 item = self.keys.get_nowait()
@@ -997,8 +1003,42 @@ class Link(threading.Thread):
         except OSError as e:
             self.say(p2=f"raw capture not saved: {e}")
 
+    # --- dev25: talk group lockout and hold (tg_ctl.h) ---
+
+    def tg_request(self, op, tg=0):
+        """One DL_CMD_TG operation; the radio's state after it: (held, last, [locked out]), or None (older firmware)"""
+        try:
+            _, r = self.dl.request(CMD_TG, struct.pack("<BH", op, tg))
+        except self.rd.DebugLinkError:
+            return None
+        held, last, n = struct.unpack_from("<HHB", r, 1)
+        return held, last, list(struct.unpack_from(f"<{n}H", r, 6))
+
+    def tg_sync(self):
+        """On connect: the console's lockout list into the radio (which forgets it when switched off)"""
+        tgs = [int(x) for x in str(self.settings.get("tg_lockouts", "")).split(",") if x.strip().isdigit()]
+        if self.tg_request(TG_CLEAR) is None:
+            return
+        for tg in tgs:
+            self.tg_request(TG_LOCK, tg)
+        if tgs:
+            self.say(audio=f"{len(tgs)} talk group(s) locked out on the radio")
+
+    def tg_command(self, op, tg):
+        st = self.tg_request(op, tg)
+        if st is None:
+            self.say(audio="talk group lockout / hold needs firmware r15-trunk-dev25 or later")
+            return
+        held, _, locked = st
+        self.say(tg_state=(held, locked))
+        if self.log:
+            self.log.write(f"TG op {op} {tg}: held {held}, locked out {locked}")
+
     def command(self, what, arg=None):
         d = self.dl
+        if what == "tg":
+            self.tg_command(*arg)
+            return
         if what == "p2raw_arm":
             try:
                 d.request(0x26, bytes([4]))
@@ -1426,6 +1466,12 @@ class Console:
         if tg:
             m.add_command(label=f"Add talk group {tg} to the codeplug...", command=self.add_call_tg)
             m.add_separator()
+            locked = int(tg) in self.tg_locked()
+            m.add_command(label=f"Let talk group {tg} back in" if locked else f"Lock out talk group {tg}",
+                          command=lambda: self.tg_lockout(int(tg), not locked))
+            m.add_command(label=f"Hold on talk group {tg}", command=lambda: self.tg_op(TG_HOLD, int(tg)))
+            m.add_command(label="Release the hold", command=lambda: self.tg_op(TG_RELEASE, 0))
+            m.add_separator()
             m.add_command(label=f"Always record talk group {tg}", command=lambda: self.rec_rule("tg", tg, True))
             m.add_command(label=f"Never record talk group {tg}", command=lambda: self.rec_rule("tg", tg, False))
         ch = self.hist.set(iid, "ch")
@@ -1464,6 +1510,23 @@ class Console:
             st["rec_on"] = True
         st.save()
         self.app.apply_settings()
+
+    # dev25: talk group lockout and hold (the radio keeps them; the lockouts are also saved here and sent on connect)
+    def tg_locked(self):
+        return [int(x) for x in str(self.settings.get("tg_lockouts", "")).split(",") if x.strip().isdigit()]
+
+    def tg_lockout(self, tg, on):
+        tgs = [x for x in self.tg_locked() if x != tg] + ([tg] if on else [])
+        self.settings["tg_lockouts"] = ",".join(str(x) for x in tgs)
+        self.settings.save()
+        self.tg_op(TG_LOCK if on else TG_UNLOCK, tg)
+        self.playl.configure(text=f"talk group {tg} " + ("locked out" if on else "back in"), fg=DIM)
+
+    def tg_op(self, op, tg):
+        if not self.link:
+            self.playl.configure(text="connect to the radio first", fg=DIM)
+            return
+        self.link.keys.put(("cmd", "tg", (op, tg)))
 
     def add_call_tg(self):
         sel = self.hist.selection()
@@ -1737,6 +1800,10 @@ class Console:
             self.recl.configure(text=kv["rec"], fg=BAD)
         if "p2" in kv:
             self.p2l.configure(text="Phase 2: " + kv["p2"])
+        if "tg_state" in kv:
+            held, locked = kv["tg_state"]
+            self.audiol.configure(text=(f"holding TG {held}" if held else "no talk group held") +
+                                  (f"; locked out: {', '.join(str(x) for x in locked)}" if locked else ""))
         self.scan_show(kv)
         if "found" in kv:
             hits = kv["found"]
