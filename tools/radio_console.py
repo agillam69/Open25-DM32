@@ -277,6 +277,8 @@ SETTINGS = {
     "p2_on": False, "p2_both": False, "p2_mbe": "",
     # Trunking (dev25): talk groups locked out on the radio, sent again each time it connects (it keeps them in RAM)
     "tg_lockouts": "",
+    # Phase 2 (dev25 console): capture the raw signal of every Phase 2 call (armed again after each)
+    "p2raw_auto": False,
 }
 SCREEN_EVERY = {"normal": 0.4, "slow": 2.0, "off": None}
 
@@ -834,6 +836,8 @@ class Link(threading.Thread):
         self.patches = {}
         self.mot_enable()
         self.tg_sync()
+        if self.settings.get("p2raw_auto"):
+            self.command("p2raw_arm")
         while not self.stop.is_set():
             while not self.keys.empty():
                 item = self.keys.get_nowait()
@@ -1026,7 +1030,9 @@ class Link(threading.Thread):
             self.p2raw = None
             self.say(p2="raw capture: this firmware has none (needs r15-trunk-dev24)")
             return
-        state, n, slot, wacn, sysid, nac, hz, tg = struct.unpack_from("<BHBIHHIH", r, 1)
+        # The reply after its status byte (p2_tap.h P2_TAP_RAW): state, n, slot, wacn, sysid, nac, voice_hz, tg,
+        # offset u32, count u8, then count samples
+        state, n, slot, wacn, sysid, nac, hz, tg = struct.unpack_from("<BHBIHHIH", r, 0)
         if state != 3:
             if state != cap.get("state"):
                 cap["state"] = state
@@ -1036,11 +1042,17 @@ class Link(threading.Thread):
         samples = []
         while len(samples) < n:
             _, r = self.dl.request(0x26, bytes([5]) + struct.pack("<I", len(samples)))
-            count = r[23]
+            count = r[22]
             if not count:
                 break
-            samples += struct.unpack_from(f"<{count}h", r, 24)
+            samples += struct.unpack_from(f"<{count}h", r, 23)
         self.p2raw = None
+        if self.settings.get("p2raw_auto"):         # keep capturing: armed again for the next Phase 2 call
+            try:
+                self.dl.request(0x26, bytes([4]))
+                self.p2raw = {"t": 0.0, "state": None}
+            except self.rd.DebugLinkError:
+                pass
         try:
             import json
             import wave
@@ -1395,6 +1407,9 @@ class Console:
         p.add_command(label="Phase 2 options...", command=lambda: SettingsDialog(self.app, "Phase 2"))
         p.add_separator()
         p.add_command(label="Capture raw Phase 2 signal (next call)", command=self.p2raw_arm)
+        self.p2auto_var = tk.BooleanVar(value=st.get("p2raw_auto", False))
+        p.add_checkbutton(label="Keep capturing every Phase 2 call", variable=self.p2auto_var,
+                          command=self.p2raw_auto)
         bar.add_cascade(label="Phase 2", menu=p)
         c = tk.Menu(bar, tearoff=0)
         c.add_command(label="Codeplug editor...", command=lambda: self.app.codeplug(self))
@@ -1429,6 +1444,12 @@ class Console:
                 del tgs[i]
         tk.Button(win, text="Let the selected back in", command=unlock).pack(side="left", padx=8, pady=8)
         tk.Button(win, text="Close", command=win.destroy).pack(side="right", padx=8, pady=8)
+
+    def p2raw_auto(self):
+        self.settings["p2raw_auto"] = bool(self.p2auto_var.get())
+        self.settings.save()
+        if self.settings["p2raw_auto"]:
+            self.p2raw_arm()
 
     def p2raw_arm(self):
         """dev24: the radio keeps the first 1.5 s of raw samples of the next Phase 2 call; saved in recordings/p2raw"""
