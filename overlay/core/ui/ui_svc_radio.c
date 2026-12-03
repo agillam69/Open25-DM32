@@ -606,4 +606,27 @@ bool ui_svc_p25t_set_option(uint8_t bit, bool on)
 	radio_req_reload();	// the follower starts again with the system's new options
 	return true;
 }
+
+uint16_t ui_svc_tg_lockout_last(bool *on)
+{
+	uint16_t tg = radio_p25_tg_last();
+
+	*on = false;
+	if (!tg)
+		return 0;
+	*on = !radio_p25_tg_locked(tg);
+	return radio_p25_tg_lockout(tg, *on) ? tg : 0;
+}
+
+uint16_t ui_svc_tg_hold_last(bool *on)
+{
+	uint16_t tg = radio_p25_tg_held() ? radio_p25_tg_held() : radio_p25_tg_last();
+
+	*on = false;
+	if (!tg)
+		return 0;
+	*on = radio_p25_tg_held() != tg;
+	radio_p25_tg_hold(*on ? tg : 0u);
+	return tg;
+}
 #endif

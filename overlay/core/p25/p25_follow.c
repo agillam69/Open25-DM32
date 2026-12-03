@@ -277,12 +277,40 @@ static bool group_listed(const p25_follow_t *f, uint16_t tg)
 	return false;
 }
 
+// Open25 (dev25): a talk group locked out by the user
+static bool locked_out(const p25_follow_cfg_t *c, uint16_t tg)
+{
+	for (uint8_t i = 0; c->lockout && i < c->nlockout; i++)
+		if (c->lockout[i] == tg)
+			return true;
+	return false;
+}
+
+// Open25 (dev25): tg is the held talk group, or a Motorola supergroup carrying it
+static bool is_held(uint16_t tg, uint16_t held)
+{
+	uint16_t mem[P25_MOT_MEMBERS];
+	uint8_t n;
+
+	if (tg == held)
+		return true;
+	n = p25_tsbk_patch_members(tg, mem);
+	for (uint8_t k = 0; k < n; k++)
+		if (mem[k] == held)
+			return true;
+	return false;
+}
+
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
 
 	if (!tg)
 		return false;
+	if (locked_out(c, tg))
+		return false;
+	if (c->hold_only && *c->hold_only)
+		return is_held(tg, *c->hold_only);
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return tg == f->hold_tg;
 	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group)

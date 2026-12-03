@@ -118,6 +118,11 @@ static struct {
 static uint8_t trunk_mem_next;
 static uint16_t trunk_no;		// the trunked channel running
 static p25_follow_mem_t trunk_seed;	// cfg.mem of the follower running (kept until it ends)
+// Open25 (dev25): talk groups locked out and the one held, for every trunked channel (RAM: until the radio is off;
+// the console sends its list again when it connects). Written by the UI and debug link tasks, read by the follower:
+// one 16-bit store each
+static volatile uint16_t tg_lockout[RADIO_P25_LOCKOUTS];
+static volatile uint16_t tg_hold;
 
 static p25_follow_mem_t *trunk_mem_find(uint16_t number)
 {
@@ -836,6 +841,76 @@ static void trunk_service(p25_mem_t *m)
 		nogo_keep(t);
 }
 
+bool radio_p25_tg_lockout(uint16_t tg, bool on)
+{
+	uint8_t free_at = RADIO_P25_LOCKOUTS;
+
+	if (!tg)
+		return false;
+	for (uint8_t i = 0; i < RADIO_P25_LOCKOUTS; i++) {
+		if (tg_lockout[i] == tg) {
+			if (!on)
+				tg_lockout[i] = 0;
+			return true;
+		}
+		if (!tg_lockout[i] && free_at == RADIO_P25_LOCKOUTS)
+			free_at = i;
+	}
+	if (!on)
+		return true;
+	if (free_at == RADIO_P25_LOCKOUTS)
+		return false;
+	tg_lockout[free_at] = tg;
+	if (tg_hold == tg)
+		tg_hold = 0;
+	return true;
+}
+
+bool radio_p25_tg_locked(uint16_t tg)
+{
+	for (uint8_t i = 0; tg && i < RADIO_P25_LOCKOUTS; i++)
+		if (tg_lockout[i] == tg)
+			return true;
+	return false;
+}
+
+void radio_p25_tg_clear_lockouts(void)
+{
+	for (uint8_t i = 0; i < RADIO_P25_LOCKOUTS; i++)
+		tg_lockout[i] = 0;
+}
+
+uint8_t radio_p25_tg_lockouts(uint16_t out[RADIO_P25_LOCKOUTS])
+{
+	uint8_t n = 0;
+
+	for (uint8_t i = 0; i < RADIO_P25_LOCKOUTS; i++) {
+		uint16_t tg = tg_lockout[i];
+
+		if (tg)
+			out[n++] = tg;
+	}
+	return n;
+}
+
+void radio_p25_tg_hold(uint16_t tg)
+{
+	tg_hold = tg;
+}
+
+uint16_t radio_p25_tg_held(void)
+{
+	return tg_hold;
+}
+
+uint16_t radio_p25_tg_last(void)
+{
+	radio_p25_trunk_view_t v;
+
+	radio_p25_trunk_view(&v);
+	return v.v.unit_call ? 0 : v.v.tg;
+}
+
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
 {
 	uint8_t seq;
@@ -1034,6 +1109,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 				mem->trunk.cfg.mem = &trunk_seed;
 			}
 		}
+		mem->trunk.cfg.lockout = tg_lockout;
+		mem->trunk.cfg.nlockout = RADIO_P25_LOCKOUTS;
+		mem->trunk.cfg.hold_only = &tg_hold;
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif

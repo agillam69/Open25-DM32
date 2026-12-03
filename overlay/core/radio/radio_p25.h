@@ -109,6 +109,17 @@ typedef struct {
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
+// Open25 (dev25): talk group lockout and hold for the trunked channels (any task; RAM until the radio is off). Lockout:
+// never followed, Follow all included; false when the list is full. Hold: only that talk group (or a patch carrying it)
+// is followed, 0 none. Last: the group call followed now or last (0 none)
+#define RADIO_P25_LOCKOUTS	16
+bool radio_p25_tg_lockout(uint16_t tg, bool on);
+bool radio_p25_tg_locked(uint16_t tg);
+void radio_p25_tg_clear_lockouts(void);
+uint8_t radio_p25_tg_lockouts(uint16_t out[RADIO_P25_LOCKOUTS]);
+void radio_p25_tg_hold(uint16_t tg);
+uint16_t radio_p25_tg_held(void);
+uint16_t radio_p25_tg_last(void);
 
 // Transmitting on a trunked channel (radio task; docs/spec/p25-trunking.md 7). The follower's transmit side is on
 bool radio_p25_trunk_tx(void);

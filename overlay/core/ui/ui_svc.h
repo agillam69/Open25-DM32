@@ -93,6 +93,11 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v);
 // channel). Weak defaults in ui_svc_stub.c (none: -1 / false)
 int ui_svc_p25t_option(uint8_t bit);
 bool ui_svc_p25t_set_option(uint8_t bit, bool on);
+// Open25 (dev25): the side key functions Lock out TG and Hold TG: the trunked call followed now or last, its talk group
+// locked out (or back in) / held (or released). The talk group acted on, 0 when there is none; *on: locked out / held
+// now. Weak defaults in ui_svc_stub.c (0)
+uint16_t ui_svc_tg_lockout_last(bool *on);
+uint16_t ui_svc_tg_hold_last(bool *on);
 bool ui_svc_hear_all(bool on);
 bool ui_svc_privacy(bool on);			// false also when there is no key: the UI says how to add one
 bool ui_svc_monitor(bool on);			// FM monitor latch

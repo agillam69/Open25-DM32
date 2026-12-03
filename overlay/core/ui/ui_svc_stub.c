@@ -13,6 +13,8 @@ WEAK uint32_t ui_svc_feat_voice(void) { return 0; }
 // Open25 (dev22): no trunked system here (ui_svc_radio.c has the radio's)
 WEAK int ui_svc_p25t_option(uint8_t bit) { (void)bit; return -1; }
 WEAK bool ui_svc_p25t_set_option(uint8_t bit, bool on) { (void)bit; (void)on; return false; }
+WEAK uint16_t ui_svc_tg_lockout_last(bool *on) { *on = false; return 0; }
+WEAK uint16_t ui_svc_tg_hold_last(bool *on) { *on = false; return 0; }
 WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }
 WEAK void ui_svc_name_get(uint8_t which, char out[17]) { (void)which; out[0] = '\0'; }
 WEAK bool ui_svc_name_set(uint8_t which, const char *text) { (void)which; (void)text; return false; }

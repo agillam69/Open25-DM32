@@ -105,6 +105,12 @@ typedef struct {
 	uint32_t linger_ms;	// Open25: after a group call's terminator, stay on its voice channel this long for the
 				// next transmission (a conversation keeps its channel); 0: back at once
 	const struct p25_follow_mem_s *mem;	// Open25 (dev25): what a last visit learned (p25_follow_memory), NULL none
+	// Open25 (dev25): talk groups locked out (never followed, Follow all included: 0 entries are free), and a talk
+	// group held (only it, or a patch carrying it, is followed while *hold_only isn't 0). The caller's, changed by
+	// other tasks while the follower runs: each entry is one 16-bit store
+	const volatile uint16_t *lockout;
+	uint8_t nlockout;
+	const volatile uint16_t *hold_only;
 } p25_follow_cfg_t;
 
 // Open25 (dev25): what the follower learned of a system on one visit, carried to the next one on the same channel
