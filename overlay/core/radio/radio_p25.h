@@ -86,6 +86,7 @@ typedef struct {
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
+	uint32_t begin_ms, begin_ms_max;	// Open25 (dev26): how long the last start took (the radio task's), and the longest
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
 	// calls the follower missed because the radio task was inside it

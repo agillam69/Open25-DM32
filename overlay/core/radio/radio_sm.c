@@ -4192,6 +4192,14 @@ static bool scan_listens(const channel_t *ch, uint16_t number)
 	return true;
 }
 
+#if CONFIG_P25_TRUNK
+// Open25 (dev26): a step onto a trunked channel. Its tune starts the follower, which holds the radio task for a second
+// or more (found on air with dev25: the stop's clock, taken before that, had its dwell used up at the first poll, the
+// scan stepped straight on to the next trunked stop, and two of those back to back kept the idle task, which feeds the
+// watchdog, from running for 3 s: a hang reset). The first poll after such a step starts the stop's clock again
+static bool scan_retime;
+#endif
+
 // The listen time per stop with nothing heard (the setting; a trunked stop has its own)
 static uint16_t scan_dwell(const radio_sm_t *sm)
 {
@@ -4696,6 +4704,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 		}
 		set_channel(sm, (uint16_t)pos, &ch);
 		tune(sm, now_ms);
+#if CONFIG_P25_TRUNK
+		scan_retime = ch.kind == CODEPLUG_KIND_P25_TRUNK;
+#endif
 	}
 	scan_tuned(sc, now_ms);
 	scan_publish(sm);
@@ -5026,6 +5037,14 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	}
 #endif
 	scan_pause(sc, sm->view.monitor, now_ms);
+#if CONFIG_P25_TRUNK
+	if (scan_retime) {
+		scan_retime = false;
+		scan_tuned(sc, now_ms);	// this poll's time: after the tune that started the follower
+		scan_publish(sm);
+		return;
+	}
+#endif
 	bool dmr = sm->view.ch.mode == RADIO_MODE_DMR;
 	bool air = air_mode(sm->view.ch.mode);
 	bool carrier = carrier_heard(sm, st->noise);

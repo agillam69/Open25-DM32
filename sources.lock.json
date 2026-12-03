@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev25",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev26",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -84,7 +84,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_p25.c": {
-      "sha256": "554c2ab7fa5e8c79d51966d23a1d75b32a0efc3682d9e09c642587a1979528ab",
+      "sha256": "3f426bcf91731a147fbb91ac3d9b04cac89f725d98ff0cc002fe3573f2fdbe0d",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
@@ -276,15 +276,15 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "59f6dcb8410092514979ad4fa329281686aa8e25c15db435500324cf3833843e",
+      "sha256": "29dbe977529f63ed45e0e46d649551cae11909b12fc1f3220cc2deecf2ee011e",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
-      "sha256": "289785a9ad0923dbbd75eb9f1e9a741f5cbc8df39b150dc2f2a2b26f45f97b79",
+      "sha256": "852cd0417c0be97bc5a03c5bdc0d23a2d49015c45e56d67577b0aecce0ce692d",
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "2f0e770824242445140288d39584ad6fd57674b6db56f4c3830b25919108c850",
+      "sha256": "14c912eb1fd484de7d1786d6ce01a323faf339010b896ed256172fe9dca4e055",
       "mode": "100644"
     },
     "core/settings/settings.h": {
@@ -476,7 +476,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "061d5868eb5a5361742e08b16d79f2fd9d04572a7349f869889fa132dcb50391",
+      "sha256": "d18281d3abcb23b5561559a77e3d24185e561f4ddd93b69e29cfd07feb4e10ed",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {

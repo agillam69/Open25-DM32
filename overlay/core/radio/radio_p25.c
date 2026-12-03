@@ -1068,7 +1068,21 @@ static bool stored_params_valid(const channel_t *ch, uint16_t number)
 	return true;
 }
 
+static bool begin(const channel_t *ch, uint16_t number, uint32_t own_id);
+
 bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
+{
+	uint32_t t_begin = hal_millis();
+	bool ok = begin(ch, number, own_id);
+
+	stats.begin_ms = hal_millis() - t_begin;
+	if (stats.begin_ms > stats.begin_ms_max)
+		stats.begin_ms_max = stats.begin_ms;
+	return ok;
+}
+
+// radio_p25_begin's work (timed above)
+static bool begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 {
 	p25_engine_cfg_t cfg;
 	static const p25_engine_hooks_t no_voice;
