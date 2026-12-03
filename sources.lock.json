@@ -480,7 +480,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "54f0ba9b21e30708f38788f8967d54692fef26e7556e2133952b1c438f3954fa",
+      "sha256": "b3cc62d0a27b8fe8492197f68ae98aa8e277b349e270a637a0bb8c4e7a71ec08",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {
