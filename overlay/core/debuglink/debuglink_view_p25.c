@@ -46,16 +46,15 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 		// Open25 (dev31): the tap's stall watch, the last stalled visit. Order (registers in hex):
 		// stalls,rearms,rearm_ok,gap_max,stall_ms,voice_ms,voice_halves, at the stall: halves,overruns,no_half,
 		// sys_ints,sys_stuck,flags,mode,mask,list,audio,sw,l2, at the start: flags,mode,mask,audio,l2
-		const radio_tap_diag_t *s = &q.at_stall, *a = &q.at_start;
+		const radio_tap_diag_t *ts = &q.at_stall, *ta = &q.at_start;
 
-		dl_text(t, "p25p2.tap=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x
-",
+		dl_text(t, "p25p2.tap=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x\n",
 			(unsigned)q.stalls, (unsigned)q.rearms, (unsigned)q.rearm_ok, (unsigned)q.gap_max,
-			(unsigned)q.stall_ms, (unsigned)q.voice_ms, (unsigned)q.voice_halves, (unsigned)s->halves,
-			(unsigned)s->overruns, (unsigned)s->no_half, (unsigned)s->sys_ints, (unsigned)s->sys_stuck,
-			(unsigned)s->flags, (unsigned)s->mode, (unsigned)s->mask, (unsigned)s->list, (unsigned)s->audio,
-			(unsigned)s->sw, (unsigned)s->l2, (unsigned)a->flags, (unsigned)a->mode, (unsigned)a->mask,
-			(unsigned)a->audio, (unsigned)a->l2);
+			(unsigned)q.stall_ms, (unsigned)q.voice_ms, (unsigned)q.voice_halves, (unsigned)ts->halves,
+			(unsigned)ts->overruns, (unsigned)ts->no_half, (unsigned)ts->sys_ints, (unsigned)ts->sys_stuck,
+			(unsigned)ts->flags, (unsigned)ts->mode, (unsigned)ts->mask, (unsigned)ts->list, (unsigned)ts->audio,
+			(unsigned)ts->sw, (unsigned)ts->l2, (unsigned)ta->flags, (unsigned)ta->mode, (unsigned)ta->mask,
+			(unsigned)ta->audio, (unsigned)ta->l2);
 	}
 #endif
 #if CONFIG_IMBE
