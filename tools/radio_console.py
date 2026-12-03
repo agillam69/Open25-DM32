@@ -1355,6 +1355,7 @@ class Console:
         bar = tk.Menu(self.win)
         m = tk.Menu(bar, tearoff=0)
         m.add_command(label="Settings...", command=lambda: SettingsDialog(self.app))
+        m.add_command(label="Install or update firmware...", command=lambda: self.app.firmware_wizard(self))
         m.add_separator()
         m.add_command(label="Open recordings folder", command=lambda: open_path(self.settings.rec_dir()))
         m.add_command(label="Open logs folder", command=lambda: open_path(home() / "logs"))
@@ -2210,6 +2211,29 @@ class App:
         ed.on_open = lambda: self._pending_add(ed)
         self._editor = ed
         return ed
+
+    def firmware_wizard(self, console):
+        """dev25: install (from stock) or update the firmware, step by step (tools/flash_wizard.py)"""
+        try:
+            import flash_wizard
+        except Exception as e:              # noqa: BLE001
+            console.playl.configure(text=f"firmware wizard not available: {e}", fg=BAD)
+            return
+
+        def before(port):
+            held = [c for c in self.consoles if c.link and c.link.port == port]
+            for c in held:
+                c.disconnect()
+                c.linkl.configure(text=f"{port}: the firmware wizard has it", fg=DIM)
+            self._wiz_released = held
+            return True
+
+        def after(port):
+            held, self._wiz_released = getattr(self, "_wiz_released", []), []
+            for c in held:
+                if c.win.winfo_exists() and not c.link:
+                    self.root.after(8000, c.connect)    # the radio restarts after a flash
+        flash_wizard.Wizard(self.root, console.port(), str(home()), (before, after))
 
     def codeplug(self, console, read=False):
         ed = self.editor(console)

@@ -35,6 +35,10 @@ def main():
            # the codeplug editor (Codeplug menu) and RadioFoundry's cps_client, which it runs in this process
            "--paths", str(HERE), "--hidden-import", "codeplug_editor", "--hidden-import", "cpmodel",
            "--hidden-import", "cps_client",
+           # dev25: the firmware wizard (Console > Install or update firmware): RadioFoundry's flasher (the whole
+           # rfoundry package and its codec maps), the bootloader route (serial_loader) and the codec merge
+           "--hidden-import", "flash_wizard", "--hidden-import", "serial_loader", "--hidden-import", "hrc7000_codec",
+           "--collect-submodules", "rfoundry",
            # rfoundry_debug decodes screenshots with stub/stubtool.py's LZ4, imported when first needed
            "--paths", str(Path(a.rfoundry_tools).parent / "stub"), "--hidden-import", "stubtool", "--collect-data", "rfoundry",
            "--hidden-import", "serial.tools.list_ports", "--hidden-import", "sounddevice", "--hidden-import", "numpy",
