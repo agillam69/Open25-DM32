@@ -62,9 +62,12 @@ Then **Write to radio**: the editor backs the radio up first, writes, and checks
 
 ## 4. Scan
 
-- A zone can mix FM, P25 conventional and **trunked** channels. A trunked channel is a longer stop: the radio finds
-  the system's control channel (at once after the first pass), waits a few seconds for a call to its talk groups, and
-  holds on a call it follows.
+- A zone can mix FM, P25 conventional and **trunked** channels. The trunked channels of one system make **one stop**
+  (at the first of them in the zone), which listens for the talk groups of all of them at once and holds on a call it
+  follows. The radio remembers the system's control channel, so later passes find it at once. If the system's
+  channels are the zone's only stop, the radio stays on its control channel and follows calls as they come.
+- Phase 2 (two-slot) calls are followed only for talk groups in a channel's talk group or RX group list, not through
+  **Follow all**. Put the groups you want in the channels' RX group lists (up to 128 per system across the zone).
 - Start it with **OK, 6, 1** or a side key set to **Scan**. **Radio > Scan options** in the console sets the listen
   time per channel, priority (back to the start channel between the others) and when the scan moves on.
 - On a trunked call: a side key set to **Lock out TG** skips that talk group from then on (press again on its next
