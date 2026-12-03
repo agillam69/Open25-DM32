@@ -63,3 +63,13 @@ jobs:
             build/upstream/build/classic-test/*.bin
             build/upstream/build/classic-test/release-build-manifest.json
             build/upstream/build/classic-test/logs/
+      # The ELF and map of the same build, for crash records (pc / lr to a function: csky-elf-addr2line)
+      - name: Symbols
+        run: |
+          mkdir -p symbols
+          find build/upstream/build -name '*.elf' -o -name '*.map' | while read -r f; do cp "$f" symbols/; done
+          ls -la symbols
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open25-classic-trunk-symbols
+          path: symbols/
