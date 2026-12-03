@@ -108,6 +108,38 @@ static air_session_stats_t air_base;
 static uint32_t rx_calls_base, tx_calls_base, filler_base;
 #if CONFIG_P25_TRUNK
 static bool trunk;			// the engine runs a trunked channel
+// Open25 (dev25): what each of the last few trunked channels' visits learned (p25_follow_memory), so a zone scan's
+// next pass finds the control channel at once instead of hunting the list again
+#define TRUNK_MEMS	8
+static struct {
+	uint16_t number;	// the channel's (0: free)
+	p25_follow_mem_t m;
+} trunk_mem[TRUNK_MEMS];
+static uint8_t trunk_mem_next;
+static uint16_t trunk_no;		// the trunked channel running
+static p25_follow_mem_t trunk_seed;	// cfg.mem of the follower running (kept until it ends)
+
+static p25_follow_mem_t *trunk_mem_find(uint16_t number)
+{
+	for (uint8_t k = 0; number && k < TRUNK_MEMS; k++)
+		if (trunk_mem[k].number == number)
+			return &trunk_mem[k].m;
+	return NULL;
+}
+
+static void trunk_mem_keep(uint16_t number, const p25_follow_mem_t *m)
+{
+	p25_follow_mem_t *slot = trunk_mem_find(number);
+
+	if (!number)
+		return;
+	if (slot == NULL) {
+		trunk_mem[trunk_mem_next].number = number;
+		slot = &trunk_mem[trunk_mem_next].m;
+		trunk_mem_next = (uint8_t)((trunk_mem_next + 1u) % TRUNK_MEMS);
+	}
+	*slot = *m;
+}
 static radio_p25_trunk_view_t tview;	// the radio task's copy, for any task
 static uint8_t twhy;			// RADIO_TRUNK_WHY_* of the last PTT refused or request failed
 static bool ttx;			// the follower's transmit side is on
@@ -993,6 +1025,15 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			return false;
 		}
 		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, &cfg);
+		trunk_no = number;
+		{
+			const p25_follow_mem_t *m = trunk_mem_find(number);
+
+			if (m != NULL) {
+				trunk_seed = *m;
+				mem->trunk.cfg.mem = &trunk_seed;
+			}
+		}
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif
@@ -1089,6 +1130,10 @@ void radio_p25_end(void)
 		conv_keep();
 #if CONFIG_P25_TRUNK
 	if (trunk) {
+		p25_follow_mem_t m;
+
+		p25_follow_memory(&mem->trunk.f, &m, hal_millis());
+		trunk_mem_keep(trunk_no, &m);
 		p25_follow_end(&mem->trunk.f);
 		trunk = false;
 		tview.seq++;

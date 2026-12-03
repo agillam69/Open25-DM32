@@ -801,6 +801,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			}
 			f->have_id = true;
 		}
+		// Open25 (dev25): the control channel a visit moments ago verified, on the same NAC, needs no identity wait
+		if (need && !f->have_id && f->trust != 0xFF && f->view.cc == f->trust && nac == f->trust_nac)
+			f->have_id = true;
 		if (need && !f->have_id) {
 			if (f->phase == PH_DWELL) {
 				f->phase = PH_IDENT;
@@ -926,9 +929,46 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 		f->view.reg = P25_REG_BLOCKED;
 	}
 	f->view.deny_svc = 0xFF;
+	f->trust = 0xFF;
+	// Open25 (dev25): a last visit's memory: its control channel hunted first (and trusted while recent), its good sites
+	if (cfg->mem && cfg->mem->t) {
+		const p25_follow_mem_t *m = cfg->mem;
+
+		if (m->good < cc_count(f)) {
+			f->good = m->good;
+			if (!elapsed(now, m->t, P25_FOLLOW_MEM_MS)) {
+				f->trust = m->good;
+				f->trust_nac = m->nac;
+			}
+		}
+		for (uint8_t k = 0; k < P25_FOLLOW_GOOD_SITES; k++) {
+			f->good_sites[k].hz = m->sites[k].hz;
+			f->good_sites[k].t = m->sites[k].t;
+		}
+	}
 	f->seq = 1;
 	hunt_start(f, now);
 	f->seq = 2;
+}
+
+void p25_follow_memory(const p25_follow_t *f, p25_follow_mem_t *out, uint32_t now)
+{
+	memset(out, 0, sizeof *out);
+	out->good = 0xFF;
+	for (uint8_t k = 0; k < P25_FOLLOW_GOOD_SITES; k++) {
+		out->sites[k].hz = f->good_sites[k].hz;
+		out->sites[k].t = f->good_sites[k].t;
+	}
+	// Only a control channel that answered on this visit (or a trusted one carried over): its NAC is the view's
+	if (f->good < cc_count(f) && f->view.state != P25_FOLLOW_OFF && f->view.nac) {
+		out->good = f->good;
+		out->nac = f->view.nac;
+		out->t = now ? now : 1u;
+	} else if (f->cfg->mem && f->cfg->mem->t) {
+		*out = *f->cfg->mem;	// nothing new learned: the last memory stands
+	} else {
+		out->t = 1u;	// the sites alone
+	}
 }
 
 void p25_follow_end(p25_follow_t *f)

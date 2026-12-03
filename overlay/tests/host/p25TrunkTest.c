@@ -2807,6 +2807,71 @@ static void testSysidBlocked(void)
 	cc_alive = false;
 }
 
+
+// Open25 (dev25): a visit's memory (a zone scan coming back to a trunked channel): the control channel that answered is
+// hunted first, and taken on its first block of the NAC without the identity wait while the memory is recent
+static void testFollowMemory(void)
+{
+	static const uint16_t groups[] = { 200 };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 }, { .hz = HZ_CC2, .site = 4 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ngroups = 1, .groups = groups, .ncc = 2, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_mem_t m, m2;
+
+	// The first visit: the second control channel answers (after the first's dwell, with its identity)
+	ntunes = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 20);
+	CHECK(ntunes == 2 && tunes[1].hz == HZ_CC2, "first visit: hunted to the second");
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1, "first visit: held the second");
+	p25_follow_memory(&f, &m, now_ms);
+	CHECK(m.good == 1 && m.nac == NAC && m.t == now_ms, "memory: the second, its NAC: good %u nac %x", m.good, m.nac);
+	p25_follow_end(&f);
+
+	// The next visit: the second is tuned first, and an RFSS status (no WACN: the identity would be waited for) takes it
+	now_ms += 8000;
+	cfg.mem = &m;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC2, "next visit: the remembered one first");
+	retune(&f);
+	mk_rfss(b, P25_TSBK_RFSS, SYSID, 4, 0x1004);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1, "next visit: taken without the identity wait");
+	// Nothing new learned keeps the memory; a visit that held nothing keeps the last one too
+	p25_follow_memory(&f, &m2, now_ms);
+	CHECK(m2.good == 1 && m2.nac == NAC, "memory again");
+	p25_follow_end(&f);
+
+	// An old memory still orders the hunt, but the identity is waited for
+	now_ms += P25_FOLLOW_MEM_MS + 1000;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC2, "old memory: still first");
+	retune(&f);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "old memory: the identity is waited for");
+	p25_follow_end(&f);
+
+	// Another NAC on the remembered channel isn't trusted
+	now_ms += 1000;
+	m.t = now_ms;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	p25_follow_tsbk(&f, b, 0x111, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "another NAC: not taken");
+	p25_follow_end(&f);
+	cfg.mem = NULL;
+}
+
 int main(void)
 {
 	pulse_init();
@@ -2815,6 +2880,7 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowMemory();
 	testFollowOptions();
 	testSiteScan();
 	testMotorolaPatch();

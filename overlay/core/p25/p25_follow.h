@@ -104,7 +104,19 @@ typedef struct {
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
 	uint32_t linger_ms;	// Open25: after a group call's terminator, stay on its voice channel this long for the
 				// next transmission (a conversation keeps its channel); 0: back at once
+	const struct p25_follow_mem_s *mem;	// Open25 (dev25): what a last visit learned (p25_follow_memory), NULL none
 } p25_follow_cfg_t;
+
+// Open25 (dev25): what the follower learned of a system on one visit, carried to the next one on the same channel
+// (a zone scan comes back to a trunked channel every pass): the control channel that answered last, hunted first and
+// taken on its first block of the system's NAC (its identity was verified then), and the good sites
+typedef struct p25_follow_mem_s {
+	uint8_t good;		// cfg.cc index, 0xFF none
+	uint16_t nac;		// the NAC it had
+	uint32_t t;		// when it was learned (0: nothing)
+	struct { uint32_t hz, t; } sites[P25_FOLLOW_GOOD_SITES];
+} p25_follow_mem_t;
+#define P25_FOLLOW_MEM_MS	600000	// a memory older than this isn't trusted for the identity (it still orders the hunt)
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
 // voice channel granted to us (id = talk group; view.talk_hz is where we transmit)
@@ -237,6 +249,8 @@ typedef struct {
 	uint16_t learn[P25_FOLLOW_LEARN];
 	uint8_t nlearn;
 	uint8_t good;		// the last control channel that answered, 0xFF none
+	uint8_t trust;		// Open25 (dev25): cfg.mem's control channel, taken on its NAC without the identity wait (0xFF none)
+	uint16_t trust_nac;
 	uint32_t t_site;	// Open25 site scan: on this site, or idle again, since
 	struct { uint32_t hz, t; } good_sites[P25_FOLLOW_GOOD_SITES];	// Open25 (dev23): control channels where a call was
 								// followed, and when (0: none)
@@ -266,6 +280,8 @@ typedef struct {
 void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_follow_hooks_t *hooks, void *ctx,
 		      uint32_t now);
 void p25_follow_end(p25_follow_t *f);
+// Open25 (dev25): what this visit learned, for cfg.mem of the next (before p25_follow_end)
+void p25_follow_memory(const p25_follow_t *f, p25_follow_mem_t *out, uint32_t now);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);
 // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)
