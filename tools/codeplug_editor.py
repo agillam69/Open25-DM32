@@ -217,6 +217,45 @@ class Picker(simpledialog.Dialog):
 
 
 # ── the editor ──
+class RRDialog(simpledialog.Dialog):
+    """RadioReference sign-in and the system to download (its RadioReference system id, the sid in the system's
+    page address: radioreference.com/db/sid/NNNN)"""
+
+    def __init__(self, parent, cfg):
+        self.cfg = cfg
+        super().__init__(parent, "Download from RadioReference")
+
+    def body(self, f):
+        ttk.Label(f, text="Needs a RadioReference Premium subscription. The system id is the number in the system's "
+                          "page address (radioreference.com/db/sid/NNNN).", wraplength=420, justify="left").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        self.v = [tk.StringVar(value=str(self.cfg.get("last_sid", ""))), tk.StringVar(value=self.cfg.get("username", "")),
+                  tk.StringVar(), tk.StringVar(value=self.cfg.get("app_key", ""))]
+        first = None
+        for i, (label, show) in enumerate((("System id (sid)", ""), ("User name", ""), ("Password", "*"),
+                                          ("Application key", ""))):
+            ttk.Label(f, text=label).grid(row=1 + i, column=0, sticky="w", pady=2)
+            e = ttk.Entry(f, textvariable=self.v[i], show=show, width=40)
+            e.grid(row=1 + i, column=1, sticky="w", pady=2)
+            first = first or e
+        self.keep = tk.BooleanVar(value=bool(self.cfg))
+        ttk.Checkbutton(f, text="Remember the user name and key on this PC (never the password)",
+                        variable=self.keep).grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        return first
+
+    def validate(self):
+        sid, user, pw, key = (x.get().strip() for x in self.v)
+        if not sid.isdigit() or not user or not pw or not key:
+            messagebox.showerror("RadioReference", "The system id (a number), user name, password and key are all "
+                                 "needed.", parent=self)
+            return False
+        self.result = (int(sid), user, pw, key, self.keep.get())
+        return True
+
+    def apply(self):
+        pass
+
+
 class Editor(tk.Toplevel):
     """The editor window. master None: on its own (a hidden root of its own). radio_hooks (before, after): called
     around every radio transfer in the GUI thread, so the radio console can let go of the port (before returns False
@@ -404,7 +443,8 @@ class Editor(tk.Toplevel):
         self.tg_tree.bind("<Double-1>", lambda e: self.edit_talkgroup())
         self._buttons(tab, [("New…", self.new_talkgroup), ("Edit…", self.edit_talkgroup),
                             ("Delete", self.delete_talkgroups), ("Add to RX group list…", self.talkgroups_to_list),
-                            ("Import RadioReference CSV…", self.import_csv)]).pack(anchor="w")
+                            ("Import RadioReference CSV…", self.import_csv),
+                            ("Download from RadioReference…", self.rr_download)]).pack(anchor="w")
         ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
                   text="The radio shows a talk group's name here on its call screen (dev18 and later). A trunked "
                        "channel hears these through its Talk group or its RX group list, or all of them with Follow "
@@ -1064,6 +1104,10 @@ class Editor(tk.Toplevel):
         if not rows:
             messagebox.showerror("Import", "No talk groups in that file (it needs a Decimal column).", parent=self)
             return
+        self.import_rows(rows)
+
+    def import_rows(self, rows):
+        """[(tg, alpha tag, mode, category, description)]: picked ones into the codeplug (and an RX group list)"""
         have = {ident for _, ident, t in self.cp.contacts().values() if t == 0}
         table = [(tg, tag, mode, cat, desc + ("  (in the codeplug)" if tg in have else "")) for tg, tag, mode, cat, desc
                  in rows]
@@ -1094,6 +1138,57 @@ class Editor(tk.Toplevel):
             self.changed()
         self.nb.select(2)
         self.status.set(msg)
+
+    # dev25: RadioReference download (rr_client.py): the user's own Premium account and the application key
+    def rr_download(self):
+        if not self.need():
+            return
+        import json
+        cfg_path = os.path.join(work_dir(), "radioreference.json")     # user name and key only, never the password
+        try:
+            cfg = json.load(open(cfg_path, encoding="utf-8"))
+        except (OSError, ValueError):
+            cfg = {}
+        d = RRDialog(self, cfg)
+        if not d.result:
+            return
+        sid, user, pw, key, keep = d.result
+        if keep:
+            try:
+                json.dump({"username": user, "app_key": key, "last_sid": sid}, open(cfg_path, "w", encoding="utf-8"))
+            except OSError:
+                pass
+        import rr_client as R
+        self.status.set(f"RadioReference: system {sid} ...")
+        self.update_idletasks()
+        try:
+            c = R.Client(user, pw, key)
+            tgs, cats = c.talkgroups(sid), c.categories(sid)
+            try:
+                sites = R.site_rows(c.sites(sid))
+            except R.RRError:
+                sites = []
+        except R.RRError as e:
+            self.status.set("")
+            messagebox.showerror("RadioReference", str(e), parent=self)
+            return
+        rows = R.tg_rows(tgs, cats)
+        if not rows:
+            messagebox.showerror("RadioReference", f"No talk groups for system {sid}.", parent=self)
+            return
+        data = work_dir("data")
+        R.save_csv(os.path.join(data, f"trs_tg_{sid}.csv"), rows, R.TG_FIELDS)
+        if sites:
+            R.save_csv(os.path.join(data, f"trs_sites_{sid}.csv"), sites, R.SITE_FIELDS)
+        self.status.set(f"RadioReference: {len(rows)} talk groups, {len(sites)} sites (saved in data/ for the console's "
+                        f"names)")
+        if sites:
+            cc = sorted({f for s in sites for f in s["Frequencies"].split(",") if f})
+            self.rr_sites = (sid, sites)
+            messagebox.showinfo("RadioReference", f"{len(sites)} site(s), {len(cc)} control channel frequencies. "
+                                "Trunked systems > the system's control channels can take them (paste list).",
+                                parent=self)
+        self.import_rows([(r["Decimal"], r["Alpha Tag"], r["Mode"], r["Category"], r["Description"]) for r in rows])
 
     # ── RX group lists ──
     def cur_list(self):
