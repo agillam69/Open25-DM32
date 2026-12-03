@@ -1,0 +1,90 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Open25-DM32 Contributors -->
+
+# Setting up Open25 on a Baofeng DM-32UV ({VERSION})
+
+From a radio on Baofeng's stock firmware to listening to a P25 trunked system, in five steps. The radio ends up
+**receive only** on trunked systems: the trunked transmit side is not in this firmware.
+
+> Flashing can leave a radio unusable until it is flashed again. Follow each step; there is no warranty (LICENSE).
+
+## What you need
+
+| Item | Notes |
+|---|---|
+| A Baofeng DM-32UV | Charged |
+| The DM-32 programming cable | The USB serial cable for the radio's side connector. Windows names it a COM port (Device Manager > Ports) |
+| A Windows PC | Windows 10 or 11 |
+| Baofeng's firmware file `DM32.01.01.049.bin` | First install only. From Baofeng's website (DM-32UV firmware). The radio's voice codec is taken from it on your PC: it is never in this download. Keep the file: flashing it back returns the radio to stock |
+| A RadioReference Premium account | Optional: to download a system's talk groups and control channels |
+
+Nothing here contains channels, talk groups or any codeplug: the radio starts empty and you add your own systems.
+
+## 1. Install the firmware
+
+1. Start `Open25Console.exe`. Windows may warn about an unknown publisher: More info > Run anyway.
+2. **Console > Install or update firmware...**
+3. Choose **Baofeng's stock firmware: first install**, pick the cable's COM port. The firmware is
+   `firmware/rfoundry_dm32.bin` in this folder (already filled in).
+4. Choose your `DM32.01.01.049.bin`. The wizard checks it and merges the codec into the image on this PC.
+5. Put the radio in **update mode**: switch it off, hold **PTT** and **SK1** (the side key just below PTT), switch it
+   on while holding both. The green LED lights and the screen stays dark. Release the keys.
+6. **Write the firmware**. The radio erases its old firmware (up to 15 s), then the blocks go in, then it restarts.
+7. **Check the radio**: once the Open25 home screen shows, the wizard gives the firmware its settings area (the stock
+   firmware's data there is saved to `backup/` first). The stock codeplug, the factory calibration and the bootloader
+   are never written.
+
+Later updates: the same menu, **Open25 already: update it**. The codeplug is backed up to `backup/` and kept.
+
+## 2. Connect the console
+
+Pick the COM port and **Connect** (or start `Open25Console.exe --port COM5`). The window shows the radio's screen and
+keys, and plays its audio on the PC. The cable carries the codeplug too: the console lets go of it while the editor
+or the wizard uses it, and connects again after.
+
+## 3. Program a trunked system
+
+**Codeplug > Read from radio** opens the codeplug editor with the radio's (empty) codeplug.
+
+- **Talk groups > Download from RadioReference...**: your RadioReference user name and password (Premium), the
+  application key, and the system id: the number in the system's page address, `radioreference.com/db/sid/NNNN`.
+  The talk groups are offered for import (encrypted and Phase 2 ones can be hidden) and saved in `data/`, where the
+  console finds their names. The sites' control channel frequencies are saved too.
+  Without an account: **Import RadioReference CSV...** takes the `trs_tg_<sid>.csv` export, or type them in.
+- **Trunked systems**: add the P25 system (its WACN and System ID from RadioReference) and its control channels
+  (paste the frequencies).
+- **RX group lists**: up to 32 talk groups a list.
+- **Channels**: a trunked channel on the system with an RX group list (or Follow all); add it to a zone. FM channels
+  for conventional services the same way (receive only).
+- **Side keys**: what SK1, SK2 and the arrow keys do: Scan, Lock out TG, Hold TG, Monitor, zones, ...
+
+Then **Write to radio**: the editor backs the radio up first, writes, and checks what it wrote.
+
+## 4. Scan
+
+- A zone can mix FM, P25 conventional and **trunked** channels. A trunked channel is a longer stop: the radio finds
+  the system's control channel (at once after the first pass), waits a few seconds for a call to its talk groups, and
+  holds on a call it follows.
+- Start it with **OK, 6, 1** or a side key set to **Scan**. **Radio > Scan options** in the console sets the listen
+  time per channel, priority (back to the start channel between the others) and when the scan moves on.
+- On a trunked call: a side key set to **Lock out TG** skips that talk group from then on (press again on its next
+  call to let it back in); **Hold TG** follows only it until pressed again. The console's call list does the same
+  (right click), and keeps its lockout list to send to the radio each time it connects (the radio forgets it when
+  switched off).
+
+## 5. Listen and record
+
+The **Calls** panel lists every call with its talk group name and caller. **Record > Record calls** saves each call as
+a WAV (rules by talk group and channel in Recording options). Encrypted calls are never followed or recorded.
+
+## Phase 2 (TDMA)
+
+The radio follows Phase 2 calls of its channel's own talk groups and plays them with its own AMBE+2 codec. This is
+experimental: the Phase 2 receiver is still being tuned, and calls may break up. Phase 2 voice on the PC is not in this
+download.
+
+## Going back to stock
+
+Flash Baofeng's `DM32.01.01.049.bin` back with Baofeng's own update tool, or with RadioFoundry's
+`dm32_migrate.py flash --image DM32.01.01.049.bin --stock-image` (radio in update mode). Your stock codeplug comes
+back as it was: this firmware never wrote it.

@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 # Names that must never be in a public package
 FORBIDDEN = re.compile(r"(radio_ids|trs_tg_|trs_sites_|console_settings|calls\.csv|\.wav$|p2mbe|codeplug.*\.bin$|"
-                       r"backup|recordings|logs)", re.I)
+                       r"backup|recordings|logs|radioreference|dfes)", re.I)
 
 
 def fw_version(fw: Path) -> str:
@@ -69,6 +69,8 @@ def main():
     readme = (HERE / "release" / "README.md").read_text(encoding="utf-8")
     (dest / "README.md").write_text(readme.replace("{VERSION}", ver).replace("{COMMIT}", f"commit {commit}"),
                                     encoding="utf-8", newline="\n")
+    setup = (HERE / "release" / "SETUP.md").read_text(encoding="utf-8")
+    (dest / "SETUP.md").write_text(setup.replace("{VERSION}", ver), encoding="utf-8", newline="\n")
 
     files = sorted(p for p in dest.rglob("*") if p.is_file())
     bad = [p for p in files if FORBIDDEN.search(p.relative_to(dest).as_posix())]
