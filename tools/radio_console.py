@@ -1070,10 +1070,14 @@ class Link(threading.Thread):
         """One DL_CMD_TG operation; the radio's state after it: (held, last, [locked out]), or None (older firmware)"""
         try:
             _, r = self.dl.request(CMD_TG, struct.pack("<BH", op, tg))
-        except self.rd.DebugLinkError:
+        except self.rd.DebugLinkError as e:
+            if getattr(e, "status", None) == 2:     # refused: no trunked call yet, or the lockout list is full
+                self.say(audio="the radio refused: no trunked call yet, or 16 talk groups locked out already")
+                return self.tg_request(TG_LIST)
             return None
-        held, last, n = struct.unpack_from("<HHB", r, 1)
-        return held, last, list(struct.unpack_from(f"<{n}H", r, 6))
+        # The reply after its status byte: held u16, last u16, n u8, n x tg u16
+        held, last, n = struct.unpack_from("<HHB", r, 0)
+        return held, last, list(struct.unpack_from(f"<{n}H", r, 5))
 
     def tg_sync(self):
         """On connect: the console's lockout list into the radio (which forgets it when switched off)"""
