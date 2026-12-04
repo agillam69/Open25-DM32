@@ -5,7 +5,7 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-04 — radio on `trunk-dev30` (published pre-release). dev31 built, not flashed: a Phase 2 tap stall watch. Offline finding (2026-12-04): with each capture's own NAC (the old baseline used 168 for all; most are 166) the MAC decodes 230 ok / 94 bad, so the receiver is not the main fault. The tap's samples stop within about 16 ms of the first Phase 2 voice frame going to the voice path, in every voiced capture; the visit then ends on voice lost (3.7 frames played per call). dev31 records the tap and the chip's registers when that happens and writes the copy set-up again.
+Last updated: 2026-12-04 — radio on `trunk-dev31` (flashed 2026-12-04; the latest published pre-release is dev30): a Phase 2 tap stall watch. Offline finding (2026-12-04): with each capture's own NAC (the old baseline used 168 for all; most are 166) the MAC decodes 230 ok / 94 bad, so the receiver is not the main fault. The tap's samples stop within about 16 ms of the first Phase 2 voice frame going to the voice path, in every voiced capture; the visit then ends on voice lost (3.7 frames played per call). dev31 records the tap and the chip's registers when that happens and writes the copy set-up again.
 
 ## 1. The system at a glance
 
