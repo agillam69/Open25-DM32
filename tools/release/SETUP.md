@@ -87,6 +87,14 @@ The radio follows Phase 2 calls of its channel's own talk groups and plays them 
 experimental: the Phase 2 receiver is still being tuned, and calls may break up. Phase 2 voice on the PC is not in this
 download.
 
+## DMR trunking (Tier III)
+
+**Trunked systems > New DMR system...** adds a DMR Tier III (ETSI) system: its name, the control channel's color code
+and the control channel frequencies (up to 8). The radio learns the system's identity from the control channel and
+follows every talk group's call, receive only. Its channels are made like P25 trunked ones. The radio needs a DMR ID
+(the system's own ID or the radio's). Experimental: systems that use the standard's signaling are followed; Motorola
+Connect Plus is not Tier III and is not followed.
+
 ## Going back to stock
 
 Flash Baofeng's `DM32.01.01.049.bin` back with Baofeng's own update tool, or with RadioFoundry's
