@@ -167,6 +167,44 @@ def site_rows(sites):
     return rows
 
 
+def _hex(v):
+    try:
+        return int(str(v).strip(), 16)
+    except (TypeError, ValueError):
+        return None
+
+
+def system_info(details):
+    """getTrsDetails as (name, [(wacn, sysid), ...]): the P25 identities (hex strings in RadioReference), [] if none"""
+    ids = []
+    for s in _items(_first(details, "sysid", default=[])):
+        wacn, sysid = _hex(_first(s, "wacn")), _hex(_first(s, "sysid"))
+        if wacn is not None and sysid is not None and 0 <= wacn <= 0xFFFFF and 0 < sysid <= 0xFFF and \
+                (wacn, sysid) not in ids:
+            ids.append((wacn, sysid))
+    return str(_first(details, "sName", "name")).strip(), ids
+
+
+CONTROL_USES = ("c", "a", "d")      # RadioReference's frequency use: control, alternate control, data
+
+
+def control_freqs(sites):
+    """The control channel frequencies (Hz) of getTrsSites, site by site in RadioReference's order; a site without
+    use flags gives all of its frequencies"""
+    out = []
+    for s in _items(sites):
+        freqs = [f for f in _items(_first(s, "siteFreqs", "freqs", default=[])) if _first(f, "freq", default="")]
+        cc = [f for f in freqs if str(_first(f, "use", default="")).strip().lower() in CONTROL_USES]
+        for f in cc or freqs:
+            try:
+                hz = int(round(float(_first(f, "freq")) * 1e6))
+            except (TypeError, ValueError):
+                continue
+            if hz > 0 and hz not in out:
+                out.append(hz)
+    return out
+
+
 def save_csv(path, rows, fields):
     import csv
     with open(path, "w", encoding="utf-8", newline="") as f:

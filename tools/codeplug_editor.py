@@ -1165,9 +1165,14 @@ class Editor(tk.Toplevel):
             c = R.Client(user, pw, key)
             tgs, cats = c.talkgroups(sid), c.categories(sid)
             try:
-                sites = R.site_rows(c.sites(sid))
+                raw_sites = c.sites(sid)
+                sites = R.site_rows(raw_sites)
             except R.RRError:
-                sites = []
+                raw_sites, sites = [], []
+            try:
+                details = c.system(sid)
+            except R.RRError:
+                details = {}
         except R.RRError as e:
             self.status.set("")
             messagebox.showerror("RadioReference", str(e), parent=self)
@@ -1183,12 +1188,54 @@ class Editor(tk.Toplevel):
         self.status.set(f"RadioReference: {len(rows)} talk groups, {len(sites)} sites (saved in data/ for the console's "
                         f"names)")
         if sites:
-            cc = sorted({f for s in sites for f in s["Frequencies"].split(",") if f})
             self.rr_sites = (sid, sites)
-            messagebox.showinfo("RadioReference", f"{len(sites)} site(s), {len(cc)} control channel frequencies. "
-                                "Trunked systems > the system's control channels can take them (paste list).",
-                                parent=self)
+        self.rr_system(sid, details, raw_sites, len(sites))
         self.import_rows([(r["Decimal"], r["Alpha Tag"], r["Mode"], r["Category"], r["Description"]) for r in rows])
+
+    # The downloaded system as a P25 trunked system: one with the same WACN and System ID gets the new control
+    # channels added (its own kept, and its other settings), else a new one (encrypted calls skipped, site scan off)
+    def rr_system(self, sid, details, raw_sites, nsites):
+        import rr_client as R
+        name, ids = R.system_info(details)
+        ccs = R.control_freqs(raw_sites)
+        if not ids or not ccs:
+            if nsites:
+                messagebox.showinfo("RadioReference", f"System {sid}: {nsites} site(s), but no P25 WACN / System ID "
+                                    "or control channels to make a trunked system from. Trunked systems > the "
+                                    "system's control channels can take a pasted list.", parent=self)
+            return
+        wacn, sysid = ids[0]
+        cp = self.cp
+        n = next((k for k, s in cp.systems.items() if s.type == M.KIND_P25_TRUNK and s.wacn == wacn and
+                  s.sysid == sysid), None)
+        have = {e.chan_fields()[1] for e in cp.control_channels(n)} if n is not None else set()
+        add = [hz for hz in ccs if hz not in have]
+        more = f" ({len(ids)} System IDs on RadioReference: the first is used)" if len(ids) > 1 else ""
+        if n is not None:
+            q = (f"The codeplug's system '{cp.systems[n].name}' is {name} (WACN {wacn:X}, System ID {sysid:X}){more}. "
+                 f"Add its {len(add)} new control channel(s) from {nsites} site(s)?")
+            if not add:
+                self.status.set(f"RadioReference: system '{cp.systems[n].name}' already has all {len(ccs)} control "
+                                f"channels.")
+                return
+        else:
+            q = (f"Add the trunked system {name} (WACN {wacn:X}, System ID {sysid:X}){more} with {len(ccs)} control "
+                 f"channel(s) from {nsites} site(s)? Channels for it are made in Channels.")
+        if not messagebox.askyesno("RadioReference", q, parent=self):
+            return
+        if n is None:
+            try:
+                n = cp.new_system((name or f"RR {sid}")[:16])
+            except M.CodeplugError as e:
+                messagebox.showerror("RadioReference", str(e), parent=self)
+                return
+            cp.systems[n].wacn, cp.systems[n].sysid = wacn, sysid
+        old = cp.control_channels(n)
+        cp.replace(n, M.CLS_CHANNEL, old + [M.Entry.control(n, hz) for hz in add], True)
+        self.changed()
+        total = len(old) + len(add)
+        self.status.set(f"RadioReference: system '{cp.systems[n].name}', {len(add)} control channels added, {total} in "
+                        f"all" + (" (the radio hunts the first 64)." if total > 64 else "."))
 
     # ── RX group lists ──
     def cur_list(self):

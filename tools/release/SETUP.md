@@ -49,9 +49,10 @@ or the wizard uses it, and connects again after.
 - **Talk groups > Download from RadioReference...**: your RadioReference user name and password (Premium), the
   application key, and the system id: the number in the system's page address, `radioreference.com/db/sid/NNNN`.
   The talk groups are offered for import (encrypted and Phase 2 ones can be hidden) and saved in `data/`, where the
-  console finds their names. The sites' control channel frequencies are saved too.
+  console finds their names. For a P25 system the editor then offers to add it under **Trunked systems** with its
+  WACN, System ID and every site's control channels (or, if it is there already, to add the control channels it lacks).
   Without an account: **Import RadioReference CSV...** takes the `trs_tg_<sid>.csv` export, or type them in.
-- **Trunked systems**: add the P25 system (its WACN and System ID from RadioReference) and its control channels
+- **Trunked systems**: the P25 system (from the download, or by hand: its WACN and System ID from RadioReference) and its control channels
   (paste the frequencies).
 - **RX group lists**: up to 32 talk groups a list.
 - **Channels**: a trunked channel on the system with an RX group list (or Follow all); add it to a zone. FM channels
