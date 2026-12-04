@@ -180,6 +180,7 @@ void radio_p25_retuned(void);
 void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 // Every tick: the voice stream, the view and the counters. True when the view changed
 bool radio_p25_poll(radio_p25_view_t *v);
+void radio_p25_level(int16_t dbm, int16_t radio_roam_dbm);	// Open25 (dev32): radio task, each status poll
 
 // Transmit, as p25_engine.h
 bool radio_p25_tx_prepare(void);

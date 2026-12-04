@@ -111,6 +111,7 @@ typedef struct {
 	const volatile uint16_t *lockout;
 	uint8_t nlockout;
 	const volatile uint16_t *hold_only;
+	int16_t roam_dbm;		// Open25 (dev32): site scan stays on a control channel heard at or above this (dBm); 0 no level
 } p25_follow_cfg_t;
 
 // Open25 (dev25): what the follower learned of a system on one visit, carried to the next one on the same channel
@@ -258,6 +259,7 @@ typedef struct {
 	uint8_t trust;		// Open25 (dev25): cfg.mem's control channel, taken on its NAC without the identity wait (0xFF none)
 	uint16_t trust_nac;
 	uint32_t t_site;	// Open25 site scan: on this site, or idle again, since
+	int16_t level_dbm;	// Open25 (dev32): the held control channel's level, smoothed; 0 none
 	struct { uint32_t hz, t; } good_sites[P25_FOLLOW_GOOD_SITES];	// Open25 (dev23): control channels where a call was
 								// followed, and when (0: none)
 	uint32_t heard_bits[(P25_FOLLOW_CC_MAX + P25_FOLLOW_LEARN + 31) / 32];	// control channels that answered
@@ -303,6 +305,8 @@ void p25_follow_p2_end(p25_follow_t *f, uint32_t now);
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now);
 // Timers: call at least every 100 ms
 void p25_follow_tick(p25_follow_t *f, uint32_t now);
+// Open25 (dev32): the receiver's level (dBm, 0 none) now; the caller's task, as tick
+void p25_follow_level(p25_follow_t *f, int16_t dbm, uint32_t now);
 // A copy of the view for another task
 void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out);
 

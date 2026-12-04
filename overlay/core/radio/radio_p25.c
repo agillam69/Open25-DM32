@@ -52,6 +52,8 @@ typedef struct {
 	bool nogo_kept;			// this system's control channels are in nogo_hz
 	bool mot_auto;			// Open25: the system's Motorola option: the switch goes on after a while held
 	uint32_t t_cc;			// ... a control channel held since (0 not yet)
+	volatile int16_t level_dbm;	// Open25 (dev32): the receiver's level, from the radio task (radio_p25_level)
+	int8_t roam_dbm;		// ... the system's roam level, 0: the radio's
 } p25_trunk_t;
 _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
 _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTROL == P25_FOLLOW_CONTROL &&
@@ -439,6 +441,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 	t->t_cc = 0;
 	if (l->sys.options & P25_TSYS_SITE_SCAN)
 		c->flags |= P25_FOLLOW_SITE_SCAN;
+	t->roam_dbm = l->sys.roam_dbm;
+	t->level_dbm = 0;
 #if CONFIG_P25_PHASE2
 	// Two-slot voice channels: the board's discriminator tap and the DMR voice path receive them
 	if (board.baseband != NULL && board.baseband->rx_start != NULL && board.baseband->rx_read != NULL &&
@@ -879,6 +883,7 @@ static void trunk_service(p25_mem_t *m)
 	if (p2.on)
 		p2_poll(now);
 #endif
+	p25_follow_level(&t->f, t->level_dbm, now);
 	p25_follow_tick(&t->f, now);
 	// Open25: the Motorola switch from the codeplug, 5 s after a control channel is first held (not during start-up)
 	if (t->mot_auto && !p25_tsbk_motorola_on()) {
@@ -1625,3 +1630,19 @@ void radio_p25_reset_stats(void)
 }
 
 #endif	// CONFIG_P25
+
+// Open25 (dev32): the receiver's level for a trunked channel's site scan (radio task): the system's roam level, else
+// the radio's
+void radio_p25_level(int16_t dbm, int16_t radio_roam_dbm)
+{
+#if CONFIG_P25_TRUNK
+	if (mem == NULL || !trunk)
+		return;
+	p25_trunk_t *t = &mem->trunk;
+	t->cfg.roam_dbm = t->roam_dbm != 0 ? t->roam_dbm : radio_roam_dbm;
+	t->level_dbm = dbm;
+#else
+	(void)dbm;
+	(void)radio_roam_dbm;
+#endif
+}

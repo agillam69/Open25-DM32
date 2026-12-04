@@ -1433,3 +1433,16 @@ void p25_follow_talk_end(p25_follow_t *f, uint32_t now)
 }
 
 #endif
+
+// Open25 (dev32): the control channel's level for site scan: while it stays at or above cfg.roam_dbm the site's dwell
+// starts again, so the radio moves only after the dwell spent weak (a strong site is kept, a weak one left)
+void p25_follow_level(p25_follow_t *f, int16_t dbm, uint32_t now)
+{
+	if (f->tuning || f->view.state != P25_FOLLOW_CONTROL || dbm == 0) {
+		f->level_dbm = 0;
+		return;
+	}
+	f->level_dbm = f->level_dbm != 0 ? (int16_t)((3 * f->level_dbm + dbm) / 4) : dbm;
+	if (f->cfg->roam_dbm != 0 && f->level_dbm >= f->cfg->roam_dbm)
+		f->t_site = now;
+}

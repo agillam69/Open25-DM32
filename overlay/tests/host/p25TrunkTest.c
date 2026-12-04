@@ -1710,6 +1710,55 @@ static void scan_run(p25_follow_t *f, uint32_t ms)
 	}
 }
 
+// Open25 (dev32): the roam level: a site heard at or above it is kept; below it the scan moves after the dwell
+static void level_run(p25_follow_t *f, int16_t dbm, uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms; t += 100) {
+		p25_follow_level(f, dbm, now_ms);
+		scan_run(f, 100);
+	}
+}
+
+static void testSiteScanRoamLevel(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 }, { .hz = 851512500 }, { .hz = 852012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_SITE_SCAN | P25_FOLLOW_ALL_GROUPS, .talk_group = 100, .ncc = 3,
+				 .cc = cc, .iden_set = 0x0002, .iden = idens, .roam_dbm = -95 };
+	p25_follow_view_t v;
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	scan_alive[0] = cc[0].hz;
+	scan_alive[1] = cc[1].hz;
+	scan_alive[2] = cc[2].hz;
+	ntunes = 0;
+	now_ms = 0;
+	scan_tuned = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	scan_run(&f, 400);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0, "roam: first site held");
+	level_run(&f, -88, 30000);
+	v = view(&f);
+	CHECK(v.scans == 0 && v.cc == 0, "roam: a strong site is kept (scans %u)", v.scans);
+	uint32_t t0 = now_ms;
+	for (unsigned k = 0; k < 100 && view(&f).scans == 0; k++)
+		level_run(&f, -104, 100);
+	v = view(&f);
+	CHECK(v.scans == 1 && now_ms - t0 >= P25_FOLLOW_SITE_DWELL_MS - 100u && now_ms - t0 <= P25_FOLLOW_SITE_DWELL_MS + 1000u,
+	      "roam: weak, it moves after the dwell (%u ms)", (unsigned)(now_ms - t0));
+	// No level (0) leaves the old timing: the roam level only holds a site while it is heard
+	p25_follow_end(&f);
+	cfg.roam_dbm = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	scan_run(&f, 400);
+	level_run(&f, -60, 4 * P25_FOLLOW_SITE_DWELL_MS + 2000);
+	CHECK(view(&f).scans >= 1, "roam level 0: site scan as before (scans %u)", view(&f).scans);
+	p25_follow_end(&f);
+}
+
 static void testSiteScan(void)
 {
 	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
@@ -2904,6 +2953,7 @@ int main(void)
 	testFollowMemory();
 	testFollowOptions();
 	testSiteScan();
+	testSiteScanRoamLevel();
 	testMotorolaPatch();
 	testMotorolaRegroup();
 	testLinger();
