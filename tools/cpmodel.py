@@ -725,6 +725,15 @@ class Codeplug:
                 return n
         raise CodeplugError("all 255 systems are in use")
 
+    def new_t3_system(self, name, cc=1):
+        """A new DMR Tier III system, listen only (System.new_t3); the radio runs Tier III systems 0-7 only"""
+        for n in range(8):
+            if n not in self.systems:
+                self.systems[n] = System.new_t3(n, name, cc)
+                self.dirty = True
+                return n
+        raise CodeplugError("DMR trunked systems must be numbered 0-7 and those are all in use")
+
     def delete_system(self, n, channels_too=False):
         self.systems.pop(n, None)
         self.entries = [e for e in self.entries if e.sys != n]

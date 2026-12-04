@@ -361,7 +361,8 @@ class Editor(tk.Toplevel):
         self.sys_list = tk.Listbox(left, width=28, height=20, exportselection=False)
         self.sys_list.pack(fill="y", expand=True)
         self.sys_list.bind("<<ListboxSelect>>", lambda e: self.show_system())
-        self._buttons(left, [("New system…", self.new_system), ("Delete", self.delete_system)]).pack(anchor="w")
+        self._buttons(left, [("New system…", self.new_system), ("New DMR system…", self.new_t3_system),
+                             ("Delete", self.delete_system)]).pack(anchor="w")
 
         right = ttk.Frame(tab, padding=(10, 0))
         right.pack(side="left", fill="both", expand=True)
@@ -619,7 +620,14 @@ class Editor(tk.Toplevel):
             self.sys_ch_txt.set("")
             return
         p25 = s.type == M.KIND_P25_TRUNK
+        t3 = s.t3_fields()
         self.sv["name"].set(s.name)
+        if t3:
+            for k in ("wacn", "sysid", "nac", "hold"):
+                self.sv[k].set("")
+            self.sv["roam"].set(str(t3[5]))
+            self.status.set(f"DMR Tier III system, color code {t3[3]}: identity learned from the control channel, "
+                            f"every talk group's grant followed, listen only.")
         self.sv["own"].set(str(s.own_id))
         if p25:
             self.sv["wacn"].set(hexfield(s.wacn, 5, 0xFFFFFF))
@@ -687,6 +695,33 @@ class Editor(tk.Toplevel):
                                              "selectable on the radio.)", parent=self):
             self.new_channel()
 
+    def new_t3_system(self):
+        if not self.need():
+            return
+        r = Form(self, "New DMR trunked system (Tier III)", [
+            ("name", "Name", "", "str"), ("cc", "Color code of the control channel (0-15)", "1", "str"),
+            ("ccs", "Control channels (MHz, one per line or comma separated)", "", "text")],
+            note="DMR Tier III (ETSI) trunking, listen only: the radio learns the system's identity from the first "
+                 "control channel it hears and follows every talk group's grant. Up to 8 frequencies; Motorola "
+                 "Connect Plus is not Tier III and is not followed.").result
+        if not r:
+            return
+        try:
+            freqs = [M.parse_mhz(x) for x in re.split(r"[\s,;]+", r["ccs"]) if x.strip()]
+            cc = int(r["cc"] or 1)
+            n = self.cp.new_t3_system(r["name"].strip()[:16] or "DMR system", cc)
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("New DMR system", str(e), parent=self)
+            return
+        self.cp.replace(n, M.CLS_CHANNEL, [M.Entry.t3_channel(n, f, control=True) for f in freqs[:8]], True)
+        self.refresh()
+        self.sys_list.selection_clear(0, "end")
+        self.sys_list.selection_set(self.sys_ids.index(n))
+        self.show_system()
+        if messagebox.askyesno("New DMR system", "Add a channel for this system now? (A system needs a channel to be "
+                                                 "selectable on the radio.)", parent=self):
+            self.new_channel()
+
     def delete_system(self):
         n = self.cur_sys()
         if n is None:
@@ -732,6 +767,12 @@ class Editor(tk.Toplevel):
     def _ccs(self):
         return self.cp.control_channels(self.cur_sys())
 
+    def _cc_entry(self, n, rx, tx=0, group=0):
+        """A control channel entry in system n's shape: Tier III's carries a color code (the system's)"""
+        if self.cp.systems[n].type == M.KIND_DMR_TRUNK:
+            return M.Entry.t3_channel(n, rx, tx, control=True)
+        return M.Entry.control(n, rx, tx, 0, group)
+
     def _cc_form(self, title, e=None):
         chan, rx, tx = e.chan_fields() if e else (0, 0, 0)
         r = Form(self, title, [("rx", "RX MHz", M.mhz(rx), "str"),
@@ -753,7 +794,7 @@ class Editor(tk.Toplevel):
             return
         v = self._cc_form("Add control channel")
         if v and v[0]:
-            self.cp.replace(n, M.CLS_CHANNEL, self._ccs() + [M.Entry.control(n, v[0], v[1], 0, v[2])], True)
+            self.cp.replace(n, M.CLS_CHANNEL, self._ccs() + [self._cc_entry(n, v[0], v[1], v[2])], True)
             self.changed()
 
     def paste_cc(self):
@@ -773,7 +814,7 @@ class Editor(tk.Toplevel):
             return
         old = [] if r["replace"] else self._ccs()
         have = {e.chan_fields()[1] for e in old}
-        new = old + [M.Entry.control(n, f) for f in dict.fromkeys(freqs) if f not in have]
+        new = old + [self._cc_entry(n, f) for f in dict.fromkeys(freqs) if f not in have]
         self.cp.replace(n, M.CLS_CHANNEL, new, True)
         self.changed()
         self.status.set(f"{len(new) - len(old)} control channels added; {len(new)} in all. The radio hunts the "
@@ -849,7 +890,8 @@ class Editor(tk.Toplevel):
         return [int(i) for i in self.ch_tree.selection()]
 
     def sys_choices(self):
-        return [f"{n}: {s.name}" for n, s in sorted(self.cp.systems.items()) if s.type == M.KIND_P25_TRUNK]
+        return [f"{n}: {s.name}" + (" (DMR)" if s.type == M.KIND_DMR_TRUNK else "")
+                for n, s in sorted(self.cp.systems.items()) if s.type in (M.KIND_P25_TRUNK, M.KIND_DMR_TRUNK)]
 
     def zone_choices(self):
         return ["(none)"] + [f"{z}: {name}" for z, name, _ in self.cp.zones()] + ["(new zone)"]
@@ -881,7 +923,11 @@ class Editor(tk.Toplevel):
         try:
             contact = self.cp.add_contact(f"TG {int(r['tg'])}", int(r["tg"])) if r["tg"].strip() else 0
             z = self._zone_pick(r["zone"])
-            n = self.cp.add_trunk_channel(r["name"].strip()[:16], int(r["sys"].split(":")[0]), contact, z, r["follow"])
+            sysn = int(r["sys"].split(":")[0])
+            if self.cp.systems[sysn].type == M.KIND_DMR_TRUNK:
+                n = self.cp.add_t3_channel(r["name"].strip()[:16], sysn, z)     # follows what the system's options say
+            else:
+                n = self.cp.add_trunk_channel(r["name"].strip()[:16], sysn, contact, z, r["follow"])
         except (ValueError, M.CodeplugError) as e:
             messagebox.showerror("New channel", str(e), parent=self)
             return
@@ -922,6 +968,14 @@ class Editor(tk.Toplevel):
         if not r:
             return
         n = int(r["sys"].split(":")[0])
+        if self.cp.systems[n].type == M.KIND_DMR_TRUNK:
+            for c in sel:
+                self.cp.make_trunked(c, n, False)
+                self.cp._tag(c, M.KIND_DMR_TRUNK, n, 0, [])
+                t3 = self.cp.systems[n].t3_fields()
+                self.cp.img[self.cp.channel(c).addr + 0x2C] = t3[3]
+            self.changed()
+            return
         for c in sel:
             if self.cp.channel(c).kind == M.KIND_P25_TRUNK:
                 self.cp.set_channel_system(c, n)
