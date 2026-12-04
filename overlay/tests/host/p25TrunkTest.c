@@ -1743,10 +1743,12 @@ static void testSiteScanRoamLevel(void)
 	v = view(&f);
 	CHECK(v.scans == 0 && v.cc == 0, "roam: a strong site is kept (scans %u)", v.scans);
 	uint32_t t0 = now_ms;
-	for (unsigned k = 0; k < 100 && view(&f).scans == 0; k++)
+	for (unsigned k = 0; k < 200 && view(&f).scans == 0; k++)
 		level_run(&f, -104, 100);
 	v = view(&f);
-	CHECK(v.scans == 1 && now_ms - t0 >= P25_FOLLOW_SITE_DWELL_MS - 100u && now_ms - t0 <= P25_FOLLOW_SITE_DWELL_MS + 1000u,
+	// Weak: site scan as before (no other site heard yet: the exploring turn, the fourth dwell, tries one)
+	CHECK(v.scans == 1 && now_ms - t0 >= P25_FOLLOW_SITE_DWELL_MS - 100u &&
+	      now_ms - t0 <= P25_FOLLOW_SITE_EXPLORE * P25_FOLLOW_SITE_DWELL_MS + 1000u,
 	      "roam: weak, it moves after the dwell (%u ms)", (unsigned)(now_ms - t0));
 	// No level (0) leaves the old timing: the roam level only holds a site while it is heard
 	p25_follow_end(&f);

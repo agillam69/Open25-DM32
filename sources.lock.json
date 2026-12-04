@@ -432,7 +432,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "ac460d3c1e839327a72ecfae7cc4b8348665140dd16626fcddcbc3a8fc2df631",
+      "sha256": "235dec8f53c2687a973cce07268cb3e3e8cca317b95fdaa3a1708b8b354051db",
       "mode": "100644"
     },
     "tests/host/p25TxPolicyTest.c": {
