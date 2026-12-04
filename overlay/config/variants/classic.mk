@@ -12,7 +12,9 @@ CONFIG_P25_TRUNK_TX ?= n
 CONFIG_P25_PHASE2 ?= y
 # The speaker heard on a PC over the K1 cable's debug link (tools/radio_console.py)
 CONFIG_SPK_TAP ?= y
-CONFIG_DMR_TRUNK ?= n
+# DMR Tier III trunking (docs/spec/dmr-trunking.md): follow a system's control channel and its grants, receive only
+CONFIG_DMR_TRUNK ?= y
+CONFIG_DMR_TRUNK_TX ?= n
 CONFIG_DMR_GPS ?= n
 CONFIG_DMR_SMS ?= n
 CONFIG_DMR_TMS ?= n

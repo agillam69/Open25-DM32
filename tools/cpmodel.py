@@ -51,6 +51,9 @@ KIND_NAMES = {2: "P25 conv", 3: "P25 trunk", 4: "NXDN", 1: "DMR trunk"}
 SYS_TYPES = {1: "DMR Tier III", 2: "NXDN", 3: "P25 trunked", 4: "P25"}
 CLS_CHANNEL, CLS_SITE, CLS_PLAN = 0, 1, 2
 KIND_P25_TRUNK = 3
+KIND_DMR_TRUNK = 1
+# DMR Tier III system options (dmr-trunking-codeplug.md 1)
+T3_ALL_CALLS, T3_EMERGENCY, T3_ALL_GROUPS, T3_LEARN, T3_PRIVATE = 0x0002, 0x0004, 0x0008, 0x0010, 0x0020
 TAG_TX, TAG_BASE_OWN, TAG_FALLBACK = 0x01, 0x02, 0x04
 FOLLOW_ALL = 0x01
 OPT_SKIP_ENC, OPT_PLAN_ONLY, OPT_NO_REG, OPT_SITE_SCAN, OPT_MOTOROLA, OPT_LINGER = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
@@ -170,6 +173,25 @@ class System:
         s.options, s.hold_s, s.roam_dbm, s.tail = OPT_SKIP_ENC, 2, 0, b""
         return s
 
+    @classmethod
+    def new_t3(cls, n, name, cc=1, options=T3_LEARN | T3_ALL_GROUPS | T3_EMERGENCY):
+        """A DMR Tier III system (dmr-trunking-codeplug.md 1), listen only: by default the identity learned from the
+        first control channel heard, every talk group's grant followed, the plan learned from the control channel"""
+        if not 0 <= cc <= 15:
+            raise CodeplugError("color code 0-15")
+        s = cls(n, bytes([KIND_DMR_TRUNK, 0, 0, 4]) + bytes(24))
+        s.name = name
+        s.raw_block = struct.pack("<BHBBHBIHBBIbBB", 2, 0, 1, cc, options & 0x17FE, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        return s
+
+    def t3_fields(self):
+        """A Tier III block's (model, net, category, color code, options, roam dBm), None for another type"""
+        b = bytes(self.raw_block) + bytes(max(0, 23 - len(self.raw_block)))
+        if self.type != KIND_DMR_TRUNK:
+            return None
+        model, net, cat, cc, opts = struct.unpack_from("<BHBBH", b, 0)
+        return model, net, cat, cc, opts, struct.unpack_from("<b", b, 20)[0]
+
     @property
     def listen_only(self):
         return not self.flags & SYS_TX
@@ -222,6 +244,12 @@ class Entry:
         b = bytes(self.body) + bytes(max(0, 18 - len(self.body)))
         base, spacing, off, bw = struct.unpack_from("<IIiI", b, 0)
         return base, spacing, off, bw, b[16], b[17]
+
+    @classmethod
+    def t3_channel(cls, sysn, rx_hz, tx_hz=0, lcn=0, cc=0xFF, control=False):
+        """A Tier III system channel (dmr-trunking-codeplug.md 2): LCN, MS receive and transmit Hz, color code (0xFF
+        the system's); control: hunted as a control channel"""
+        return cls(bytes([sysn, CLS_CHANNEL, 0xFF, 1 if control else 0]) + struct.pack("<HIIB", lcn, rx_hz, tx_hz, cc))
 
     @classmethod
     def plan(cls, sysn, iden, base, spacing, off, bw, tdma=0, slots=0):
@@ -415,6 +443,16 @@ class Codeplug:
         if zone is not None:
             self.zone_add(zone, n)
         self.dirty = True
+        return n
+
+    def add_t3_channel(self, name, sysn, zone=None):
+        """A new DMR Tier III trunked channel on system sysn (dmr-trunking-codeplug.md 4): kind 1, transmit flag clear
+        (follows the system, never transmits), no parameter block. Its number"""
+        n = self.add_trunk_channel(name, sysn, zone=zone)
+        s = self.systems[sysn].t3_fields()
+        if s:
+            self.img[Channel(self, n).addr + 0x2C] = s[3]
+        self._tag(n, KIND_DMR_TRUNK, sysn, 0, [])
         return n
 
     def add_fm_channel(self, name, rx_hz, wide=False, zone=None):
