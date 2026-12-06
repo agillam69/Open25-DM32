@@ -354,6 +354,7 @@ class Editor(tk.Toplevel):
         self._talkgroups_tab()
         self._rxlists_tab()
         self._zones_tab()
+        self._uids_tab()
         self._keys_tab()
         self.scan_ports()
 
@@ -517,6 +518,163 @@ class Editor(tk.Toplevel):
         self._buttons(right, [("Add channels…", self.zone_add_channels), ("Remove", self.zone_remove),
                               ("Move up", lambda: self.zone_move(-1)), ("Move down", lambda: self.zone_move(1))]
                       ).pack(anchor="w")
+
+    def _uids_tab(self):
+        """Unit IDs: names for radio IDs (P25 / DMR callers), kept in data/radio_ids.csv (the console's list, which its
+        "Name unit" adds to) and written to the radio's ID database, where the radio looks callers up"""
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="Unit IDs")
+        ttk.Label(tab, text="Names for radio (unit) IDs. The console names callers from this list; Write to radio puts "
+                            "it in the radio's ID database, so the radio shows the name on a call (P25, Phase 2 and "
+                            "DMR). Kept in data/radio_ids.csv.", wraplength=900, justify="left").pack(anchor="w")
+        f, self.uid_tree = self._tree(tab, ("ID", "Name"), (100, 400), height=22)
+        f.pack(fill="both", expand=True, pady=(4, 0))
+        self._buttons(tab, [("Add…", self.uid_add), ("Edit…", self.uid_edit), ("Delete", self.uid_delete),
+                            ("Import CSV…", self.uid_import), ("Export CSV…", self.uid_export),
+                            ("Write to radio", self.uid_write)]).pack(anchor="w")
+        self.uid_count = tk.StringVar()
+        ttk.Label(tab, textvariable=self.uid_count).pack(anchor="w")
+        self.uids = self.uid_load()
+        self.uid_show()
+
+    # ── unit IDs ──
+    def uid_path(self):
+        return os.path.join(work_dir("data"), "radio_ids.csv")
+
+    def uid_load(self):
+        import csv
+        out = {}
+        try:
+            for r in csv.DictReader(open(self.uid_path(), encoding="utf-8-sig")):
+                try:
+                    out[int(r["Radio ID"])] = r["Radio Name"].strip()
+                except (KeyError, ValueError):
+                    continue
+        except OSError:
+            pass
+        return out
+
+    def uid_save(self):
+        import csv
+        with open(self.uid_path(), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["Radio Name", "Radio ID"])
+            for uid, name in sorted(self.uids.items()):
+                w.writerow([name, uid])
+        self.uid_show()
+
+    def uid_show(self):
+        sel = self.uid_tree.selection()
+        self.uid_tree.delete(*self.uid_tree.get_children())
+        for uid, name in sorted(self.uids.items()):
+            self.uid_tree.insert("", "end", iid=str(uid), values=(uid, name))
+        if sel and self.uid_tree.exists(sel[0]):
+            self.uid_tree.selection_set(sel[0])
+            self.uid_tree.see(sel[0])
+        self.uid_count.set(f"{len(self.uids)} unit IDs")
+
+    def uid_add(self, uid=None):
+        r = Form(self, "Unit ID", [("id", "Unit ID", "" if uid is None else str(uid), "str"),
+                                   ("name", "Name (the radio shows 16 characters)",
+                                    self.uids.get(uid, "") if uid is not None else "", "str")]).result
+        if not r:
+            return
+        try:
+            n = int(r["id"])
+            if not 1 <= n <= 0xFFFFFF:
+                raise ValueError("a unit ID is 1 to 16777215")
+        except ValueError as e:
+            messagebox.showerror("Unit ID", str(e), parent=self)
+            return
+        if uid is not None and uid != n:
+            self.uids.pop(uid, None)
+        self.uids[n] = r["name"].strip()
+        self.uid_save()
+        self.uid_tree.selection_set(str(n))
+        self.uid_tree.see(str(n))
+
+    def uid_edit(self):
+        sel = self.uid_tree.selection()
+        if len(sel) == 1:
+            self.uid_add(int(sel[0]))
+
+    def uid_delete(self):
+        sel = self.uid_tree.selection()
+        if sel and messagebox.askyesno("Unit IDs", f"Delete {len(sel)} unit ID(s)?", parent=self):
+            for i in sel:
+                self.uids.pop(int(i), None)
+            self.uid_save()
+
+    def uid_import(self):
+        """A CSV with a radio ID column and a name column (the "Radio Name,Radio ID" list, RadioReference's unit ID
+        exports, or anything with ID and name / alias / description headers): added, a known ID renamed"""
+        p = filedialog.askopenfilename(parent=self, title="Unit IDs CSV", filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+        if not p:
+            return
+        import csv
+        rows = list(csv.DictReader(open(p, encoding="utf-8-sig", errors="replace")))
+        if not rows:
+            return
+        keys = list(rows[0].keys())
+        low = {k.lower().strip(): k for k in keys if k}
+        idk = next((low[k] for k in low if k in ("radio id", "unit id", "id", "dec", "uid", "radio")), None)
+        nk = next((low[k] for k in low if k in ("radio name", "name", "alpha tag", "alias", "description", "tag")), None)
+        if idk is None or nk is None:
+            messagebox.showerror("Unit IDs", "Not understood: want an ID column and a name column.\n\nColumns: "
+                                 + ", ".join(keys), parent=self)
+            return
+        n = 0
+        for r in rows:
+            try:
+                uid = int(str(r[idk]).strip())
+            except ValueError:
+                continue
+            if 1 <= uid <= 0xFFFFFF and (r.get(nk) or "").strip():
+                self.uids[uid] = r[nk].strip()
+                n += 1
+        self.uid_save()
+        self.status.set(f"{n} unit IDs imported from {os.path.basename(p)}")
+
+    def uid_export(self):
+        p = filedialog.asksaveasfilename(parent=self, title="Export unit IDs", defaultextension=".csv",
+                                         filetypes=[("CSV", "*.csv")])
+        if p:
+            import shutil
+            shutil.copyfile(self.uid_path(), p)
+
+    def uid_write(self):
+        """The list into the radio's ID database (format C, iddb-compact.md): the blocks it changes are read into
+        backup/ first, then written; read back and compared"""
+        if not self.uids:
+            return
+        if not messagebox.askokcancel("Write unit IDs", f"Write {len(self.uids)} unit IDs to the radio's ID database on "
+                                      f"{self.port_name()}?\n\nIt replaces the database there (a DMR ID list loaded "
+                                      "before is overwritten). The blocks it changes are saved in the backup folder "
+                                      "first.", parent=self):
+            return
+        recs = sorted(self.uids.items())
+
+        def job():
+            import cps_fast
+            import iddb_write as W
+            self.events.put(("status", "Connecting…"))
+            link = cps_fast.open_link(self.port_name())
+            info = link.info()
+            blocks = W.encode_c(recs, flash_start=info["flash_start"])
+            bpath = os.path.join(work_dir("backup"), f"iddb-before-{stamp()}.bin")
+            self.events.put(("status", f"Backing up {len(blocks)} blocks…"))
+            W.save(link, blocks, bpath)
+            self.events.put(("status", "Writing the ID database…"))
+            n = W.put(link, blocks)
+            bad = W.differ(link, blocks)
+            if bad:
+                self.events.put(("error", "Unit IDs", f"{len(bad)} blocks differ after the write. The blocks from "
+                                 f"before are in {bpath} (iddb_write.py restore)."))
+                return
+            self.events.put(("info", "Unit IDs", f"{len(recs)} unit IDs written ({n} blocks), read back and "
+                             f"compared. Before: {bpath}"))
+            self.events.put(("status", f"{len(recs)} unit IDs on the radio"))
+        self.in_thread(job)
 
     def _keys_tab(self):
         """Side keys (dev25 editor): what SK1 / SK2 (and the arrow keys P1 / P2, on Home) do on a press and a long

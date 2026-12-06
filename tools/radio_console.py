@@ -257,6 +257,30 @@ def unit_name(uid):
         return ""
 
 
+def save_unit_name(uid, name):
+    """A unit's name into data/radio_ids.csv ("Radio Name,Radio ID"; a new row, or the ID's row renamed; an empty name
+    removes it). The codeplug editor's Unit IDs tab writes the same list to the radio"""
+    import csv
+    global UNIT_NAMES
+    uid = int(uid)
+    f = home() / "data" / "radio_ids.csv"
+    rows = []
+    try:
+        rows = [r for r in csv.DictReader(open(f, encoding="utf-8-sig")) if r.get("Radio ID")]
+    except OSError:
+        pass
+    rows = [r for r in rows if r["Radio ID"].strip() != str(uid)]
+    if name.strip():
+        rows.append({"Radio Name": name.strip(), "Radio ID": str(uid)})
+    rows.sort(key=lambda r: int(r["Radio ID"]) if r["Radio ID"].strip().isdigit() else 0)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with open(f, "w", newline="", encoding="utf-8") as out:
+        w = csv.DictWriter(out, fieldnames=["Radio Name", "Radio ID"], extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    UNIT_NAMES = None       # read again on the next lookup
+
+
 def tg_name(tg, cc_hz=0):
     global TG_NAMES
     if TG_NAMES is None:
@@ -1358,7 +1382,8 @@ class Console:
                  ("Scan on/off", lambda: self.quick("radio_scan")), ("Monitor", lambda: self.send("monitor")),
                  ("Lock out TG", lambda: self.tg_op(TG_LOCK, 0)), ("Hold TG", lambda: self.tg_op(TG_HOLD, 0)),
                  ("Release hold", lambda: self.tg_op(TG_RELEASE, 0)), ("Prev zone", lambda: self.quick("zone_step", -1)),
-                 ("Next zone", lambda: self.quick("zone_step", 1)), ("Home zone", lambda: self.quick("zone_home"))]
+                 ("Next zone", lambda: self.quick("zone_step", 1)), ("Home zone", lambda: self.quick("zone_home")),
+                 ("Name talker…", lambda: self.name_unit())]
         for i, (label, cmd) in enumerate(quick):
             tk.Button(qa, text=label, width=10, command=cmd).grid(row=i // 3, column=i % 3, padx=1, pady=1)
 
@@ -1632,6 +1657,9 @@ class Console:
         tg = self.hist.set(iid, "tg")
         m = tk.Menu(self.win, tearoff=0)
         m.add_command(label="Play", command=self.play_selected)
+        frm = self.hist.set(iid, "from").split()
+        if frm and frm[0].isdigit():
+            m.add_command(label=f"Name unit {frm[0]}…", command=lambda: self.name_unit(int(frm[0])))
         if tg:
             m.add_command(label=f"Add talk group {tg} to the codeplug...", command=self.add_call_tg)
             m.add_separator()
@@ -1648,6 +1676,30 @@ class Console:
             m.add_command(label=f"Record only on channel {ch}", command=lambda: self.rec_rule("ch", ch, True))
             m.add_command(label=f"Never record on channel {ch}", command=lambda: self.rec_rule("ch", ch, False))
         m.tk_popup(e.x_root, e.y_root)
+
+    def name_unit(self, uid=None):
+        """A unit ID's name (data/radio_ids.csv): from a call's row, or (no uid) the last call's talker"""
+        if uid is None:
+            for iid in self.hist.get_children():
+                frm = self.hist.set(iid, "from").split()
+                if frm and frm[0].isdigit():
+                    uid = int(frm[0])
+                    break
+        if uid is None:
+            self.playl.configure(text="no call with a unit ID yet", fg=DIM)
+            return
+        from tkinter import simpledialog
+        name = simpledialog.askstring("Name unit", f"Name for unit {uid} (empty: forget it)",
+                                      initialvalue=unit_name(uid), parent=self.win)
+        if name is None:
+            return
+        save_unit_name(uid, name)
+        for iid in self.hist.get_children():          # the calls already listed show it too
+            frm = self.hist.set(iid, "from").split()
+            if frm and frm[0] == str(uid):
+                self.hist.set(iid, "from", f"{uid} {name.strip()}".strip())
+        self.playl.configure(text=f"unit {uid} saved as {name.strip() or '(no name)'}; "
+                                  "Codeplug > Unit IDs writes the list to the radio", fg=DIM)
 
     def rec_rule(self, what, item, record):
         """Right click: a talk group or channel into the recording rules. Recording it: on an "only" rule it joins the
