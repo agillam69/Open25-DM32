@@ -3,7 +3,7 @@
 
 # Building Classic from source
 
-Current `main` builds unreleased `open25-classic-0.1.0-rc1-r15-trunk-dev33`, with receive-only P25 Phase 2
+Current `main` builds unreleased `open25-classic-0.1.0-rc1-r15-trunk-dev34`, with receive-only P25 Phase 2
 voice played on the radio's own AMBE+2 codec (and its slots tapped to the PC; [docs/p25-phase2.md](docs/p25-phase2.md)), and
 the system-identity P25 transmit guard. These source build pins describe the
 development image; they do not publish or qualify a firmware release. Check out

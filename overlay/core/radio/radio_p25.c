@@ -514,6 +514,7 @@ static struct {
 	// Open25 (dev31): the stall watch. t_start: the visit's start; t_samp: the last samples (or re-arm); t_poll: the
 	// last poll; voice_ms, voice_halves: the first voice frame's time and the tap's halves then
 	uint32_t t_start, t_samp, t_poll, voice_ms, voice_halves;
+	uint32_t now;		// Open25 (dev34): the poll's time, for the receiver's hooks (the follower ticks with it)
 	bool stalled, rearm_wait;
 	radio_tap_diag_t at_start;
 	p25_engine_cfg_t cfg;	// the engine's, to open it again
@@ -581,13 +582,13 @@ static void p2_voice(const uint8_t frame[P25P2_AMBE_BYTES], void *ctx)
 		memcpy(p2.fifo[p2.fh & (P2_FIFO - 1)], frame, P25P2_AMBE_BYTES);
 		p2.fh++;
 	}
-	p25_follow_p2_alive(&m->trunk.f, hal_millis());
+	p25_follow_p2_alive(&m->trunk.f, p2.now);
 }
 
 static void p2_mac(const uint8_t *pdu, uint8_t len, void *ctx)
 {
 	p25_mem_t *m = ctx;
-	uint32_t now = hal_millis();
+	uint32_t now = p2.now;	// Open25 (dev34): the poll's, not a later one
 	p25p2_ptt_t p;
 
 	(void)len;
@@ -740,6 +741,7 @@ static void p2_poll(uint32_t now)
 	const dmr_voice_sink_t *s = ambeVoiceSink();
 	uint16_t n;
 
+	p2.now = now;
 	for (uint8_t k = 0; k < 16 && (n = board.baseband->rx_read(p2.buf, (uint16_t)(sizeof(p2.buf) / 2))) != 0; k++) {
 		p2.st.samples += n;
 		if (p2raw.state == P2_RAW_TAKING) {
@@ -759,10 +761,10 @@ static void p2_poll(uint32_t now)
 	}
 	// Open25 (dev31): the stall watch. Samples stopped for P2_STALL_MS: the tap and the chip as they are now, once a
 	// visit, then the copy set-up written again (every P2_STALL_MS while they stay away)
-	if (now - p2.t_poll > p2.st.gap_max)
+	if ((int32_t)(now - p2.t_poll) > (int32_t)p2.st.gap_max)	// Open25 (dev34): signed
 		p2.st.gap_max = now - p2.t_poll;
 	p2.t_poll = now;
-	if (now - p2.t_samp >= P2_STALL_MS) {
+	if ((int32_t)(now - p2.t_samp) >= (int32_t)P2_STALL_MS) {	// Open25 (dev34): signed, no stall at a visit's start
 		if (!p2.stalled) {
 			p2.stalled = true;
 			p2.st.stalls++;

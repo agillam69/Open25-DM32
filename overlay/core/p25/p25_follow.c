@@ -25,9 +25,14 @@ enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
 // Why a voice channel is left
 enum { LEAVE_TERM, LEAVE_ENC, LEAVE_OTHER };
 
+// Open25 (dev34): signed. A time stamped after the caller read its now (a Phase 2 voice frame's, while the radio
+// task polled the tap before its tick) has just happened: unsigned, it read as ~49 days, and every Phase 2 call
+// was left as voice lost at its first voice frame
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
 {
-	return (uint32_t)(now - since) >= ms;
+	int32_t d = (int32_t)(now - since);
+
+	return d >= 0 && (uint32_t)d >= ms;
 }
 
 static void count(uint16_t *c)

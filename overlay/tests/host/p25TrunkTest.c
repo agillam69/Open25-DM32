@@ -1542,6 +1542,13 @@ static void testFollowPhase2(void)
 	p25_follow_p2_ptt(&f, true, 4321, 300, now_ms);
 	v = view(&f);
 	CHECK(v.state == P25_FOLLOW_VOICE && v.src == 77 && v.voice_lost == 0, "p2: kept alive (src %u)", (unsigned)v.src);
+	// dev34: the radio polls the tap, then ticks with the time it read before: a voice frame stamped a few ms after
+	// the tick's now is fresh, not ~49 days old (every Phase 2 call was left at its first voice frame)
+	p25_follow_p2_alive(&f, now_ms + 7);
+	p25_follow_tick(&f, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.voice_lost == 0, "p2: dev34: a voice stamp ahead of the tick keeps the call "
+	      "(state %u lost %u)", v.state, v.voice_lost);
 	// MAC_END_PTT: back to the control channel
 	p25_follow_p2_end(&f, now_ms);
 	v = view(&f);
