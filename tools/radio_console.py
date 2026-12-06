@@ -1134,6 +1134,19 @@ class Link(threading.Thread):
 
     def command(self, what, arg=None):
         d = self.dl
+        if what == "radio_scan":
+            try:
+                d.scan("toggle")
+            except self.rd.DebugLinkError as e:
+                self.say(audio=f"scan: {e}")
+            return
+        if what in ("zone_step", "zone_home"):
+            v = d.view(["core"])
+            n = int(v.get("zone_count") or 0)
+            if n:
+                z = 0 if what == "zone_home" else (int(v.get("zone_index") or 0) + int(arg)) % n
+                d.zone(z)
+            return
         if what == "tg":
             self.tg_command(*arg)
             return
@@ -1336,6 +1349,18 @@ class Console:
             row=6, column=0, columnspan=3, pady=(6, 2))
         tk.Label(pad, text="right click: long press", fg=DIM, bg=BG, font=("Segoe UI", 8)).grid(
             row=7, column=0, columnspan=3)
+        # Quick actions: the side keys as the radio has them set (Settings > Keys, or the editor's Side keys tab),
+        # and the actions used most while listening
+        qa = tk.LabelFrame(pad, text="Quick actions", fg=FG, bg=BG, padx=4, pady=4)
+        qa.grid(row=8, column=0, columnspan=3, pady=(8, 0), sticky="we")
+        quick = [("SK1", lambda: self.send("user1")), ("SK1 long", lambda: self.send("user1", rd.LONG)),
+                 ("SK2", lambda: self.send("user2")), ("SK2 long", lambda: self.send("user2", rd.LONG)),
+                 ("Scan on/off", lambda: self.quick("radio_scan")), ("Monitor", lambda: self.send("monitor")),
+                 ("Lock out TG", lambda: self.tg_op(TG_LOCK, 0)), ("Hold TG", lambda: self.tg_op(TG_HOLD, 0)),
+                 ("Release hold", lambda: self.tg_op(TG_RELEASE, 0)), ("Prev zone", lambda: self.quick("zone_step", -1)),
+                 ("Next zone", lambda: self.quick("zone_step", 1)), ("Home zone", lambda: self.quick("zone_home"))]
+        for i, (label, cmd) in enumerate(quick):
+            tk.Button(qa, text=label, width=10, command=cmd).grid(row=i // 3, column=i % 3, padx=1, pady=1)
 
         audio = tk.Frame(self.win, bg=BG)
         audio.grid(row=2, column=1, padx=(0, 12), sticky="n")
@@ -1656,6 +1681,12 @@ class Console:
         self.app.apply_settings()
 
     # dev25: talk group lockout and hold (the radio keeps them; the lockouts are also saved here and sent on connect)
+    def quick(self, what, arg=None):
+        """A Quick actions button: the command for the link thread"""
+        if self.link is None:
+            return
+        self.link.keys.put(("cmd", what, arg))
+
     def tg_locked(self):
         return [int(x) for x in str(self.settings.get("tg_lockouts", "")).split(",") if x.strip().isdigit()]
 
