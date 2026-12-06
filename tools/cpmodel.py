@@ -51,6 +51,7 @@ KIND_NAMES = {2: "P25 conv", 3: "P25 trunk", 4: "NXDN", 1: "DMR trunk"}
 SYS_TYPES = {1: "DMR Tier III", 2: "NXDN", 3: "P25 trunked", 4: "P25"}
 CLS_CHANNEL, CLS_SITE, CLS_PLAN = 0, 1, 2
 KIND_P25_TRUNK = 3
+KIND_P25_CONV = 2
 KIND_DMR_TRUNK = 1
 # DMR Tier III system options (dmr-trunking-codeplug.md 1)
 T3_ALL_CALLS, T3_EMERGENCY, T3_ALL_GROUPS, T3_LEARN, T3_PRIVATE = 0x0002, 0x0004, 0x0008, 0x0010, 0x0020
@@ -715,6 +716,105 @@ class Codeplug:
                 self.dirty = True
                 return z
         raise CodeplugError("all 68 zones are in use")
+
+    # ── editing existing zones and channels (console editor, dev44rw) ──
+    def zone_rename(self, slot, name):
+        """Zone slot renamed (16 characters)"""
+        if not any(z == slot for z, _, _ in self.zones()):
+            raise CodeplugError(f"no zone in slot {slot}")
+        base = ZONE_DATA + slot * 0xB0
+        self.img[base:base + 16] = name_bytes(name)
+        self.dirty = True
+
+    def zone_set(self, slot, members):
+        """Zone slot's channels replaced by members (channel numbers, in order, at most 80, each once)"""
+        members = list(dict.fromkeys(int(m) for m in members))
+        if len(members) > 80:
+            raise CodeplugError("a zone holds at most 80 channels")
+        if not any(z == slot for z, _, _ in self.zones()):
+            raise CodeplugError(f"no zone in slot {slot}")
+        for n in members:
+            if not Channel(self, n).used:
+                raise CodeplugError(f"channel {n} is not in use")
+        self._zone_write(slot, members)
+        self.dirty = True
+
+    def zone_delete(self, slot):
+        """Zone slot removed (its channels stay)"""
+        if not any(z == slot for z, _, _ in self.zones()):
+            raise CodeplugError(f"no zone in slot {slot}")
+        if len(self.zones()) <= 1:
+            raise CodeplugError("the radio needs at least one zone")
+        base = ZONE_DATA + slot * 0xB0
+        self.img[base:base + 0xB0] = bytes([0xFF]) * 0xB0
+        self.img[ZONE_BITMAP + slot // 8] &= ~(1 << (slot % 8)) & 0xFF
+        self.dirty = True
+
+    def set_channel_freq(self, n, rx_hz):
+        """Channel n's receive frequency (transmit set the same: receive only)"""
+        c = Channel(self, n)
+        if not c.used:
+            raise CodeplugError(f"channel {n} is not in use")
+        self.img[c.addr + 0x10:c.addr + 0x14] = bcd_freq(rx_hz)
+        self.img[c.addr + 0x14:c.addr + 0x18] = bcd_freq(rx_hz)
+        self.dirty = True
+
+    def channel_wide(self, n):
+        return bool(Channel(self, n).rec[0x33] & 0x02)
+
+    def set_channel_wide(self, n, wide):
+        c = Channel(self, n)
+        self.img[c.addr + 0x33] = (self.img[c.addr + 0x33] & ~0x02 & 0xFF) | (0x02 if wide else 0)
+        self.dirty = True
+
+    def dmr_fields(self, n):
+        """(color code, timeslot) of a DMR conventional channel"""
+        r = Channel(self, n).rec
+        return r[0x2C] & 0x0F, 2 if r[0x31] & 0x40 else 1
+
+    def set_dmr_fields(self, n, cc, ts):
+        if not 0 <= cc <= 15 or ts not in (1, 2):
+            raise CodeplugError("color code 0-15 and timeslot 1 or 2")
+        c = Channel(self, n)
+        self.img[c.addr + 0x2C] = cc
+        self.img[c.addr + 0x31] = (self.img[c.addr + 0x31] & ~0x40 & 0xFF) | (0x40 if ts == 2 else 0)
+        self.dirty = True
+
+    def p25_nac(self, n):
+        """A P25 conventional channel's receive NAC: 0xF7E any, else the stored value (0x293 when the default)"""
+        c = Channel(self, n)
+        t = c.live_tag()
+        if not t or t[0] != KIND_P25_CONV:
+            return None
+        at = c.params_at()
+        b = bytes(t[at:at + 5]) + bytes(5)
+        v = b[1] | b[2] << 8
+        return (v & 0x0FFF) if v & 0x8000 else 0x293
+
+    def add_p25_channel(self, name, rx_hz, nac=0xF7E, zone=None):
+        """A new P25 conventional channel, receive only (p25_codeplug.c p25_conv_save's shape: the DMR stand-in
+        record, a kind 2 tag with no system and no transmit flag). nac 0xF7E: any NAC. Its number"""
+        n = self.add_dmr_channel(name, rx_hz, zone=zone)
+        self._tag(n, KIND_P25_CONV, 0xFF, 0, self._conv_block(nac))
+        return n
+
+    def set_p25_nac(self, n, nac):
+        c = Channel(self, n)
+        t = c.live_tag()
+        if not t or t[0] != KIND_P25_CONV:
+            raise CodeplugError(f"channel {n} is not P25 conventional")
+        at = c.params_at()
+        t = bytearray(t) + bytes(max(0, at + 5 - len(t)))
+        t[at:at + 5] = self._conv_block(nac)
+        self.tags[n] = t
+        self.dirty = True
+
+    @staticmethod
+    def _conv_block(nac):
+        if not 0 <= nac <= 0xFFF:
+            raise CodeplugError("NAC is 3 hex digits (F7E: any)")
+        rx = 0 if nac == 0x293 else (0x8000 | nac)
+        return bytes([0]) + rx.to_bytes(2, "little") + bytes(2)
 
     # ── systems ──
     def new_system(self, name):

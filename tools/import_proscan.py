@@ -78,19 +78,11 @@ def short(text, n=16):
     return " ".join(text.split())[:n].strip()
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("export")
-    ap.add_argument("codeplug")
-    ap.add_argument("--out")
-    ap.add_argument("--prefix", default="")
-    ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
-    cp = M.Codeplug.load(a.codeplug)
-    favs = parse(a.export)
+def apply(cp, favs, prefix="", dry_run=False, am_ok=False, log=print):
+    """The import into cp (a cpmodel.Codeplug); returns (made, skipped). am_ok: the radio receives the air band in AM
+    (the private dev43rw build and later): air band channels are made there (the radio receives them in AM)"""
     skipped = []
     made = {"channels": 0, "zones": 0, "systems": 0, "trunked": 0}
-    zones_used = set()
     by_hz = {}              # frequency -> channel number made: a frequency in several lists is one channel in each zone
     systems = {}            # a P25 network's key -> (system number, its channel): sites of one network share a system
     max_new = M.SYSTEMS_RUN - len(cp.systems) if hasattr(M, "SYSTEMS_RUN") else 8 - len(cp.systems)
@@ -101,11 +93,12 @@ def main():
             if it[0] == "conv":
                 _, system, name, hz, mod = it
                 label = name if name and not name.lower().startswith("channel ") else f"{system} {name}"
-                am = mod.upper() == "AM" or 108e6 <= hz < 137e6 or (mod.upper() != "FM" and (26e6 <= hz < 28e6 or
-                                                                                 225e6 <= hz < 400e6))
-                if am:
+                air = 108e6 <= hz < 137e6
+                am = mod.upper() == "AM" or air or (mod.upper() != "FM" and (26e6 <= hz < 28e6 or
+                                                                            225e6 <= hz < 400e6))
+                if am and not (am_ok and air):
                     skipped.append((fav, label, hz, "AM (air bands, 27 MHz CB): no AM receive in this build"))
-                elif not in_band(hz):
+                elif not (in_band(hz) or (am_ok and air)):
                     skipped.append((fav, label, hz, "outside the radio's bands"))
                 elif hz in seen:
                     skipped.append((fav, label, hz, "same frequency already in this zone"))
@@ -126,18 +119,17 @@ def main():
                     plan.append(("p25", short(f"{fav} {sname}" if generic else sname), ok))
         if not plan:
             continue
-        base = short(fav if fav.upper().startswith(a.prefix.upper().strip() + " ") else a.prefix + fav)
+        base = short(fav if fav.upper().startswith(prefix.upper().strip() + " ") else prefix + fav)
         chunk, zi = [], 1
         for k in range(0, len(plan), 80):
             part = plan[k:k + 80]
-            zname = base if k == 0 else short(f"{a.prefix}{fav}"[:13]) + f" {k // 80 + 1}"
+            zname = base if k == 0 else short(f"{prefix}{fav}"[:13]) + f" {k // 80 + 1}"
             chunk.append((zname, part))
         for zname, part in chunk:
-            print(f"zone {zname!r}: {len(part)} channels")
-            if a.dry_run:
+            log(f"zone {zname!r}: {len(part)} channels")
+            if dry_run:
                 continue
             z = cp.add_zone(zname)
-            zones_used.add(z)
             made["zones"] += 1
             for kind, name, data in part:
                 if kind == "fm":
@@ -176,6 +168,20 @@ def main():
                     systems[key] = (n, ch, set(data))
                     made["systems"] += 1
                     made["trunked"] += 1
+    return made, skipped
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("export")
+    ap.add_argument("codeplug")
+    ap.add_argument("--out")
+    ap.add_argument("--prefix", default="")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--am", action="store_true", help="the radio receives the air band in AM (private dev43rw and later)")
+    a = ap.parse_args()
+    cp = M.Codeplug.load(a.codeplug)
+    made, skipped = apply(cp, parse(a.export), a.prefix, a.dry_run, a.am)
     print()
     print(f"made: {made}")
     print(f"left out: {len(skipped)}")

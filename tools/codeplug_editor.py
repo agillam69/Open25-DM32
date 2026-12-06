@@ -115,6 +115,10 @@ def parse_hex(s, any_value=None, maxv=None):
 
 
 # ── a small form dialog ──
+# The radio receives the air band in AM (private dev43rw and later): imports keep air band channels
+AM_OK = False
+
+
 class Form(simpledialog.Dialog):
     """fields: [(key, label, initial, kind)] kind: "str", "choice:<a|b|c>", "bool", "text" """
 
@@ -305,6 +309,25 @@ class Editor(tk.Toplevel):
         ttk.Button(top, text="Open…", command=self.open_file).pack(side="left", padx=2)
         ttk.Button(top, text="Save", command=self.save).pack(side="left", padx=2)
         ttk.Button(top, text="Save as…", command=self.save_as).pack(side="left", padx=2)
+        imp = ttk.Menubutton(top, text="Import ▾")
+        m = tk.Menu(imp, tearoff=False)
+        m.add_command(label="Codeplug file (.bin)…", command=self.open_file)
+        m.add_command(label="Open25 CSV (channels, zones, talk groups)…", command=self.import_open25_csv)
+        m.add_separator()
+        m.add_command(label="RadioReference talk groups CSV…", command=self.import_csv)
+        m.add_command(label="RadioReference download (API)…", command=self.rr_download)
+        m.add_command(label="ProScan export (Uniden favorites)…", command=self.import_proscan)
+        m.add_separator()
+        m.add_command(label="Motorola CPS export (CSV)… (planned)", command=self.import_motorola)
+        imp["menu"] = m
+        imp.pack(side="left", padx=(8, 2))
+        exp = ttk.Menubutton(top, text="Export ▾")
+        m = tk.Menu(exp, tearoff=False)
+        m.add_command(label="Open25 CSV (channels, zones, talk groups)…", command=self.export_open25_csv)
+        m.add_command(label="Codeplug file (.bin)…", command=self.save_as)
+        exp["menu"] = m
+        exp.pack(side="left", padx=2)
+        ttk.Button(top, text="Close editor (back to console)", command=self.on_close).pack(side="right", padx=2)
 
         bar = ttk.Frame(self, padding=(8, 0))
         bar.pack(fill="x")
@@ -430,6 +453,10 @@ class Editor(tk.Toplevel):
                             ("Follow all on every trunked channel", self.follow_everything),
                             ("Make trunked…", self.make_trunked), ("Talk group…", self.set_tg),
                             ("RX group list…", self.set_channel_list),
+                            ("Edit…", self.edit_channel),
+                            ("New FM…", lambda: self.new_conv("FM")),
+                            ("New P25…", lambda: self.new_conv("P25")),
+                            ("New DMR…", lambda: self.new_conv("DMR")),
                             ("Add to zone…", self.add_to_zone), ("Delete", self.delete_channels)]).pack(anchor="w")
         ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
                   text="A trunked channel follows every talk group of its system with Follow all on; off, only its "
@@ -473,9 +500,23 @@ class Editor(tk.Toplevel):
     def _zones_tab(self):
         tab = ttk.Frame(self.nb, padding=6)
         self.nb.add(tab, text="Zones")
-        f, self.zone_tree = self._tree(tab, ("Slot", "Name", "Channels"), (50, 160, 800), height=20)
+        top = ttk.Frame(tab)
+        top.pack(fill="both", expand=True)
+        left = ttk.Frame(top)
+        left.pack(side="left", fill="both", expand=True)
+        f, self.zone_tree = self._tree(left, ("Slot", "Name", "Channels"), (50, 160, 420), height=20)
+        self.zone_tree.configure(selectmode="browse")
+        self.zone_tree.bind("<<TreeviewSelect>>", lambda e: self.show_zone())
         f.pack(fill="both", expand=True)
-        self._buttons(tab, [("New zone…", self.new_zone)]).pack(anchor="w")
+        self._buttons(left, [("New zone…", self.new_zone), ("Rename…", self.rename_zone),
+                             ("Delete zone", self.delete_zone)]).pack(anchor="w")
+        right = ttk.LabelFrame(top, text="Channels in the zone (in order; 80 at most)", padding=6)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        f, self.zm_tree = self._tree(right, ("#", "Channel", "Name", "Mode", "MHz"), (40, 60, 150, 90, 90), height=20)
+        f.pack(fill="both", expand=True)
+        self._buttons(right, [("Add channels…", self.zone_add_channels), ("Remove", self.zone_remove),
+                              ("Move up", lambda: self.zone_move(-1)), ("Move down", lambda: self.zone_move(1))]
+                      ).pack(anchor="w")
 
     def _keys_tab(self):
         """Side keys (dev25 editor): what SK1 / SK2 (and the arrow keys P1 / P2, on Home) do on a press and a long
@@ -525,6 +566,7 @@ class Editor(tk.Toplevel):
     def refresh(self):
         cp = self.cp
         self.show_keys()
+        self._zone_keep = self.zone_tree.selection()
         for t in (self.ch_tree, self.zone_tree):
             t.delete(*t.get_children())
         if cp is None:
@@ -564,8 +606,12 @@ class Editor(tk.Toplevel):
                 c.n, c.name, c.mode_text(), M.mhz(c.rx_hz), s.name if s else "",
                 ("yes" if c.follow_all else "no") if k == M.KIND_P25_TRUNK else "",
                 tg, rl[0] if rl else "", ", ".join(zmap.get(c.n, []))))
+        sel_z = getattr(self, "_zone_keep", ())
         for z, name, members in zones:
             self.zone_tree.insert("", "end", iid=str(z), values=(z, name, ", ".join(map(str, members))))
+        if sel_z and self.zone_tree.exists(sel_z[0]):
+            self.zone_tree.selection_set(sel_z[0])
+        self.show_zone()
         # talk groups, with what uses them
         used = {}
         chans = cp.channels()
@@ -944,6 +990,125 @@ class Editor(tk.Toplevel):
             self.cp.rename_channel(c.n, name.strip()[:16])
             self.changed()
 
+    def edit_channel(self):
+        """One channel's name and receive settings: frequency, FM bandwidth, a P25 channel's NAC, a DMR channel's
+        color code and timeslot. A trunked channel's frequency comes from its system: only its name here"""
+        sel = self.sel_channels()
+        if len(sel) != 1:
+            messagebox.showinfo("Edit", "Select one channel.", parent=self)
+            return
+        c = self.cp.channel(sel[0])
+        k = c.kind
+        fields = [("name", "Name (16 characters)", c.name, "str")]
+        conv = k in (None, M.KIND_P25_CONV)
+        if conv:
+            fields.append(("mhz", "Receive MHz", M.mhz(c.rx_hz), "str"))
+        if k is None and not c.dmr:
+            fields.append(("bw", "Bandwidth", "25 kHz" if self.cp.channel_wide(c.n) else "12.5 kHz", "choice:12.5 kHz|25 kHz"))
+        if k == M.KIND_P25_CONV:
+            nac = self.cp.p25_nac(c.n)
+            fields.append(("nac", "NAC (hex; F7E = any)", f"{nac:03X}", "str"))
+        if k is None and c.dmr:
+            cc, ts = self.cp.dmr_fields(c.n)
+            fields += [("cc", "Color code (0-15)", str(cc), "str"), ("ts", "Timeslot", str(ts), "choice:1|2")]
+        r = Form(self, f"Edit channel {c.n}", fields,
+                 note=None if conv else "A trunked channel's frequencies come from its system (Trunked systems tab).").result
+        if not r:
+            return
+        try:
+            if "mhz" in r:
+                self.cp.set_channel_freq(c.n, M.parse_mhz(r["mhz"]))
+            if "bw" in r:
+                self.cp.set_channel_wide(c.n, r["bw"] == "25 kHz")
+            if "nac" in r:
+                self.cp.set_p25_nac(c.n, int(r["nac"], 16))
+            if "cc" in r:
+                self.cp.set_dmr_fields(c.n, int(r["cc"]), int(r["ts"]))
+            if r["name"].strip() and r["name"].strip()[:16] != c.name:
+                self.cp.rename_channel(c.n, r["name"].strip()[:16])
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Edit channel", str(e), parent=self)
+        self.changed()
+
+    def new_conv(self, mode):
+        """A new receive-only conventional channel: FM, P25 (any NAC unless given) or DMR"""
+        if not self.need():
+            return
+        fields = [("name", "Name (16 characters)", "", "str"), ("mhz", "Receive MHz", "", "str")]
+        if mode == "FM":
+            fields.append(("bw", "Bandwidth", "12.5 kHz", "choice:12.5 kHz|25 kHz"))
+        if mode == "P25":
+            fields.append(("nac", "NAC (hex; F7E = any)", "F7E", "str"))
+        if mode == "DMR":
+            fields += [("cc", "Color code (0-15)", "1", "str"), ("ts", "Timeslot", "1", "choice:1|2")]
+        fields.append(("zone", "Add to zone", "", "choice:" + "|".join(self.zone_choices())))
+        r = Form(self, f"New {mode} channel", fields, note="Receive only.").result
+        if not r:
+            return
+        try:
+            name, hz = r["name"].strip()[:16] or f"{mode} {r['mhz']}", M.parse_mhz(r["mhz"])
+            zone = self._zone_pick(r["zone"]) if r.get("zone") else None
+            if mode == "FM":
+                n = self.cp.add_fm_channel(name, hz, wide=r["bw"] == "25 kHz", zone=zone)
+            elif mode == "P25":
+                n = self.cp.add_p25_channel(name, hz, int(r["nac"] or "F7E", 16), zone=zone)
+            else:
+                n = self.cp.add_dmr_channel(name, hz, cc=int(r["cc"]), ts=int(r["ts"]), zone=zone)
+            self.status.set(f"Channel {n} added.")
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror(f"New {mode} channel", str(e), parent=self)
+        self.changed()
+
+    # ── import / export ──
+    def import_open25_csv(self):
+        if not self.need():
+            return
+        p = filedialog.askopenfilename(parent=self, title="Open25 CSV", filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+        if not p:
+            return
+        import open25_csv as O
+        made, skipped = O.import_(self.cp, p, log=lambda t: None)
+        self.changed()
+        self._import_report("Open25 CSV", made, [f"{t} {n}: {why}" for t, n, why in skipped])
+
+    def export_open25_csv(self):
+        if not self.need():
+            return
+        p = filedialog.asksaveasfilename(parent=self, title="Export Open25 CSV", defaultextension=".csv",
+                                         filetypes=[("CSV", "*.csv")])
+        if p:
+            import open25_csv as O
+            n = O.export(self.cp, p)
+            self.status.set(f"{n} rows written to {p}")
+
+    def import_proscan(self):
+        if not self.need():
+            return
+        p = filedialog.askopenfilename(parent=self, title="ProScan export (File > Export)",
+                                       filetypes=[("ProScan export", "*.csv *.txt"), ("All files", "*.*")])
+        if not p:
+            return
+        prefix = simpledialog.askstring("ProScan import", "Zone name prefix (optional, e.g. 'WA ')", parent=self) or ""
+        import import_proscan as P
+        made, skipped = P.apply(self.cp, P.parse(p), prefix, am_ok=AM_OK, log=lambda t: None)
+        self.changed()
+        self._import_report("ProScan", made, [f"{f} / {l} {hz / 1e6:.4f}: {why}" for f, l, hz, why in skipped])
+
+    def import_motorola(self):
+        messagebox.showinfo("Motorola CPS export", "Not yet: Motorola CPS's CSV export has its own layout. Send a "
+                            "sample export (no keys or private IDs) and the import will be added.", parent=self)
+
+    def _import_report(self, what, made, left):
+        text = ", ".join(f"{v} {k}" for k, v in made.items() if v) or "nothing new"
+        nl = chr(10)
+        if left:
+            text += nl * 2 + f"Left out ({len(left)}):" + nl + nl.join(left[:25]) + (nl + "…" if len(left) > 25 else "")
+        u = self.cp.usage()
+        if not u["ok"]:
+            text += nl * 2 + "The codeplug no longer fits: " + u["error"] + ". Delete some of what came in before writing."
+        messagebox.showinfo(f"{what} import", "Added: " + text + nl * 2 + "Nothing is on the radio until Write to radio.",
+                            parent=self)
+
     def follow(self, on):
         n = sum(self.cp.set_follow_all(c, on) for c in self.sel_channels())
         self.changed()
@@ -1032,6 +1197,89 @@ class Editor(tk.Toplevel):
             except M.CodeplugError as e:
                 messagebox.showerror("Zone", str(e), parent=self)
             self.changed()
+
+    def cur_zone(self):
+        sel = self.zone_tree.selection() if self.cp is not None else ()
+        return int(sel[0]) if sel else None
+
+    def zone_members(self, slot):
+        return next((mem for z, _, mem in self.cp.zones() if z == slot), [])
+
+    def show_zone(self):
+        self.zm_tree.delete(*self.zm_tree.get_children())
+        z = self.cur_zone()
+        if z is None:
+            return
+        for i, n in enumerate(self.zone_members(z)):
+            c = self.cp.channel(n)
+            self.zm_tree.insert("", "end", iid=str(i), values=(i + 1, n, c.name, c.mode_text(), M.mhz(c.rx_hz)))
+
+    def rename_zone(self):
+        z = self.cur_zone()
+        if z is None:
+            return
+        old = next(n for s, n, _ in self.cp.zones() if s == z)
+        name = simpledialog.askstring("Rename zone", "Zone name (16 characters)", initialvalue=old, parent=self)
+        if name and name.strip():
+            self.cp.zone_rename(z, name.strip()[:16])
+            self.changed()
+
+    def delete_zone(self):
+        z = self.cur_zone()
+        if z is None:
+            return
+        name = next(n for s, n, _ in self.cp.zones() if s == z)
+        if messagebox.askyesno("Delete zone", f"Delete zone {name}? Its channels are kept.", parent=self):
+            try:
+                self.cp.zone_delete(z)
+            except M.CodeplugError as e:
+                messagebox.showerror("Zone", str(e), parent=self)
+            self.changed()
+
+    def zone_add_channels(self):
+        z = self.cur_zone()
+        if z is None:
+            return
+        picked = self.sel_channels()
+        init = ", ".join(map(str, picked))
+        r = Form(self, "Add channels to the zone", [("chs", "Channel numbers (e.g. 12, 15-20)", init, "str")],
+                 note="Tip: select channels on the Channels tab first and they are filled in here.").result
+        if not r:
+            return
+        try:
+            add = []
+            for part in r["chs"].replace(" ", "").split(","):
+                if "-" in part:
+                    a, b = part.split("-")
+                    add += list(range(int(a), int(b) + 1))
+                elif part:
+                    add.append(int(part))
+            self.cp.zone_set(z, self.zone_members(z) + add)
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Zone", str(e), parent=self)
+        self.changed()
+
+    def zone_remove(self):
+        z = self.cur_zone()
+        rows = sorted(int(i) for i in self.zm_tree.selection())
+        if z is None or not rows:
+            return
+        mem = self.zone_members(z)
+        self.cp.zone_set(z, [n for i, n in enumerate(mem) if i not in rows])
+        self.changed()
+
+    def zone_move(self, d):
+        z = self.cur_zone()
+        rows = sorted(int(i) for i in self.zm_tree.selection())
+        if z is None or len(rows) != 1:
+            return
+        mem = self.zone_members(z)
+        i, j = rows[0], rows[0] + d
+        if 0 <= j < len(mem):
+            mem[i], mem[j] = mem[j], mem[i]
+            self.cp.zone_set(z, mem)
+            self.changed()
+            self.zm_tree.selection_set(str(j))
 
     # ── talk groups ──
     def sel_talkgroups(self):
