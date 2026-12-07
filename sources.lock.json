@@ -84,7 +84,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_p25.c": {
-      "sha256": "17386915042d60e6f83fd0219e018522eefb9c9040903203af3756e92741460f",
+      "sha256": "09c381b2470b48f64c1ca927b8842ad3f1f9f10ac816f61aad6cd1630a7dabaa",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
