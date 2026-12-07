@@ -5,33 +5,75 @@
   <img src="images/open25-logo.svg" width="180" alt="Open25 logo">
 </p>
 
-# Open25 Radio and Console — Personal Development
+# Open25 trunking scanner for the Baofeng DM-32UV
 
-This personal fork continues receive-only P25 trunking and Windows console development based on Open25-DM32 Classic
-and RadioFoundry. It is not an official release of either project. The upstream Classic retirement notice is retained
-below as historical context; it does not describe the development status of this personal fork.
+This fork turns a Baofeng DM-32UV into a digital trunking scanner, with a Windows console to go with it. It continues
+from [Open25-DM32 Classic](https://github.com/tylerwatt12/Open25-DM32), which its author has retired, and
+[RadioFoundry](https://github.com/RadioFoundry/RadioFoundry). It is a personal fork, not an official release of either;
+please don't send them bug reports about it.
 
-**Current status:** Phase 1 audio has been heard working on the radio and PC. Console layout and screen-refresh
-problems remain open following user testing. Recording, diagnostics, encryption metadata, and a programmed-channel
-selector are implemented, but the complete application is not release-qualified. Phase 2 is not integrated into the
-console. There is no packaged Windows executable yet.
+**[Download the latest release](https://github.com/agillam69/Open25-DM32/releases/latest)**
 
-- [Development progress, limitations, verification, and handover](PROGRESS.md)
-- [Radio features versus PC-only features](RADIO-AND-CONSOLE.md)
-- [Source preparation, firmware builds, and console tests](BUILD.md)
+## What it does
 
-The Classic development profile enables `CONFIG_P25_TRUNK=y` and keeps `CONFIG_P25_TRUNK_TX=n`: no trunked
-registration, affiliation, or voice requests. Monitoring a talkgroup must retain control-channel and voice-grant
-following; the console's frequency sweep is not a talkgroup selector. Do not flash firmware or write a codeplug
-without the radio owner's explicit approval.
+- **P25 trunking, Phase 1:** follows a system's control channel and plays the talk groups you choose.
+- **P25 trunking, Phase 2 (experimental):** plays two-slot (TDMA) calls on the radio itself. Good on a strong signal; on
+  a weak voice channel a call can break up or drop.
+- **DMR Tier III trunking (experimental).**
+- **Conventional FM, DMR, P25 and NXDN**, and scanning zones that mix them with trunked channels.
+- **Windows console:** the radio's screen, keys and audio on the PC; every call listed with its talk group and caller;
+  recording; and a codeplug editor that can download systems from RadioReference.
 
-Development firmware builds use `tools/build_release.py --unpinned`; see `.github/workflows/classic-trunk.yml`.
-No firmware rebuild or flash was performed during the console work documented in `PROGRESS.md`.
+On trunked systems it only receives: registering, affiliating and calling are left out of the firmware. Encrypted calls
+are skipped.
 
-## Inherited upstream Classic retirement notice
+## Install
 
-The following notice concerns the original upstream Classic project. References to future upstream development and
-private Next source are the upstream author's statements, not claims about this fork.
+You need:
+
+- a Baofeng **DM-32UV**, charged, and its **USB programming cable**
+- a **Windows 10 or 11** PC
+- Baofeng's stock firmware file **`DM32.01.01.049.bin`**, from Baofeng's website. The radio's voice codec is taken from it
+  on your PC, and it is how you go back to stock. Keep it.
+
+> Flashing can leave a radio unusable until it is flashed again. You do this at your own risk; there is no warranty.
+
+1. Download the zip from the [latest release](https://github.com/agillam69/Open25-DM32/releases/latest) and unzip it.
+2. Run `Open25Console.exe`. If Windows warns about an unknown publisher, choose **More info > Run anyway**.
+3. Open **Console > Install or update firmware...**, choose **Baofeng's stock firmware: first install**, and pick the
+   cable's COM port.
+4. Choose your `DM32.01.01.049.bin`. The wizard checks it and builds the image.
+5. Put the radio in update mode: switch it off, hold **PTT** and **SK1** (the side key just below PTT), and switch it on.
+   The green LED lights and the screen stays dark. Let go.
+6. Click **Write the firmware**. When the Open25 home screen appears, click **Check the radio**.
+7. Pick the COM port and **Connect**. Then **Codeplug > Read from radio** to add your systems and channels: the radio
+   starts empty.
+
+`SETUP.md` in the zip goes through programming a trunked system, scanning and recording.
+
+**Updating:** the same menu, **Open25 already: update it**. Your codeplug is backed up and kept.
+
+**Going back to stock:** flash `DM32.01.01.049.bin` with Baofeng's update tool. Your stock codeplug comes back as it was.
+
+Only listen, and only transmit, where you are allowed to.
+
+## Credits
+
+Built from [Open25-DM32 Classic](https://github.com/tylerwatt12/Open25-DM32) by tylerwatt12 and
+[RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) by The RadioFoundry Authors, with code from mbelib and
+DSD / DSD-FME, FreeRTOS, newlib, and the Spleen and JetBrains Mono fonts. OP25, SDRTrunk and qdmr were references.
+[CREDITS.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/CREDITS.md) says what came from where,
+and under which licence.
+
+## Source
+
+Development is on [`feature/p25-trunking`](https://github.com/agillam69/Open25-DM32/tree/feature/p25-trunking); its
+`classic-trunk` workflow builds the firmware. See [BUILD.md](BUILD.md) and
+[what runs on the radio and what needs the PC](RADIO-AND-CONSOLE.md).
+
+## The original project's retirement notice
+
+Kept as history. It is about upstream Open25-DM32 Classic, and is its author's statement, not this fork's.
 
 Open25-DM32 Classic is no longer maintained. This repository is preserved as an archive of its published source, release history, issue reports and contributions.
 
