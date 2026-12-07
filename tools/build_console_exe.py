@@ -39,6 +39,9 @@ def main():
            # rfoundry package and its codec maps), the bootloader route (serial_loader) and the codec merge
            "--hidden-import", "flash_wizard", "--hidden-import", "serial_loader", "--hidden-import", "hrc7000_codec",
            "--hidden-import", "rr_client",
+           # imports and the unit ID database (the codeplug editor)
+           "--hidden-import", "open25_csv", "--hidden-import", "import_proscan", "--hidden-import", "cps_fast",
+           "--hidden-import", "iddb_write", "--hidden-import", "iddb_read",
            "--collect-submodules", "rfoundry",
            # rfoundry_debug decodes screenshots with stub/stubtool.py's LZ4, imported when first needed
            "--paths", str(Path(a.rfoundry_tools).parent / "stub"), "--hidden-import", "stubtool", "--collect-data", "rfoundry",

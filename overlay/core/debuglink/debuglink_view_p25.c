@@ -152,6 +152,9 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	radio_p25_trunk_view(&tv);
 	dl_text(t, "p25t.built=1\np25t.on=%u\np25t.state=%u\np25t.cc=%u\np25t.cc_hz=%u\np25t.voice_hz=%u\n", tv.on,
 		f->state, f->cc, (unsigned)f->cc_hz, (unsigned)f->voice_hz);
+	// Open25 (dev35): the voice channel's TDMA slot (0, 1; 255 on an FDMA one): the console names Phase 2 calls
+	dl_text(t, "p25t.slot=%u
+", f->voice_slot);
 	dl_text(t, "p25t.nac=%u\np25t.wacn=%u\np25t.sysid=%u\np25t.rfss=%u\np25t.site=%u\n", f->nac,
 		(unsigned)f->wacn, f->sysid, f->rfss, f->site);
 	dl_text(t, "p25t.tg=%u\np25t.src=%u\np25t.dst=%u\np25t.unit_call=%u\np25t.enc=%u\n", f->tg,

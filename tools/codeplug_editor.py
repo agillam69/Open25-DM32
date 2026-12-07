@@ -117,6 +117,8 @@ def parse_hex(s, any_value=None, maxv=None):
 # ── a small form dialog ──
 # The radio receives the air band in AM (private dev43rw and later): imports keep air band channels
 AM_OK = False
+# Unit IDs > Write to radio (the radio's ID database): off until it has been tried on a radio
+UID_RADIO_WRITE = False
 
 
 class Form(simpledialog.Dialog):
@@ -524,14 +526,13 @@ class Editor(tk.Toplevel):
         "Name unit" adds to) and written to the radio's ID database, where the radio looks callers up"""
         tab = ttk.Frame(self.nb, padding=6)
         self.nb.add(tab, text="Unit IDs")
-        ttk.Label(tab, text="Names for radio (unit) IDs. The console names callers from this list; Write to radio puts "
-                            "it in the radio's ID database, so the radio shows the name on a call (P25, Phase 2 and "
-                            "DMR). Kept in data/radio_ids.csv.", wraplength=900, justify="left").pack(anchor="w")
+        ttk.Label(tab, text="Names for radio (unit) IDs. The console names callers from this list. Kept in "
+                            "data/radio_ids.csv.", wraplength=900, justify="left").pack(anchor="w")
         f, self.uid_tree = self._tree(tab, ("ID", "Name"), (100, 400), height=22)
         f.pack(fill="both", expand=True, pady=(4, 0))
         self._buttons(tab, [("Add…", self.uid_add), ("Edit…", self.uid_edit), ("Delete", self.uid_delete),
-                            ("Import CSV…", self.uid_import), ("Export CSV…", self.uid_export),
-                            ("Write to radio", self.uid_write)]).pack(anchor="w")
+                            ("Import CSV…", self.uid_import), ("Export CSV…", self.uid_export)]
+                      + ([("Write to radio", self.uid_write)] if UID_RADIO_WRITE else [])).pack(anchor="w")
         self.uid_count = tk.StringVar()
         ttk.Label(tab, textvariable=self.uid_count).pack(anchor="w")
         self.uids = self.uid_load()

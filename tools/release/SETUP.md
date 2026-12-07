@@ -59,6 +59,10 @@ or the wizard uses it, and connects again after.
   for conventional services the same way (receive only).
 - **Side keys**: what SK1, SK2 and the arrow keys do: Scan, Lock out TG, Hold TG, Monitor, zones, ...
 
+- **Zones** and **Channels** can be edited, reordered and deleted; new FM, P25 and DMR channels are receive only.
+- **Import** takes a codeplug `.bin`, an Open25 CSV, a RadioReference CSV or download, or a ProScan export. Imports only
+  add. **Export** writes the same CSV, to edit in a spreadsheet.
+
 Then **Write to radio**: the editor backs the radio up first, writes, and checks what it wrote.
 
 ## 4. Scan
@@ -80,6 +84,9 @@ Then **Write to radio**: the editor backs the radio up first, writes, and checks
 
 The **Calls** panel lists every call with its talk group name and caller. **Record > Record calls** saves each call as
 a WAV (rules by talk group and channel in Recording options). Encrypted calls are never followed or recorded.
+
+**Quick actions**, under the keypad, presses the side keys, starts a scan, and locks out or holds the last talk group.
+Right click a call and **Name unit...** to name its caller; the editor's **Unit IDs** tab has the whole list.
 
 ## Phase 2 (TDMA)
 

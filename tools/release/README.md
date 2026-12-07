@@ -28,6 +28,7 @@ listen. The download has no channels, talk groups or codeplug of anyone's: the r
 | `Open25Console.exe` | Windows console: the radio's screen and keys, its audio on the PC, call history and recording, and the codeplug editor |
 | `FEATURES.md` | What runs on the radio and what needs the PC |
 | `SHA256SUMS.txt` | Checksums of every file here |
+| `CREDITS.md` | The projects this is built from |
 | `LICENSE`, `LICENSES/`, `notices/` | Licences |
 
 ## 1. Flash the firmware

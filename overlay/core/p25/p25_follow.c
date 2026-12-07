@@ -1296,8 +1296,8 @@ void p25_follow_p2_ptt(p25_follow_t *f, bool clear, uint32_t src, uint16_t group
 			refuse(f, P25_REFUSE_ENC, f->view.tg);
 			leave(f, LEAVE_ENC, now);
 		}
-	} else if (src && !f->view.src) {
-		f->view.src = src;
+	} else if (src && src != f->view.src) {
+		f->view.src = src;	// Open25 (dev35): each new talker of the call, not only the first
 	}
 	view_end(f);
 }

@@ -1541,7 +1541,9 @@ static void testFollowPhase2(void)
 	}
 	p25_follow_p2_ptt(&f, true, 4321, 300, now_ms);
 	v = view(&f);
-	CHECK(v.state == P25_FOLLOW_VOICE && v.src == 77 && v.voice_lost == 0, "p2: kept alive (src %u)", (unsigned)v.src);
+	// dev35: a PTT names the talker now: the source follows it (the grant's 77 was the first)
+	CHECK(v.state == P25_FOLLOW_VOICE && v.src == 4321 && v.voice_lost == 0, "p2: kept alive, talker updated (src %u)",
+	      (unsigned)v.src);
 	// dev34: the radio polls the tap, then ticks with the time it read before: a voice frame stamped a few ms after
 	// the tick's now is fresh, not ~49 days old (every Phase 2 call was left at its first voice frame)
 	p25_follow_p2_alive(&f, now_ms + 7);

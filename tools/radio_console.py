@@ -947,7 +947,16 @@ class Link(threading.Thread):
         if str(v.get("p25t.on")) == "1":
             active = str(v.get("p25t.state")) == "3"
             src = v.get("p25.src") if str(v.get("p25.src", "0")) != "0" else v.get("p25t.src")
-            self.calls.set_meta("p1", active, v.get("p25t.tg"), src, v.get("p25t.cc_hz"))
+            # dev35: the follower says when its voice channel is a TDMA slot. With the PC decoder off (the default:
+            # the radio plays Phase 2 itself) the call is named Phase 2 from that; with it on, the decoder names it
+            p2_slot = str(v.get("p25t.slot")) in ("0", "1")
+            if p2_slot and self.p2 is None:
+                self.calls.set_meta("p1", False)
+                self.calls.set_meta("p2", active, v.get("p25t.tg"), v.get("p25t.src"), v.get("p25t.cc_hz"))
+            else:
+                if self.p2 is None:
+                    self.calls.set_meta("p2", False)
+                self.calls.set_meta("p1", active, v.get("p25t.tg"), src, v.get("p25t.cc_hz"))
         else:
             active = str(v.get("p25.rx")) == "1"
             self.calls.set_meta("p1", active, v.get("p25.dst"), v.get("p25.src"))
@@ -1698,8 +1707,7 @@ class Console:
             frm = self.hist.set(iid, "from").split()
             if frm and frm[0] == str(uid):
                 self.hist.set(iid, "from", f"{uid} {name.strip()}".strip())
-        self.playl.configure(text=f"unit {uid} saved as {name.strip() or '(no name)'}; "
-                                  "Codeplug > Unit IDs writes the list to the radio", fg=DIM)
+        self.playl.configure(text=f"unit {uid} saved as {name.strip() or '(no name)'}", fg=DIM)
 
     def rec_rule(self, what, item, record):
         """Right click: a talk group or channel into the recording rules. Recording it: on an "only" rule it joins the
@@ -2472,7 +2480,8 @@ def selftest(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", action="append",
-                    help="connect to this port at start; give it again for more radios, each in its own window")
+                    help="connect to this port at start (auto: the first programming cable found); give it again for more "
+                         "radios, each in its own window")
     ap.add_argument("--scale", type=float, default=0, help="screen zoom (1, 1.5, 2); default: what fits the display")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--rfoundry-tools")
@@ -2485,6 +2494,8 @@ def main():
     rd = find_debuglink(a.rfoundry_tools)
     app = App(rd, a)
     for p in a.port or [None]:
+        if p and p.lower() == "auto":       # the cable's COM number changes with the USB socket
+            p = next((d for d, _, cable in list_ports() if cable), None)
         app.new_console(p)
     app.root.mainloop()
 
