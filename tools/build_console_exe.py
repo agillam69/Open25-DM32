@@ -8,9 +8,12 @@
 Bundled: the console, RadioFoundry's rfoundry_debug.py (the debug link), pyserial, numpy, sounddevice, and the Phase 2
 decoder (tools/p25p2: p2pc.py, p2model.py, ambe.py, and p2mbe.dll when it has been built there). Not bundled: the
 talk group lists and radio names (data/), logs, recordings and settings: the exe uses OPEN25_HOME, else C:/o25 when it
-exists, else its own folder. Run "Open25Console.exe --selftest" to check the parts load (logs/selftest.txt).
+exists, else its own folder. --rr-key-file puts RadioReference's application key for this program in the exe,
+scrambled (that hides it from a casual look, not from someone determined). The key is never in the source: keep its
+file outside the repository. Run "Open25Console.exe --selftest" to check the parts load (logs/selftest.txt).
 """
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,9 +28,22 @@ def main():
     ap.add_argument("--rfoundry-tools", default="C:/o25/upstream/tools")
     ap.add_argument("--no-p2mbe", action="store_true",
                     help="leave p2mbe.dll (mbelib, AMBE+2) out, as for a public download: see tools/p25p2/mbe")
+    ap.add_argument("--rr-key-file", type=Path, help="a text file with the RadioReference application key")
     a = ap.parse_args()
+    gen = Path(a.work) / "gen"
+    gen.mkdir(parents=True, exist_ok=True)
+    builtin = gen / "rr_builtin.py"
+    builtin.unlink(missing_ok=True)
+    if a.rr_key_file:
+        key = a.rr_key_file.read_text(encoding="utf-8-sig").strip().encode()
+        if not key or len(key.split()) != 1:
+            sys.exit("the RadioReference key file must hold one key and nothing else")
+        pad = os.urandom(len(key))
+        builtin.write_text(f"A = {pad!r}\nB = {bytes(x ^ y for x, y in zip(key, pad))!r}\n", encoding="utf-8")
     p2 = HERE / "p25p2"
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--windowed", "--name", "Open25Console",
+           "--icon", str(HERE.parent / "images" / "open25.ico"),
+           "--add-data", f"{HERE.parent / 'images' / 'open25.ico'};.",
            # the rfoundry package (tools/rfoundry/rfoundry) first: tools/rfoundry alone would shadow it
            "--paths", str(Path(a.rfoundry_tools) / "rfoundry"), "--hidden-import", "rfoundry.boards",
            "--hidden-import", "rfoundry.protect",
@@ -47,6 +63,8 @@ def main():
            "--paths", str(Path(a.rfoundry_tools).parent / "stub"), "--hidden-import", "stubtool", "--collect-data", "rfoundry",
            "--hidden-import", "serial.tools.list_ports", "--hidden-import", "sounddevice", "--hidden-import", "numpy",
            "--distpath", a.out, "--workpath", a.work, "--specpath", a.work]
+    if a.rr_key_file:
+        cmd += ["--paths", str(gen), "--hidden-import", "rr_builtin"]
     for f in ("p2pc.py", "p2model.py", "ambe.py"):
         cmd += ["--add-data", f"{p2 / f};p25p2"]
     dll = p2 / "p2mbe.dll"

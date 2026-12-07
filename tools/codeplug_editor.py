@@ -237,23 +237,29 @@ class RRDialog(simpledialog.Dialog):
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.v = [tk.StringVar(value=str(self.cfg.get("last_sid", ""))), tk.StringVar(value=self.cfg.get("username", "")),
                   tk.StringVar(), tk.StringVar(value=self.cfg.get("app_key", ""))]
+        import rr_client
+        self.builtin = rr_client.builtin_key()      # a release build has its own key: nothing to type
         first = None
         for i, (label, show) in enumerate((("System id (sid)", ""), ("User name", ""), ("Password", "*"),
-                                          ("Application key", ""))):
+                                          ("Application key", "*"))):
+            if i == 3 and self.builtin:
+                break
             ttk.Label(f, text=label).grid(row=1 + i, column=0, sticky="w", pady=2)
             e = ttk.Entry(f, textvariable=self.v[i], show=show, width=40)
             e.grid(row=1 + i, column=1, sticky="w", pady=2)
             first = first or e
         self.keep = tk.BooleanVar(value=bool(self.cfg))
-        ttk.Checkbutton(f, text="Remember the user name and key on this PC (never the password)",
+        ttk.Checkbutton(f, text="Remember the user name" + ("" if self.builtin else " and key") +
+                        " on this PC (never the password)",
                         variable=self.keep).grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
         return first
 
     def validate(self):
         sid, user, pw, key = (x.get().strip() for x in self.v)
+        key = self.builtin or key
         if not sid.isdigit() or not user or not pw or not key:
-            messagebox.showerror("RadioReference", "The system id (a number), user name, password and key are all "
-                                 "needed.", parent=self)
+            messagebox.showerror("RadioReference", "The system id (a number), user name" +
+                                 (" and password" if self.builtin else ", password and key") + " are all needed.", parent=self)
             return False
         self.result = (int(sid), user, pw, key, self.keep.get())
         return True
@@ -1176,7 +1182,9 @@ class Editor(tk.Toplevel):
             return
         try:
             if "mhz" in r:
-                self.cp.set_channel_freq(c.n, M.parse_mhz(r["mhz"]))
+                hz = M.parse_mhz(r["mhz"])
+                if hz != c.rx_hz:
+                    self.cp.move_channel_freq(c.n, hz)
             if "bw" in r:
                 self.cp.set_channel_wide(c.n, r["bw"] == "25 kHz")
             if "nac" in r:
@@ -1574,9 +1582,9 @@ class Editor(tk.Toplevel):
                  in rows]
         picked = Picker(self, "Import talk groups", ("TG", "Alpha tag", "Mode", "Category", "Description"),
                         (70, 140, 50, 200, 380), table,
-                        note="Pick the talk groups to add. Mode: D digital, E encrypted, T TDMA (Phase 2: not heard "
-                             "on the radio). Each becomes a talk group named by its alpha tag (16 characters).",
-                        hide=("Hide encrypted and Phase 2", lambda r: "E" in r[2] or "T" in r[2])).result
+                        note="Pick the talk groups to add. Mode: D digital, E encrypted, T TDMA (Phase 2: heard only "
+                             "from a channel's RX group list, not through Follow all). Each becomes a talk group named by its alpha tag (16 characters).",
+                        hide=("Hide encrypted", lambda r: "E" in r[2])).result
         if not picked:
             return
         names = {tg: tag for tg, tag, *_ in rows}
@@ -1616,7 +1624,9 @@ class Editor(tk.Toplevel):
         sid, user, pw, key, keep = d.result
         if keep:
             try:
-                json.dump({"username": user, "app_key": key, "last_sid": sid}, open(cfg_path, "w", encoding="utf-8"))
+                keep_key = cfg.get("app_key", "") if d.builtin else key     # the built-in key is never written out
+                with open(cfg_path, "w", encoding="utf-8") as f:
+                    json.dump({"username": user, "app_key": keep_key, "last_sid": sid}, f)
             except OSError:
                 pass
         import rr_client as R

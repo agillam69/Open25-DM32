@@ -759,6 +759,13 @@ class Codeplug:
         self.img[c.addr + 0x14:c.addr + 0x18] = bcd_freq(rx_hz)
         self.dirty = True
 
+    def move_channel_freq(self, n, rx_hz):
+        """Channel n to a new receive frequency, its transmit shift (a repeater's) kept"""
+        c = Channel(self, n)
+        tx = c.tx_hz - c.rx_hz + rx_hz if c.tx_hz else rx_hz
+        self.set_channel_freq(n, rx_hz)
+        self.img[c.addr + 0x14:c.addr + 0x18] = bcd_freq(tx)
+
     def channel_wide(self, n):
         return bool(Channel(self, n).rec[0x33] & 0x02)
 

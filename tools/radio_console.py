@@ -2292,6 +2292,11 @@ class App:
     def __init__(self, rd, args):
         self.rd, self.args = rd, args
         self.root = tk.Tk()
+        try:                            # the window icon (the exe has it; from source it is in images/)
+            base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent / "images"))
+            self.root.iconbitmap(default=str(base / "open25.ico"))
+        except tk.TclError:
+            pass
         self.root.withdraw()            # every console is a Toplevel; the hidden root keeps Tk alive
         self.root.report_callback_exception = lambda t, e, tb: log_error("window", t, e, tb)
         sys.excepthook = lambda t, e, tb: log_error("main", t, e, tb)
@@ -2470,7 +2475,7 @@ def selftest(a):
 
     def rr():
         import rr_client
-        return f"{rr_client.ENDPOINT} (HTTPS only)"
+        return f"{rr_client.ENDPOINT} (HTTPS only), application key {'built in' if rr_client.builtin_key() else 'asked for'}"
     check("RadioReference download", rr)
     out = home() / "logs" / "selftest.txt"
     out.parent.mkdir(parents=True, exist_ok=True)

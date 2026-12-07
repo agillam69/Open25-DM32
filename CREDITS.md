@@ -11,8 +11,8 @@ This fork is built from other people's work. Each project keeps its own copyrigh
 
 | Project | What this fork takes from it | Licence |
 |---|---|---|
-| [Open25-DM32 Classic](https://github.com/tylerwatt12/Open25-DM32) by tylerwatt12 | The project this repository is forked from: the Classic firmware for the DM-32UV and its P25 work | MIT |
-| [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) by The RadioFoundry Authors | The firmware Classic is an overlay on: the core, the DM-32UV board support, the modem driver, the DMR, P25 and NXDN stacks; and the PC tools (debug link, codeplug transfer, flasher) | MIT |
+| [Open25-DM32 Classic](https://github.com/tylerwatt12/Open25-DM32) by tylerwatt12 | The project this repository is forked from: the Classic firmware for the DM-32UV, its P25 work, and the Open25 logo (also the console's icon) | MIT |
+| [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) by The RadioFoundry Authors, maintained by Spencer Fowler N4NQV and Alan Barrow KM4BA | The firmware Classic is an overlay on: the core, the DM-32UV board support, the modem driver, the DMR, P25 and NXDN stacks; and the PC tools (debug link, codeplug transfer, flasher) | MIT |
 | [mbelib](https://github.com/szechyjs/mbelib) | The full-rate voice decoder's dequantizer and tables, ported to integers (`core/mbe`) | ISC |
 | DSD, as carried by [DSD-FME](https://github.com/lwvmobile/dsd-fme) | A table in the upstream DMR code (`core/dmr/dmrPrivacy.c`) | ISC |
 | [FreeRTOS](https://www.freertos.org/) | The real-time kernel | MIT |
@@ -25,7 +25,7 @@ This fork is built from other people's work. Each project keeps its own copyrigh
 [Python](https://www.python.org/) (PSF) with Tk, [pyserial](https://github.com/pyserial/pyserial) (BSD-3-Clause),
 [NumPy](https://numpy.org/) (BSD-3-Clause), [sounddevice](https://github.com/spatialaudio/python-sounddevice) (MIT) with
 [PortAudio](https://www.portaudio.com/) (MIT), packaged by [PyInstaller](https://pyinstaller.org/) (GPL-2.0 with its
-bootloader exception).
+bootloader exception). Their licence texts are in the download's `LICENSES/` folder.
 
 ## Referred to, not copied
 

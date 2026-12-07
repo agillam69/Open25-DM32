@@ -33,12 +33,29 @@ def fw_version(fw: Path) -> str:
     return m.group().decode()
 
 
+def console_licences(out):
+    """The licence texts of what the exe bundles: Python (with Tcl/Tk), NumPy, sounddevice, PyInstaller (pyserial and
+    PortAudio come without one: theirs are in LICENSES/)"""
+    from importlib import metadata
+    out.mkdir(parents=True)
+    shutil.copy2(Path(sys.base_prefix) / "LICENSE.txt", out / "Python-LICENSE.txt")
+    for pkg in ("numpy", "sounddevice", "cffi", "pycparser", "pyinstaller"):
+        d = metadata.distribution(pkg)
+        texts = [f for f in d.files or [] if re.search(r"licen[sc]e|copying", f.name, re.I) and ".dist-info" in str(f)]
+        for i, f in enumerate(texts):
+            shutil.copy2(d.locate_file(f), out / f"{pkg}-{d.version}-LICENSE{i or ''}.txt")
+        if not texts:
+            print(f"note: {pkg} {d.version} ships no licence file")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--firmware", required=True, type=Path)
     ap.add_argument("--out", default="C:/o25/release", type=Path)
     ap.add_argument("--rfoundry-tools", default="C:/o25/upstream/tools")
     ap.add_argument("--exe", type=Path, help="an Open25Console.exe already built with --no-p2mbe (else built now)")
+    ap.add_argument("--rev", default="", help="a later package of the same firmware: 2 makes ...-dev35-r2")
+    ap.add_argument("--rr-key-file", type=Path, help="passed to build_console_exe.py")
     a = ap.parse_args()
 
     ver = fw_version(a.firmware)
@@ -46,7 +63,7 @@ def main():
     if not want or want.group() != ver:
         sys.exit(f"firmware is {ver}, the source says {want.group() if want else '?'}")
     short = ver.split("-")[-1]                       # dev19
-    name = f"open25-dm32-trunk-{short}"
+    name = f"open25-dm32-trunk-{short}" + (f"-r{a.rev}" if a.rev else "")
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
                             text=True).stdout.strip()
     dest = a.out / name
@@ -59,18 +76,25 @@ def main():
     if exe is None:
         work = a.out / "_exe"
         subprocess.check_call([sys.executable, str(HERE / "build_console_exe.py"), "--no-p2mbe", "--out", str(work),
-                               "--work", str(a.out / "_exe-build"), "--rfoundry-tools", a.rfoundry_tools])
+                               "--work", str(a.out / "_exe-build"), "--rfoundry-tools", a.rfoundry_tools] +
+                              (["--rr-key-file", str(a.rr_key_file)] if a.rr_key_file else []))
         exe = work / "Open25Console.exe"
     shutil.copy2(exe, dest / "Open25Console.exe")
     shutil.copy2(ROOT / "RADIO-AND-CONSOLE.md", dest / "FEATURES.md")
     shutil.copy2(ROOT / "LICENSE", dest / "LICENSE")
+    for f in ("CREDITS.md", "AUTHORS", "CONTRIBUTORS"):
+        shutil.copy2(ROOT / f, dest / f)
     shutil.copytree(ROOT / "LICENSES", dest / "LICENSES")
+    console_licences(dest / "LICENSES" / "console")
     shutil.copytree(ROOT / "notices", dest / "notices")
     readme = (HERE / "release" / "README.md").read_text(encoding="utf-8")
     (dest / "README.md").write_text(readme.replace("{VERSION}", ver).replace("{COMMIT}", f"commit {commit}"),
                                     encoding="utf-8", newline="\n")
     setup = (HERE / "release" / "SETUP.md").read_text(encoding="utf-8")
     (dest / "SETUP.md").write_text(setup.replace("{VERSION}", ver), encoding="utf-8", newline="\n")
+
+    for f in ("MMR-RMR.md", "RADIO-REFERENCE.md"):
+        shutil.copy2(HERE / "release" / f, dest / f)
 
     files = sorted(p for p in dest.rglob("*") if p.is_file())
     bad = [p for p in files if FORBIDDEN.search(p.relative_to(dest).as_posix())]

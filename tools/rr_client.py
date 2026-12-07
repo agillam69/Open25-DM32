@@ -25,6 +25,15 @@ class RRError(Exception):
     pass
 
 
+def builtin_key():
+    """The application key a release build carries (build_console_exe.py --rr-key-file), or '' """
+    try:
+        import rr_builtin as b
+    except ImportError:
+        return ""
+    return bytes(x ^ y for x, y in zip(b.A, b.B)).decode()
+
+
 def _value(v):
     if isinstance(v, bool):
         return "xsd:boolean", "true" if v else "false"

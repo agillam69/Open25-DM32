@@ -43,7 +43,7 @@ Not yet tested on air.
 | Raw Phase 2 capture (dev24): Phase 2 > Capture raw Phase 2 signal keeps the next Phase 2 call's first 1.5 s of the radio's 8 kHz receive signal, saved as recordings/p2raw/*.wav with the system's seed; replay offline with `p2pc.py --replay FILE --tap` | `radio_console.py` (Phase 2 menu), `tools/p25p2/p2pc.py` |
 | Phase 2 (TDMA) decode on the PC: plays and records like the rest; needs the Phase 2 firmware build | `radio_console.py` (Phase 2 menu), or `tools/p25p2/p2pc.py` alone |
 | Codeplug editing in the console (Codeplug menu): trunked systems, channels, talk groups, RX group lists, zones; read and write the radio with no Python installed, the console letting go of the port meanwhile; a backup before every write, verified after | `radio_console.py` + `codeplug_editor.py` |
-| Talk groups from RadioReference: import a `trs_tg_<system>.csv` export (filter, hide encrypted and Phase 2), into the codeplug and an RX group list | Codeplug editor > Talk groups |
+| Talk groups from RadioReference: import a `trs_tg_<system>.csv` export (filter, hide encrypted), into the codeplug and an RX group list | Codeplug editor > Talk groups |
 | Import a Uniden scanner's favorites from a ProScan export: conventional channels the radio can receive as receive-only FM, P25 trunked sites as listen-only systems, a zone per favorites list (frequencies shared between zones) | `tools/import_proscan.py` |
 | Add a call's talk group to the codeplug: right click a call in the Calls panel (named, and into an RX group list) | Calls panel |
 | Errors logged: anything the console does not catch goes to `logs/console-errors.txt`, a hard crash to `logs/console-crash.txt` | `radio_console.py` |

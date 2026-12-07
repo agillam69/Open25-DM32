@@ -49,7 +49,12 @@ You need:
 7. Pick the COM port and **Connect**. Then **Codeplug > Read from radio** to add your systems and channels: the radio
    starts empty.
 
-`SETUP.md` in the zip goes through programming a trunked system, scanning and recording.
+Guides, also in the zip:
+
+- [SETUP.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/SETUP.md): programming a trunked system, scanning and recording.
+- [RADIO-REFERENCE.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/RADIO-REFERENCE.md): downloading a system with your RadioReference Premium
+  account.
+- [MMR-RMR.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/MMR-RMR.md): adding Victoria's MMR and RMR networks.
 
 **Updating:** the same menu, **Open25 already: update it**. Your codeplug is backed up and kept.
 
@@ -61,7 +66,8 @@ Only listen, and only transmit, where you are allowed to.
 
 Built from [Open25-DM32 Classic](https://github.com/tylerwatt12/Open25-DM32) by tylerwatt12 and
 [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) by The RadioFoundry Authors, with code from mbelib and
-DSD / DSD-FME, FreeRTOS, newlib, and the Spleen and JetBrains Mono fonts. OP25, SDRTrunk and qdmr were references.
+DSD / DSD-FME, FreeRTOS, newlib, and the Spleen and JetBrains Mono fonts. The console uses Python, Tk, pySerial, NumPy,
+sounddevice and PortAudio. OP25, SDRTrunk and qdmr were references. The logo is Open25-DM32's.
 [CREDITS.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/CREDITS.md) says what came from where,
 and under which licence.
 

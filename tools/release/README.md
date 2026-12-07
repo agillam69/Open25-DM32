@@ -24,6 +24,8 @@ listen. The download has no channels, talk groups or codeplug of anyone's: the r
 | File | What it is |
 |---|---|
 | `SETUP.md` | Step by step: install the firmware, program a system, scan, listen |
+| `RADIO-REFERENCE.md` | Downloading a system with your RadioReference Premium account |
+| `MMR-RMR.md` | Adding Victoria's MMR and RMR networks |
 | `firmware/rfoundry_dm32.bin` | The radio firmware ({VERSION}), without the voice codec (the wizard merges it from Baofeng's file on your PC) |
 | `Open25Console.exe` | Windows console: the radio's screen and keys, its audio on the PC, call history and recording, and the codeplug editor |
 | `FEATURES.md` | What runs on the radio and what needs the PC |
