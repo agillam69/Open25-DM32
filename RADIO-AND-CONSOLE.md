@@ -25,7 +25,7 @@ no PC. The PC tools add listening, names and logs while the programming cable is
 
 Phase 2 (TDMA) voice (dev20): two-slot voice channels are followed and played on the radio's own AMBE+2 codec, no
 PC needed (receive only; encrypted calls still skipped). Since dev21 only for talk groups in the channel's RX group list (Follow all channels stay Phase 1). RMR's SES, Police and FRV are Phase 2; CFA is Phase 1.
-Not yet tested on air.
+Checked on air 2026-12-06: whole calls play.
 
 ## Needs the PC (programming cable in)
 
