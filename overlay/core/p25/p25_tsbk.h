@@ -96,11 +96,8 @@ void p25_tsbk_motorola_stats(uint32_t seen[2], uint32_t *blocks, uint32_t *grant
 // opcode 1 removes them (supergroup, then three talk groups, 0 none). A patched call is granted to the supergroup
 #define P25_MOT_GRG_ADD		0x00
 #define P25_MOT_GRG_DEL		0x01
-#define P25_MOT_PATCHES		24	// dev36: was 8 of 6
-#define P25_MOT_MEMBERS		16
-#define P25_MOT_EXPIRE_S	90u	// a member the site has not named for this long is out (OP25 waits 20 s)
-// A block of the held control channel came: the clock the table ages by. Time off the control channel doesn't count
-void p25_tsbk_patch_heard(uint32_t now);
+#define P25_MOT_PATCHES		8
+#define P25_MOT_MEMBERS		6
 // The talk groups patched into supergroup sg (at most P25_MOT_MEMBERS): how many
 uint8_t p25_tsbk_patch_members(uint16_t sg, uint16_t out[P25_MOT_MEMBERS]);
 // Entry i of the table (0 .. P25_MOT_PATCHES-1): its supergroup (0 none) and members

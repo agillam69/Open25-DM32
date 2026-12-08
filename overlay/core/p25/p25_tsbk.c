@@ -133,59 +133,11 @@ void p25_lc_motorola(bool on);	// p25_unit.c: the link control's half of the swi
 
 // Open25: the regroup table (the provider's task writes it, the radio task reads it inside the follower; the two never
 // run the follower at once, and the debug link only copies it out)
-// dev36: each member keeps when it was last named, in seconds of control channel heard (patch_s), and goes when the
-// site has not named it for P25_MOT_EXPIRE_S of them: a delete missed in a fade or on a voice channel leaves no old patch
 static struct {
 	uint16_t sg;
 	uint16_t ga[P25_MOT_MEMBERS];
-	uint16_t at[P25_MOT_MEMBERS];
 } patches[P25_MOT_PATCHES];
-static uint16_t patch_s;
-static uint16_t patch_ms;	// toward the next second
-static uint32_t patch_t;	// the last call's now
-
-// Drop members not named for expire seconds (0: none), and supergroups with no member left
-static void patch_sweep(uint16_t expire)
-{
-	for (uint8_t i = 0; i < P25_MOT_PATCHES; i++) {
-		bool any = false;
-
-		for (uint8_t m = 0; m < P25_MOT_MEMBERS; m++) {
-			if (expire && (uint16_t)(patch_s - patches[i].at[m]) >= expire)
-				patches[i].ga[m] = 0;
-			any = any || patches[i].ga[m];
-		}
-		if (!any)
-			patches[i].sg = 0;
-	}
-}
-
-void p25_tsbk_patch_heard(uint32_t now)
-{
-	uint32_t gap = now - patch_t;
-
-	patch_t = now;
-	// Blocks come every 40 ms or so: a longer gap is time not heard, which ages nothing
-	patch_ms = (uint16_t)(patch_ms + (gap > 250u ? 0u : gap));
-	if (patch_ms < 1000u)
-		return;
-	patch_ms = (uint16_t)(patch_ms - 1000u);
-	patch_s++;
-	patch_sweep(P25_MOT_EXPIRE_S);
-}
-
-// Seconds since the site last named the entry's newest member
-static uint16_t patch_age(uint8_t i)
-{
-	uint16_t age = UINT16_MAX;
-
-	for (uint8_t m = 0; m < P25_MOT_MEMBERS; m++) {
-		uint16_t a = (uint16_t)(patch_s - patches[i].at[m]);
-		if (patches[i].ga[m] && a < age)
-			age = a;
-	}
-	return age;
-}
+static uint8_t patch_next;
 
 static void patch_apply(uint16_t sg, const uint16_t ga[3], bool add)
 {
@@ -197,22 +149,10 @@ static void patch_apply(uint16_t sg, const uint16_t ga[3], bool add)
 		if (patches[i].sg == sg)
 			at = i;
 	if (at < 0) {
-		bool any = false;
-
-		for (uint8_t k = 0; k < 3; k++)
-			any = any || (ga[k] && ga[k] != sg);
-		if (!add || !any)
+		if (!add)
 			return;
-		// A free entry, or the one the site has not named for the longest
-		at = 0;
-		for (uint8_t i = 0; i < P25_MOT_PATCHES; i++) {
-			if (!patches[i].sg) {
-				at = i;
-				break;
-			}
-			if (patch_age(i) > patch_age((uint8_t)at))
-				at = i;
-		}
+		at = patch_next;
+		patch_next = (uint8_t)((patch_next + 1) % P25_MOT_PATCHES);
 		memset(&patches[at], 0, sizeof patches[at]);
 		patches[at].sg = sg;
 	}
@@ -228,20 +168,18 @@ static void patch_apply(uint16_t sg, const uint16_t ga[3], bool add)
 			else if (!patches[at].ga[m] && free_at < 0)
 				free_at = m;
 		}
-		if (!add) {
-			if (have >= 0)
-				patches[at].ga[have] = 0;
-			continue;
-		}
-		if (have < 0)
-			have = free_at;
-		if (have >= 0) {
-			patches[at].ga[have] = g;
-			patches[at].at[have] = patch_s;
-		}
+		if (add && have < 0 && free_at >= 0)
+			patches[at].ga[free_at] = g;
+		else if (!add && have >= 0)
+			patches[at].ga[have] = 0;
 	}
-	if (!add)
-		patch_sweep(0);
+	if (!add) {
+		bool any = false;
+		for (uint8_t m = 0; m < P25_MOT_MEMBERS; m++)
+			any = any || patches[at].ga[m];
+		if (!any)
+			patches[at].sg = 0;
+	}
 }
 
 uint8_t p25_tsbk_patch_members(uint16_t sg, uint16_t out[P25_MOT_MEMBERS])

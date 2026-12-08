@@ -152,7 +152,7 @@ size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 {
 	uint32_t seen[2], blocks, grants;
 
-	if (len < 1 || req[0] > 2 || cap < 18u) {
+	if (len < 1 || req[0] > 2 || cap < 18u + P25_MOT_PATCHES * (2u + 2u * P25_MOT_MEMBERS)) {
 		out[0] = DL_ST_BAD_ARG;
 		return 1;
 	}
@@ -170,24 +170,11 @@ size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 		uint16_t mem[P25_MOT_MEMBERS];
 		uint16_t sg = p25_tsbk_patch_entry(i, mem);
 
-		uint8_t k = 0;
-
-		while (sg && k < P25_MOT_MEMBERS && o + 14u <= cap) {	// rows of six, the empty places left out
-			uint8_t n = 0;
-
-			for (; k < P25_MOT_MEMBERS && n < 6; k++) {
-				if (!mem[k])
-					continue;
-				out[o + 2u + 2u * n] = (uint8_t)mem[k];
-				out[o + 3u + 2u * n] = (uint8_t)(mem[k] >> 8);
-				n++;
-			}
-			if (!n)
-				break;
-			memset(out + o + 2u + 2u * n, 0, 12u - 2u * n);
-			out[o] = (uint8_t)sg;
-			out[o + 1u] = (uint8_t)(sg >> 8);
-			o += 14u;
+		out[o++] = (uint8_t)sg;
+		out[o++] = (uint8_t)(sg >> 8);
+		for (uint8_t k = 0; k < P25_MOT_MEMBERS; k++) {
+			out[o++] = (uint8_t)mem[k];
+			out[o++] = (uint8_t)(mem[k] >> 8);
 		}
 	}
 	return o;
