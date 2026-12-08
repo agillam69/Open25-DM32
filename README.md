@@ -47,7 +47,7 @@ You need:
    The green LED lights and the screen stays dark. Let go.
 6. Click **Write the firmware**. When the Open25 home screen appears, click **Check the radio**.
 7. Pick the COM port and **Connect**. Then **Codeplug > Read from radio** to add your systems and channels: the radio
-   starts empty.
+   starts empty. [RadioReference](#add-a-system-from-radioreference) can fill in most of it.
 
 Guides, also in the zip:
 
@@ -61,6 +61,28 @@ Guides, also in the zip:
 **Going back to stock:** flash `DM32.01.01.049.bin` with Baofeng's update tool. Your stock codeplug comes back as it was.
 
 Only listen, and only transmit, where you are allowed to.
+
+## Add a system from RadioReference
+
+The codeplug editor can download a trunked system's talk groups and control channels, so you don't have to type them in.
+
+You need a [RadioReference](https://www.radioreference.com/) account with a **Premium** subscription, and the system's
+**id**: the number in its page address. For `radioreference.com/db/sid/7197` it is `7197`.
+
+1. Connect the radio, then **Codeplug > Read from radio**.
+2. On the **Talk groups** tab, click **Download from RadioReference...**
+3. Enter the system id and your RadioReference user name and password. The password is never saved. If the window also
+   asks for an application key, see the guide below.
+4. For a P25 system, the editor asks whether to add it with every site's control channels. Say **Yes** for a small
+   system. Say **No** if it has more than 64, because the radio only searches the first 64; add your local sites by hand.
+5. Pick the talk groups you want, and say **Yes** to putting them in an RX group list. Encrypted ones are hidden.
+6. Make a channel for the system ([SETUP.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/SETUP.md), step 3), then **Write to radio**.
+
+No download? Save the talk groups as a CSV file on the RadioReference website (also Premium) and use **Import
+RadioReference CSV...** on the same tab.
+
+The full guide is [RADIO-REFERENCE.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/RADIO-REFERENCE.md). The data belongs to RadioReference and its contributors: keep it for
+your own radio and don't republish it.
 
 ## Credits
 
