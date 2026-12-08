@@ -14,3 +14,10 @@ __pycache__/
 *.pem
 *.wav
 *.raw
+tools/p25p2/p2mbe.dll
+tools/logs/
+logs/
+recordings/
+codeplugs/
+backup/
+console_settings.json

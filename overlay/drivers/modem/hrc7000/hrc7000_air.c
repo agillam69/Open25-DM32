@@ -652,6 +652,43 @@ void hrc7000_air_tap_stop(hrc7000_air_t *a)
 	unlock(a);
 }
 
+void hrc7000_air_tap_diag(hrc7000_air_t *a, hrc7000_air_tap_diag_t *d)
+{
+	lock(a);
+	d->halves = a->st.halves;
+	d->overruns = a->st.overruns;
+	d->no_half = a->st.no_half;
+	d->sys_ints = a->st.sys_ints;
+	d->sys_stuck = a->st.sys_stuck;
+	d->rearms = a->st.rearms;
+	d->tap = a->tap;
+	d->copy = a->copy;
+	d->suspended = a->suspended;
+	d->mode = r(a, C7_WORK_MODE);
+	d->mask = r(a, C7_SYS_INTERP_MASK);
+	d->list = r(a, C7_SYS_INTERP_LIST);
+	d->audio = r(a, C7_AUDIO_CONTROL);
+	d->sw = r(a, C7_FM_ADDR_SW);
+	d->l2 = r(a, C7_LAYER2_CONTROL);
+	unlock(a);
+}
+
+bool hrc7000_air_tap_rearm(hrc7000_air_t *a)
+{
+	bool ok = false;
+
+	lock(a);
+	if (a->tap && !a->suspended) {
+		w(a, C7_SYS_INTERP_CLEAR, r(a, C7_SYS_INTERP_LIST));	// a request left high gives no new edge
+		a->sys_waiting = false;
+		copy_on(a);	// the saved registers stay the ones from before the tap
+		a->st.rearms++;
+		ok = true;
+	}
+	unlock(a);
+	return ok;
+}
+
 // The soft modem's chunks to the session's callback (task level, inside hrc7000_air_poll)
 static void sm_out(const air_chunk_t *c, void *ctx)
 {

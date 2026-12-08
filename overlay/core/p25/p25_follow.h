@@ -31,9 +31,18 @@
 #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
 #define P25_FOLLOW_BACKOFF_MAX	30000
 #define P25_FOLLOW_SITE_DWELL_MS 2500	// Open25 site scan: idle this long on a site, then the next one heard
+// Open25 (dev23) site preference: a site where a call was followed is kept while calls come (KEEP), and stays "good" a
+// while (GOOD): a scan goes back to the good site heard last first, and dwells there longer
+#define P25_FOLLOW_SITE_KEEP_MS		90000
+#define P25_FOLLOW_SITE_GOOD_MS		600000
+#define P25_FOLLOW_SITE_GOOD_DWELL_MS	20000
+#define P25_FOLLOW_GOOD_SITES		4
 #define P25_FOLLOW_SITE_PROBE_MS 1500	// ... a site scan move's candidate gets this long to answer (a hunt's: DWELL)
 #define P25_FOLLOW_SITE_EXPLORE	4	// ... every this many moves, one control channel not heard yet instead
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
+#define P25_FOLLOW_DEAD_MS	15000	// Open25: a voice channel where a follow heard nothing of the site: its grants skipped
+#define P25_FOLLOW_P2_LOCK_MS	2500	// Open25: a Phase 2 follow's time to lock and hear its slot before voice is lost
+#define P25_FOLLOW_P2_DEAD_MS	60000	// Open25: a talk group whose Phase 2 call gave nothing here: its TDMA grants skipped
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
@@ -45,6 +54,7 @@
 #define P25_FOLLOW_TX		0x10	// the transmit side: register, affiliate, ask for voice channels (unit_id set)
 #define P25_FOLLOW_NO_REG	0x20	// ... without registering or affiliating: PTT asks at once
 #define P25_FOLLOW_SITE_SCAN	0x40	// Open25: idle on a site, move to the next one heard (receive only)
+#define P25_FOLLOW_PHASE2	0x100	// grants on two-slot (TDMA) channels are followed: the caller receives Phase 2
 #define P25_FOLLOW_BLOCKED	0x80	// a blocked system was heard here before: the transmit side starts blocked
 
 // Access timers, ms (docs/spec/p25-trunking.md 5)
@@ -72,14 +82,14 @@ typedef struct {
 	uint32_t spacing_hz;	// a multiple of 5 Hz, at most 327675
 	int32_t tx_off_hz;	// the subscriber's transmit frequency minus its receive frequency
 	uint8_t slots;		// channels per carrier (TDMA), 0 or 1 = FDMA
-	bool tdma;		// not playable here: grants on it are refused
+	bool tdma;		// two-slot: grants on it are followed only with P25_FOLLOW_PHASE2
 } p25_follow_iden_t;
 
 typedef struct {
 	uint32_t wacn;		// P25_FOLLOW_WACN_ANY: any
 	uint16_t sysid;		// P25_FOLLOW_SYSID_ANY: any
 	uint16_t nac;		// of the control channel; P25_NAC_ANY: any
-	uint8_t flags;		// P25_FOLLOW_*
+	uint16_t flags;		// P25_FOLLOW_*
 	uint32_t unit_id;	// ours; 0 none
 	uint16_t talk_group;	// 0 none
 	uint8_t ngroups;	// more talk groups followed
@@ -94,7 +104,26 @@ typedef struct {
 	uint32_t fallback_ms;	// no control channel for this long: the fallback hook; 0 never
 	uint32_t linger_ms;	// Open25: after a group call's terminator, stay on its voice channel this long for the
 				// next transmission (a conversation keeps its channel); 0: back at once
+	const struct p25_follow_mem_s *mem;	// Open25 (dev25): what a last visit learned (p25_follow_memory), NULL none
+	// Open25 (dev25): talk groups locked out (never followed, Follow all included: 0 entries are free), and a talk
+	// group held (only it, or a patch carrying it, is followed while *hold_only isn't 0). The caller's, changed by
+	// other tasks while the follower runs: each entry is one 16-bit store
+	const volatile uint16_t *lockout;
+	uint8_t nlockout;
+	const volatile uint16_t *hold_only;
+	int16_t roam_dbm;		// Open25 (dev32): site scan stays on a control channel heard at or above this (dBm); 0 no level
 } p25_follow_cfg_t;
+
+// Open25 (dev25): what the follower learned of a system on one visit, carried to the next one on the same channel
+// (a zone scan comes back to a trunked channel every pass): the control channel that answered last, hunted first and
+// taken on its first block of the system's NAC (its identity was verified then), and the good sites
+typedef struct p25_follow_mem_s {
+	uint8_t good;		// cfg.cc index, 0xFF none
+	uint16_t nac;		// the NAC it had; 0 (dev27): good is only where an unanswered hunt got to
+	uint32_t t;		// when it was learned (0: nothing)
+	struct { uint32_t hz, t; } sites[P25_FOLLOW_GOOD_SITES];
+} p25_follow_mem_t;
+#define P25_FOLLOW_MEM_MS	600000	// a memory older than this isn't trusted for the identity (it still orders the hunt)
 
 // Tune: a control channel (id 0), a group call (id = talk group), a unit to unit call (id = the called unit), or the
 // voice channel granted to us (id = talk group; view.talk_hz is where we transmit)
@@ -113,12 +142,14 @@ typedef struct {
 } p25_follow_hooks_t;
 
 enum { P25_FOLLOW_OFF, P25_FOLLOW_HUNT, P25_FOLLOW_CONTROL, P25_FOLLOW_VOICE };
+#define P25_FOLLOW_SLOT_NONE	0xFF
 // Why the last grant we wanted was not followed
 enum {
 	P25_REFUSE_NONE,
 	P25_REFUSE_ENC,		// encrypted, and cfg says skip
-	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel: not playable here
+	P25_REFUSE_TDMA,	// a two-slot (TDMA) voice channel, and no P25_FOLLOW_PHASE2 (or no slot count)
 	P25_REFUSE_NO_IDEN,	// its channel identifier is not known (yet)
+	P25_REFUSE_DEAD,	// Open25: its voice channel was dead here a moment ago (P25_FOLLOW_DEAD_MS)
 };
 // Registration and affiliation (view.reg)
 enum {
@@ -156,6 +187,8 @@ typedef struct {
 	uint16_t sysid;		// 0xFFFF until heard
 	uint8_t rfss, site;	// 0xFF until heard
 	uint32_t cc_hz, voice_hz;
+	uint8_t voice_slot;	// the voice channel's TDMA slot (0, 1), P25_FOLLOW_SLOT_NONE on an FDMA one
+	uint8_t voice_slots;	// ... and its carrier's slot count (1: FDMA)
 	// The call followed (now, or last)
 	bool unit_call, enc;
 	uint16_t tg;
@@ -223,7 +256,12 @@ typedef struct {
 	uint16_t learn[P25_FOLLOW_LEARN];
 	uint8_t nlearn;
 	uint8_t good;		// the last control channel that answered, 0xFF none
+	uint8_t trust;		// Open25 (dev25): cfg.mem's control channel, taken on its NAC without the identity wait (0xFF none)
+	uint16_t trust_nac;
 	uint32_t t_site;	// Open25 site scan: on this site, or idle again, since
+	int16_t level_dbm;	// Open25 (dev32): the held control channel's level, smoothed; 0 none
+	struct { uint32_t hz, t; } good_sites[P25_FOLLOW_GOOD_SITES];	// Open25 (dev23): control channels where a call was
+								// followed, and when (0: none)
 	uint32_t heard_bits[(P25_FOLLOW_CC_MAX + P25_FOLLOW_LEARN + 31) / 32];	// control channels that answered
 	uint8_t scan_n, explore;	// moves made; the next control channel not heard to try
 	uint8_t tried;		// candidates tried in this pass
@@ -233,6 +271,12 @@ typedef struct {
 	bool have_id;		// the candidate's system identity matched
 	bool probe;		// Open25: the candidate is a site scan move's
 	bool linger;		// Open25: on the voice channel after a terminator, waiting for the next transmission
+	bool voiced;		// Open25: a voice unit of the held site's NAC heard since the follow began
+	bool foreign;		// Open25: the last unit on the voice channel was of another NAC (a co-channel site)
+	uint16_t dead_ch;	// Open25: a voice channel followed with nothing of the site heard, skipped until
+	uint32_t t_dead;	// ... t_dead + P25_FOLLOW_DEAD_MS
+	uint16_t p2_dead_tg;	// Open25: ... a talk group whose Phase 2 follow heard nothing, until
+	uint32_t t_p2_dead;	// ... t_p2_dead + P25_FOLLOW_P2_DEAD_MS
 	uint32_t t_linger;
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
@@ -244,21 +288,31 @@ typedef struct {
 void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_follow_hooks_t *hooks, void *ctx,
 		      uint32_t now);
 void p25_follow_end(p25_follow_t *f);
+// Open25 (dev25): what this visit learned, for cfg.mem of the next (before p25_follow_end)
+void p25_follow_memory(const p25_follow_t *f, p25_follow_mem_t *out, uint32_t now);
 // The receiver is on the frequency of the last tune
 void p25_follow_retuned(p25_follow_t *f, uint32_t now);
 // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)
 void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now);
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);
+// On a two-slot voice channel (P25_FOLLOW_PHASE2) the caller's Phase 2 receiver stands in for units and calls: our
+// slot carried voice or a MAC PDU of a call going on (the voice timer starts again); MAC_PTT's fields (an encrypted
+// call is left with P25_FOLLOW_SKIP_ENC, another talk group's call is left); the call ended (MAC_END_PTT, MAC_IDLE)
+void p25_follow_p2_alive(p25_follow_t *f, uint32_t now);
+void p25_follow_p2_ptt(p25_follow_t *f, bool clear, uint32_t src, uint16_t group, uint32_t now);
+void p25_follow_p2_end(p25_follow_t *f, uint32_t now);
 // One block whose CRC held, from a control channel of this NAC (p25_follow_unit calls it for each)
 void p25_follow_tsbk(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now);
 // Timers: call at least every 100 ms
 void p25_follow_tick(p25_follow_t *f, uint32_t now);
+// Open25 (dev32): the receiver's level (dBm, 0 none) now; the caller's task, as tick
+void p25_follow_level(p25_follow_t *f, int16_t dbm, uint32_t now);
 // A copy of the view for another task
 void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out);
 
 // ── The transmit side (cfg.flags P25_FOLLOW_TX) ──
 // Whether PTT can ask for a voice channel now, from a view: P25_TALK_*
-uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags);
+uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint16_t flags);
 // PTT pressed (down) or released. Pressed: a voice request for cfg.talk_group goes out (from the control channel; on
 // a voice channel the follower goes back first); its grant to us tunes P25_FOLLOW_TUNE_TALK and sets view.req to
 // P25_REQ_TALK. Released before the grant: the request is dropped

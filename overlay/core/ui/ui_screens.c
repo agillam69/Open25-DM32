@@ -1083,6 +1083,11 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
 }
 
+#if CONFIG_DMR
+static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *name, const char *tail, size_t room,
+			 bool label_first);
+#endif
+
 static void draw_talk(const radio_view_t *v, bool label_first)
 {
 #if CONFIG_DMR
@@ -1095,7 +1100,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 #endif
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->medium;
-	char buf[40];
+	char buf[96];
 	sbuf_t b;
 	sb_init(&b, buf, sizeof buf);
 	color_t c = ui_col.fg;
@@ -1138,9 +1143,25 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 			sb_str(&b, "TG ");
 			sb_u32(&b, v->p25.talk, 1);
 		} else {
+#if CONFIG_DMR
+			// Open25: the talk group followed and its contact name, as DMR's talk line: "TG 10001 Z1 CH2",
+			// "TG 10001 Z1 C…", "TG 10001"
+			bool unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+			const char *nm = v->p25.named_dst == v->p25.dst ? v->p25.dst_name : "";
+			if (nm[0] != '\0' && !ui_name_is_id(nm, v->p25.dst, unit)) {
+				int ax = gfx_text_width(f, GLYPH_ARROW);
+				size_t room = ax < gfx_width() ? (size_t)((gfx_width() - ax) / f->w) : 0;
+				sb_talk_alts(&b, v->p25.dst, unit, nm, "", room, label_first);
+			} else {
+				sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
+				sb_str(&b, unit ? " ID " : " TG ");
+				sb_u32(&b, v->p25.dst, 1);
+			}
+#else
 			sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
 			sb_str(&b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
 			sb_u32(&b, v->p25.dst, 1);
+#endif
 		}
 #endif
 	} else if (v->ch.rx_only) {
@@ -1173,7 +1194,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
 	}
 	// Too wide: shorter text, never a smaller font
 	int x = gfx_text(f, 0, L->talk_y, GLYPH_ARROW, ui_col.dim);	// no space, on purpose: as on DMR's talk line
-	char fit[40];
+	char fit[48];
 	gfx_text_fit(f, buf, gfx_width() - x, fit, sizeof fit);
 	gfx_text(f, x, L->talk_y, fit, c);
 }
@@ -2046,6 +2067,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
+	const char *src_name;	// Open25: P25's contact or ID database name of the caller, "" none
 } air_call_t;
 
 static bool air_call(const radio_view_t *v, air_call_t *c)
@@ -2058,6 +2080,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->unit = (p->flags & RADIO_P25_UNIT) != 0;
 		c->src = p->src;
 		c->dst = p->dst;
+		c->src_name = p->src != 0 && p->named_src == p->src ? p->src_name : "";
 		return true;
 	}
 #endif
@@ -2069,6 +2092,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->unit = (n->flags & RADIO_NXDN_UNIT) != 0;
 		c->src = n->src;
 		c->dst = n->dst;
+		c->src_name = "";
 		return true;
 	}
 #endif
@@ -2112,6 +2136,43 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
 	gfx_text(f, 0, y, fit, ui_col.rx);
 }
+
+// Open25: who calls, for a call that plays: "From Joe 315533", "Joe 315533", "Joe"; without a name "From 315533". The
+// talk group is on the talk line. False with no caller yet (the link control not read): air_call_line then
+static bool air_from_line(const air_call_t *c, const font_t *f, int y)
+{
+	if (!c->played || c->enc || c->src == 0)
+		return false;
+	char buf[80], fit[48];
+	sbuf_t b;
+	sb_init(&b, buf, sizeof buf);
+#if CONFIG_DMR
+	const char *nm = c->src_name != NULL && !ui_name_is_id(c->src_name, c->src, true) ? c->src_name : "";
+#else
+	const char *nm = c->src_name != NULL ? c->src_name : "";
+#endif
+	sb_str(&b, TEXT_ALT_OPEN);
+	sb_str(&b, TR(MSG_BODY_FROM, "From "));
+	if (nm[0] != '\0') {
+		sb_str(&b, nm);
+		sb_chr(&b, ' ');
+		sb_u32(&b, c->src, 1);
+		sb_str(&b, TEXT_ALT_NEXT);
+		sb_str(&b, nm);
+		sb_chr(&b, ' ');
+		sb_u32(&b, c->src, 1);
+		sb_str(&b, TEXT_ALT_NEXT);
+		sb_str(&b, nm);
+	} else {
+		sb_u32(&b, c->src, 1);
+		sb_str(&b, TEXT_ALT_NEXT);
+		sb_u32(&b, c->src, 1);
+	}
+	sb_str(&b, TEXT_ALT_CLOSE);
+	gfx_text_fit(f, buf, gfx_width(), fit, sizeof fit);
+	gfx_text(f, 0, y, fit, ui_col.rx);
+	return true;
+}
 #endif
 
 static void draw_activity(const radio_view_t *v, const ui_state_t *s)
@@ -2135,6 +2196,12 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_AIR
 		air_call_t ac;
 		bool air_rx = air_call(v, &ac);
+		// Open25: a call that plays with its caller known: the caller big (in place of the meter; the status strip
+		// keeps the signal), who calls where under it
+		if (two && air_rx && air_from_line(&ac, big, y)) {
+			air_call_line(&ac, sm, y2);	// "ID 315533 > TG 10001": the talk group under the caller
+			break;
+		}
 		if (!two && air_rx) {
 			air_call_line(&ac, sm, y);	// one line: who calls says more than the meter
 			break;
@@ -2232,6 +2299,45 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 		} else {
 			sb_str(&b, TR(ACTIVITY_EMPTY, "No activity yet"));
 		}
+#if CONFIG_P25 && CONFIG_DMR
+		// Open25: under it, the last P25 call: "TG 10001 Z1 CH2 From 315533 Joe"
+		if (v->ch.mode == RADIO_MODE_P25 && v->last_rx_ms && v->p25.named_dst != 0 && !v->monitor &&
+		    L->activity_h >= 2 * sm->h) {
+			// Too wide: words go before numbers are cut (font.h alternates, longest first): the caller's name,
+			// "From", the talk group's name; "TG 30583 320003" last
+			static const uint8_t FORMS[] = { 7, 3, 1, 4, 0 };	// bit 0: talk group name, 1: "From", 2: caller name
+			char lb[200];
+			sbuf_t l;
+			sb_init(&l, lb, sizeof lb);
+			bool unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+			bool src_named = v->p25.src_name[0] != '\0' &&
+				!ui_name_is_id(v->p25.src_name, v->p25.named_src, true);
+			sb_str(&l, TEXT_ALT_OPEN);
+			for (unsigned i = 0; i < sizeof FORMS; i++) {
+				uint8_t k = FORMS[i];
+				if (i)
+					sb_str(&l, TEXT_ALT_NEXT);
+				sb_target(&l, v->p25.named_dst, unit, (k & 1u) ? v->p25.dst_name : "");
+				if (v->p25.named_src != 0) {
+					sb_chr(&l, ' ');
+					if (k & 2u)
+						sb_str(&l, TR(MSG_BODY_FROM, "From "));
+					sb_u32(&l, v->p25.named_src, 1);
+					if ((k & 4u) && src_named) {
+						sb_chr(&l, ' ');
+						sb_str(&l, v->p25.src_name);
+					}
+				}
+			}
+			sb_str(&l, TEXT_ALT_CLOSE);
+			y += (L->activity_h - 2 * sm->h) / 2;
+			gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
+			gfx_text(sm, 0, y, fit, ui_col.dim);
+			gfx_text_fit(sm, lb, gfx_width(), fit, sizeof fit);
+			gfx_text(sm, 0, y + sm->h, fit, ui_col.fg);
+			break;
+		}
+#endif
 		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
 		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
 		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);

@@ -6440,6 +6440,22 @@ enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LA
        SA_BL_TEST,
        SA_SIG_BEGIN, SA_SIG_END, SA_SIG_IDLE };	// the three: a signaling tone's steps, by sig_event_t
 
+#if CONFIG_P25_TRUNK
+// Open25 (dev22): Settings > P25 trunking: toggles of the trunked channel's system options, kept in the codeplug's
+// system record (ui_svc_p25t_option), not in the settings: ids past every ui_setting_t
+enum { P25T_SKIP_ENC = 240, P25T_MOTOROLA, P25T_SITE_SCAN, P25T_LINGER };
+static bool p25t_row(uint8_t type, uint8_t id) { return type == ST_TOGGLE && id >= P25T_SKIP_ENC && id <= P25T_LINGER; }
+static uint8_t p25t_bit(uint8_t id)
+{
+	switch (id) {
+	case P25T_SKIP_ENC: return P25_TSYS_SKIP_ENC;
+	case P25T_MOTOROLA: return P25_TSYS_MOTOROLA;
+	case P25T_SITE_SCAN: return P25_TSYS_SITE_SCAN;
+	default: return P25_TSYS_LINGER;
+	}
+}
+#endif
+
 typedef struct {
 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
 	const char *syn;		// another name Find knows it by, in English (never shown)
@@ -6527,6 +6543,9 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_DUAL_WATCH
 					 KEYFN_AB, KEYFN_DUAL_WATCH,
 #endif
+#if CONFIG_P25_TRUNK
+					 KEYFN_TG_LOCKOUT, KEYFN_TG_HOLD,
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -6548,6 +6567,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #if CONFIG_DUAL_WATCH
 					     TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
 #endif
+#if CONFIG_P25_TRUNK
+					    TRN(KEYFN_VALUE_TG_LOCKOUT, "Lock out TG"), TRN(KEYFN_VALUE_TG_HOLD, "Hold TG"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN,
@@ -6563,6 +6585,9 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #endif
 #if CONFIG_DUAL_WATCH
 					KEYFN_AB, KEYFN_DUAL_WATCH,
+#endif
+#if CONFIG_P25_TRUNK
+					 KEYFN_TG_LOCKOUT, KEYFN_TG_HOLD,
 #endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
@@ -6583,6 +6608,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 #if CONFIG_DUAL_WATCH
 					    TRX(KEYFN_VALUE_A_B, "A/B"), TRN(WORD_DUAL_WATCH, "Dual watch"),
+#endif
+#if CONFIG_P25_TRUNK
+					    TRN(KEYFN_VALUE_TG_LOCKOUT, "Lock out TG"), TRN(KEYFN_VALUE_TG_HOLD, "Hold TG"),
 #endif
 };
 #endif
@@ -6890,6 +6918,15 @@ static const set_item_t s_advanced[] = {
 #endif
 };
 
+#if CONFIG_P25_TRUNK
+static const set_item_t s_p25t[] = {
+	TOGGLE(TRX(P25T_ROW_SKIP_ENC, "Skip encrypted"), "p25 trunk encryption", P25T_SKIP_ENC),
+	TOGGLE(TRX(P25T_ROW_MOTOROLA, "Motorola"), "p25 trunk grants patches regroup", P25T_MOTOROLA),
+	TOGGLE(TRX(P25T_ROW_SITE_SCAN, "Scan sites"), "p25 trunk site roam", P25T_SITE_SCAN),
+	TOGGLE(TRX(P25T_ROW_LINGER, "Stay for replies"), "p25 trunk linger hang", P25T_LINGER),
+};
+#endif
+
 #define GROUP(nm, a)		{ nm, nm, a, sizeof a / sizeof a[0] }
 #define GROUP_T(nm, t, a)	{ nm, t, a, sizeof a / sizeof a[0] }
 static const set_group_t groups[] = {
@@ -6901,6 +6938,11 @@ static const set_group_t groups[] = {
 	GROUP_T(TRN(SET_ROW_POWER_SAVING, "Power saving"), TRN(SET_TITLE_POWER_SAVING, "Power Saving"), s_power),
 	GROUP(TRN(SET_ROW_KEYS, "Keys"), s_keys), GROUP(TRN(WORD_KEY_LOCK, "Key lock"), s_lock),
 	GROUP_T(TRN(SET_ROW_MY_RADIO, "My radio"), TRN(SET_TITLE_MY_RADIO, "My Radio"), s_my_radio),
+#if CONFIG_P25_TRUNK
+	// Open25 (dev22): after the ten numbered groups (keys 1-9, 0) and before the last two, which the flows reach from the
+	// bottom (Up from the top), so every group keeps its key and its place from either end
+	GROUP(TRX(P25T_TITLE, "P25 trunking"), s_p25t),
+#endif
 #if CONFIG_SIG_TONES
 	GROUP_T(TRN(SET_ROW_SIGNALING_TONES, "Signaling tones"), TRN(SET_TITLE_SIGNALING_TONES, "Signaling Tones"),
 		s_sigtones),
@@ -7321,6 +7363,10 @@ static bool mic_agc_on(void)
 // Why a setting can't be used on this radio or in this build (the row is dimmed and OK says it), NULL if it can
 static const char *set_why_not(const set_item_t *s)
 {
+#if CONFIG_P25_TRUNK
+	if (p25t_row(s->type, s->id))
+		return ui_svc_p25t_option(p25t_bit(s->id)) < 0 ? tr(TRX(P25T_WHY_NOT_TRUNKED, "Pick a trunked channel first")) : NULL;
+#endif
 	if (s->type == ST_ACTION)
 		return s->id >= SA_SIG_BEGIN && s->id <= SA_SIG_IDLE && !(CONFIG_BEEP && CONFIG_SIG_TONES) ?
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
@@ -7415,6 +7461,18 @@ static void group_item(uint16_t i, ui_item_t *it)
 		return;
 	str_copy(it->label, sizeof it->label, set_name(s, false));
 	bool edit = set_editing && i == ui_frame()->focus;
+#if CONFIG_P25_TRUNK
+	if (p25t_row(s->type, s->id)) {
+		int o = ui_svc_p25t_option(p25t_bit(s->id));
+		if (o < 0)
+			strcpy(it->value, "-");
+		else
+			set_value_text(s, o, it->value, sizeof it->value);
+		if (o < 0)
+			it->flags |= UI_ITEM_DIM;
+		return;
+	}
+#endif
 	if (s->type != ST_ACTION)
 		set_value_text(s, edit ? set_value : ui_svc_setting_get(s->id), it->value, sizeof it->value);
 	else if (s->id == SA_LANGUAGE)
@@ -7457,6 +7515,14 @@ static void group_select(uint16_t i, bool hold)
 #if CONFIG_REF_TRIM
 	if (s->id == UI_SET_REF_TRIM && s->type == ST_NUMBER) {
 		ui_push(SCR_REF_TRIM, 0);
+		return;
+	}
+#endif
+#if CONFIG_P25_TRUNK
+	if (p25t_row(s->type, s->id)) {
+		uint8_t bit = p25t_bit(s->id);
+		if (!ui_svc_p25t_set_option(bit, ui_svc_p25t_option(bit) == 0))
+			ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
 		return;
 	}
 #endif

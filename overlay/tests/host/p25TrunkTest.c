@@ -460,6 +460,14 @@ static void unit_duid(p25_follow_t *f, uint8_t duid)
 
 	p25_follow_unit(f, &u, now_ms);
 }
+// A unit of this NAC (dev17: a voice channel's units of another NAC than the control channel's are another site's)
+static void unit_nac(p25_follow_t *f, uint8_t duid, uint16_t nac)
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	p25_rx_unit_t u = { .duid = duid, .nac = nac, .nsyms = P25_LDU_SYMS, .air = air };
+
+	p25_follow_unit(f, &u, now_ms);
+}
 static bool cc_alive;	// the control channel keeps sending (a network status block every 200 ms)
 static uint32_t cc_wacn = WACN;	// ... naming this WACN
 static void run_ms(p25_follow_t *f, uint32_t ms)
@@ -1483,6 +1491,139 @@ static void testWacnNeighbor(void)
 	cc_alive = false;
 }
 
+static void mot_block(uint8_t b[P25_TSBK_BYTES], uint8_t std_op, uint8_t mot_op, uint16_t ch, uint16_t sg, uint16_t ch2,
+		      uint16_t sg2, uint8_t svc);
+
+// Phase 2 (P25_FOLLOW_PHASE2): a two-slot grant is followed on its carrier and slot; the caller's receiver keeps it,
+// ends it, or finds it encrypted (docs/p25-phase2.md 4)
+static void testFollowPhase2(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
+	// dev21: Phase 2 follows only the channel's own talk groups, so they are listed (Follow all would not do)
+	static const uint16_t groups[] = { 300, 301, 302, 303, 304 };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC,
+				 .flags = P25_FOLLOW_SKIP_ENC | P25_FOLLOW_PHASE2 | P25_FOLLOW_ALL_GROUPS, .ncc = 1, .cc = cc,
+				 .ngroups = 5, .groups = groups,
+				 .linger_ms = 2000 };	// (a TDU's linger: Phase 2's MAC end still leaves at once)
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_view_t v;
+	unsigned n;
+
+	ntunes = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(view(&f).voice_slot == P25_FOLLOW_SLOT_NONE, "p2: no slot before a call");
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "p2: control channel held");
+	cc_alive = true;
+	// Identifier 2: two slots a carrier, 12.5 kHz. Channel 3 is carrier 1, slot 1
+	mk_iden(b, P25_OP_IDEN_UP_TDMA, 2, 3, 769006250, 100);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2003, 300, 77);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.tdma == 1 && v.follows == 1 && v.voice_slot == 1 && v.voice_slots == 2 &&
+	      v.voice_hz == 769018750 && ntunes == n + 1 && tunes[n].hz == 769018750 && tunes[n].what == P25_FOLLOW_TUNE_GROUP &&
+	      tunes[n].id == 300, "p2: grant followed: state %u slot %u of %u hz %u", v.state, v.voice_slot, v.voice_slots,
+	      (unsigned)v.voice_hz);
+	// Before the retune nothing of the receiver counts
+	p25_follow_p2_end(&f, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "p2: old channel's end ignored");
+	retune(&f);
+	// Voice keeps it past the voice-lost time; MAC_PTT's source is taken
+	for (unsigned k = 0; k < 4; k++) {
+		run_ms(&f, P25_FOLLOW_VOICE_LOST_MS / 2);
+		p25_follow_p2_alive(&f, now_ms);
+	}
+	p25_follow_p2_ptt(&f, true, 4321, 300, now_ms);
+	v = view(&f);
+	// dev35: a PTT names the talker now: the source follows it (the grant's 77 was the first)
+	CHECK(v.state == P25_FOLLOW_VOICE && v.src == 4321 && v.voice_lost == 0, "p2: kept alive, talker updated (src %u)",
+	      (unsigned)v.src);
+	// dev34: the radio polls the tap, then ticks with the time it read before: a voice frame stamped a few ms after
+	// the tick's now is fresh, not ~49 days old (every Phase 2 call was left at its first voice frame)
+	p25_follow_p2_alive(&f, now_ms + 7);
+	p25_follow_tick(&f, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.voice_lost == 0, "p2: dev34: a voice stamp ahead of the tick keeps the call "
+	      "(state %u lost %u)", v.state, v.voice_lost);
+	// MAC_END_PTT: back to the control channel
+	p25_follow_p2_end(&f, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && ntunes == n + 2 && tunes[n + 1].hz == HZ_CC1, "p2: end: back at once, linger or not");
+	retune(&f);
+	// Another grant, slot 0 of the same carrier; MAC_PTT says encrypted: left, and skipped
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2002, 301, 78);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.voice_slot == 0 && v.voice_hz == 769018750, "p2: slot 0");
+	retune(&f);
+	p25_follow_p2_ptt(&f, false, 99, 301, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.enc && v.enc_skip == 1 && v.refused == P25_REFUSE_ENC, "p2: encrypted: back");
+	retune(&f);
+	// A call for another group on our slot: left
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2005, 302, 79);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	p25_follow_p2_ptt(&f, true, 5, 999, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.wrong_call == 1, "p2: another group's call: back");
+	retune(&f);
+	// Nothing heard on the slot: the voice-lost time sends it back
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2007, 303, 80);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_VOICE_LOST_MS + 100);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "p2: dev22: still locking after the Phase 1 voice-lost time");
+	run_ms(&f, P25_FOLLOW_P2_LOCK_MS - P25_FOLLOW_VOICE_LOST_MS);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.voice_lost == 1 && v.follows == 4, "p2: silent slot: back (lost %u follows %u)",
+	      v.voice_lost, v.follows);
+	// A Motorola grant (MFID 0x90: how RMR announces most calls) on a two-slot channel: followed on its slot the same.
+	// Channel 9: carrier 4, slot 1
+	p25_tsbk_motorola(true);
+	n = ntunes;
+	mot_block(b, P25_OP_GRP_V_GRANT, P25_MOT_GRG_GRANT, 0x2009, 304, 0, 0, 0);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && v.voice_slot == 1 && v.voice_slots == 2 && v.voice_hz == 769056250u &&
+	      v.follows == 5 && ntunes == n + 1 && tunes[n].hz == 769056250u, "p2: Motorola grant on a two-slot channel: "
+	      "state %u slot %u hz %u", v.state, v.voice_slot, (unsigned)v.voice_hz);
+	p25_tsbk_motorola(false);
+	retune(&f);
+	p25_follow_p2_end(&f, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "p2: Motorola call ended");
+	retune(&f);
+	// dev21: a two-slot grant for a group the channel only takes through Follow all: refused, still on the control
+	// channel (a Phase 1 grant for it would be followed)
+	n = ntunes;
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x2003, 305, 81);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.refused == P25_REFUSE_TDMA && v.refused_tg == 305 && ntunes == n,
+	      "p2: unlisted group on a two-slot channel refused (state %u refused %u)", v.state, v.refused);
+	// ... and 303, whose Phase 2 call gave nothing, rests: its next two-slot grant is skipped, on another carrier too
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x200B, 303, 82);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.refused == P25_REFUSE_DEAD && v.refused_tg == 303 && ntunes == n,
+	      "p2: silent group rests (state %u refused %u)", v.state, v.refused);
+	run_ms(&f, P25_FOLLOW_P2_DEAD_MS + 100);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x200B, 303, 82);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "p2: the group is followed again after its rest");
+	retune(&f);
+	p25_follow_p2_end(&f, now_ms);
+	retune(&f);
+	cc_alive = false;
+	p25_follow_end(&f);
+}
+
 static void testFollowOptions(void)
 {
 	static const uint16_t groups[] = { 200 };
@@ -1515,7 +1656,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE && tunes[ntunes - 1].hz == HZ_VA, "programmed plan used");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	unit_nac(&f, P25_DUID_TDU, 0x5A5);
 	retune(&f);
 	// Hold: only group 100 for 3 s
 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 1);
@@ -1528,7 +1669,7 @@ static void testFollowOptions(void)
 	p25_follow_tsbk(&f, b, 0x5A5, now_ms);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "hold: the held group is followed");
 	retune(&f);
-	unit_duid(&f, P25_DUID_TDU);
+	unit_nac(&f, P25_DUID_TDU, 0x5A5);
 	retune(&f);
 	run_ms(&f, 3100);
 	// (the control channel was lost meanwhile: nothing came; feed it again)
@@ -1541,9 +1682,9 @@ static void testFollowOptions(void)
 	// The longest call
 	cfg.call_max_ms = 2000;
 	run_ms(&f, 800);
-	unit_duid(&f, P25_DUID_LDU1);
+	unit_nac(&f, P25_DUID_LDU1, 0x5A5);
 	run_ms(&f, 800);
-	unit_duid(&f, P25_DUID_LDU1);
+	unit_nac(&f, P25_DUID_LDU1, 0x5A5);
 	CHECK(view(&f).state == P25_FOLLOW_VOICE, "a long call goes on");
 	run_ms(&f, 500);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "the longest call ends");
@@ -1576,6 +1717,57 @@ static void scan_run(p25_follow_t *f, uint32_t ms)
 		if (tune_pending)
 			retune(f);
 	}
+}
+
+// Open25 (dev32): the roam level: a site heard at or above it is kept; below it the scan moves after the dwell
+static void level_run(p25_follow_t *f, int16_t dbm, uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms; t += 100) {
+		p25_follow_level(f, dbm, now_ms);
+		scan_run(f, 100);
+	}
+}
+
+static void testSiteScanRoamLevel(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 }, { .hz = 851512500 }, { .hz = 852012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_SITE_SCAN | P25_FOLLOW_ALL_GROUPS, .talk_group = 100, .ncc = 3,
+				 .cc = cc, .iden_set = 0x0002, .iden = idens, .roam_dbm = -95 };
+	p25_follow_view_t v;
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	scan_alive[0] = cc[0].hz;
+	scan_alive[1] = cc[1].hz;
+	scan_alive[2] = cc[2].hz;
+	ntunes = 0;
+	now_ms = 0;
+	scan_tuned = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	scan_run(&f, 400);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 0, "roam: first site held");
+	level_run(&f, -88, 30000);
+	v = view(&f);
+	CHECK(v.scans == 0 && v.cc == 0, "roam: a strong site is kept (scans %u)", v.scans);
+	uint32_t t0 = now_ms;
+	for (unsigned k = 0; k < 200 && view(&f).scans == 0; k++)
+		level_run(&f, -104, 100);
+	v = view(&f);
+	// Weak: site scan as before (no other site heard yet: the exploring turn, the fourth dwell, tries one)
+	CHECK(v.scans == 1 && now_ms - t0 >= P25_FOLLOW_SITE_DWELL_MS - 100u &&
+	      now_ms - t0 <= P25_FOLLOW_SITE_EXPLORE * P25_FOLLOW_SITE_DWELL_MS + 1000u,
+	      "roam: weak, it moves after the dwell (%u ms)", (unsigned)(now_ms - t0));
+	// No level (0) leaves the old timing: the roam level only holds a site while it is heard
+	p25_follow_end(&f);
+	cfg.roam_dbm = 0;
+	now_ms = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	scan_run(&f, 400);
+	level_run(&f, -60, 4 * P25_FOLLOW_SITE_DWELL_MS + 2000);
+	CHECK(view(&f).scans >= 1, "roam level 0: site scan as before (scans %u)", view(&f).scans);
+	p25_follow_end(&f);
 }
 
 static void testSiteScan(void)
@@ -1636,7 +1828,25 @@ static void testSiteScan(void)
 	scan_run(&f, 2900);
 	CHECK(view(&f).scans == before && view(&f).cc == here, "the hold keeps the site");
 	scan_run(&f, 1000);
-	CHECK(view(&f).scans == before + 1, "after the hold and the dwell: the next site");
+	// dev23: a site that just gave a call is kept: no move after the hold and the dwell
+	CHECK(view(&f).scans == before && view(&f).cc == here, "dev23: a site with a call lately is kept");
+	uint32_t t0 = now_ms;
+	for (unsigned k = 0; k < 2000 && view(&f).scans == before; k++)
+		scan_run(&f, 100);
+	CHECK(view(&f).scans == before + 1 && now_ms - t0 >= P25_FOLLOW_SITE_KEEP_MS - 5000u,
+	      "dev23: kept until calls stop coming (moved after %u ms)", (unsigned)(now_ms - t0));
+	// From a site without calls the scan goes back to the good one first, and stays there longer
+	for (unsigned k = 0; k < 400 && !(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == here && view(&f).scans > before + 1); k++)
+		scan_run(&f, 100);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL && v.cc == here && v.scans <= before + 3,
+	      "dev23: back to the site with calls first (cc %u scans %u)", v.cc, v.scans - before);
+	unsigned at = view(&f).scans;
+	t0 = now_ms;
+	for (unsigned k = 0; k < 600 && view(&f).scans == at; k++)
+		scan_run(&f, 100);
+	CHECK(now_ms - t0 >= P25_FOLLOW_SITE_GOOD_DWELL_MS - 500u, "dev23: a good site's longer dwell (%u ms)",
+	      (unsigned)(now_ms - t0));
 	p25_follow_end(&f);
 
 	// Without the flag: never a move
@@ -1814,6 +2024,103 @@ static void testMotorolaRegroup(void)
 	p25_tsbk_motorola(false);
 }
 
+// dev36: the regroup table's size, what makes room in it, its members' expiry, and lockout of a patch's talk groups
+static void testMotorolaPatchLimits(void)
+{
+	static const uint16_t groups[] = { 30581, 30514 };
+	static volatile uint16_t lock[2], hold;
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .talk_group = 30584, .ngroups = 2, .groups = groups, .ncc = 1, .cc = cc,
+				 .lockout = lock, .nlockout = 2, .hold_only = &hold,
+				 .iden_set = 0x0002, .iden = idens };
+	uint8_t b[P25_TSBK_BYTES];
+	uint16_t mem[P25_MOT_MEMBERS];
+	p25_tsbk_t m;
+	uint32_t t = 5000000;
+
+	p25_tsbk_motorola(true);
+	p25_tsbk_patch_heard(t);
+	for (uint16_t i = 0; i < P25_MOT_MEMBERS + 1; i++) {
+		mot_regroup(b, P25_MOT_GRG_ADD, 11000, (uint16_t)(100 + i), 0, 0);
+		p25_tsbk_parse(b, &m);
+	}
+	CHECK(p25_tsbk_patch_members(11000, mem) == P25_MOT_MEMBERS && mem[P25_MOT_MEMBERS - 1] == 100 + P25_MOT_MEMBERS - 1, "a full patch");
+	mot_regroup(b, P25_MOT_GRG_ADD, 11500, 0, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(11500, mem) == 0, "an add of nothing");
+	// A full table: one second apart, 11001 named again last; the next supergroup takes the one not named longest
+	for (uint16_t i = 1; i < P25_MOT_PATCHES; i++) {
+		for (int k = 0; k < 10; k++)
+			p25_tsbk_patch_heard(t += 100);
+		mot_regroup(b, P25_MOT_GRG_ADD, (uint16_t)(11000 + i), 200, 0, 0);
+		p25_tsbk_parse(b, &m);
+	}
+	CHECK(p25_tsbk_patch_members(11000, mem) == P25_MOT_MEMBERS, "every supergroup kept");
+	mot_regroup(b, P25_MOT_GRG_ADD, 11000, 100, 0, 0);
+	p25_tsbk_parse(b, &m);
+	mot_regroup(b, P25_MOT_GRG_ADD, 12000, 200, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(12000, mem) == 1 && p25_tsbk_patch_members(11001, mem) == 0 &&
+	      p25_tsbk_patch_members(11000, mem) == P25_MOT_MEMBERS && p25_tsbk_patch_members(11002, mem) == 1, "the oldest makes room");
+	// A deleted one's place is used first
+	mot_regroup(b, P25_MOT_GRG_DEL, 11010, 200, 0, 0);
+	p25_tsbk_parse(b, &m);
+	mot_regroup(b, P25_MOT_GRG_ADD, 12001, 200, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(12001, mem) == 1 && p25_tsbk_patch_members(11002, mem) == 1, "a free place first");
+	// Time off the control channel ages nothing; heard time does, member by member
+	p25_tsbk_patch_heard(t += 3600000);
+	CHECK(p25_tsbk_patch_members(12000, mem) == 1, "an hour away: kept");
+	for (uint32_t k = 0; k < (P25_MOT_EXPIRE_S + 1u) * 10u; k++) {
+		if (k % 100u == 0) {
+			mot_regroup(b, P25_MOT_GRG_ADD, 11000, 100, 0, 0);
+			p25_tsbk_parse(b, &m);
+		}
+		p25_tsbk_patch_heard(t += 100);
+	}
+	CHECK(p25_tsbk_patch_members(12000, mem) == 0 && p25_tsbk_patch_members(11002, mem) == 0, "not named: expired");
+	CHECK(p25_tsbk_patch_members(11000, mem) == 1 && mem[0] == 100, "named on: kept, its old members gone");
+	mot_regroup(b, P25_MOT_GRG_DEL, 11000, 100, 0, 0);
+	p25_tsbk_parse(b, &m);
+
+	// Lockout: case by case, a grant to the patch of 30514 and 30519. Follow all, held, locked, followed?
+	static const struct {
+		bool all;
+		uint16_t held, l0, l1;
+		bool want;
+	} cases[] = {
+		{ false, 0, 0, 0, true },	 { false, 0, 30514, 0, false },	  { false, 0, 30519, 0, true },
+		{ true, 0, 30514, 0, true },	 { true, 0, 30514, 30519, false }, { true, 0, 10001, 0, false },
+		{ false, 30519, 0, 0, true },	 { false, 30519, 30514, 0, true }, { false, 30519, 30519, 0, false },
+		{ false, 30581, 0, 0, false },
+	};
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		cfg.flags = cases[i].all ? P25_FOLLOW_ALL_GROUPS : 0;
+		hold = cases[i].held;
+		lock[0] = cases[i].l0;
+		lock[1] = cases[i].l1;
+		ntunes = 0;
+		now_ms = 0;
+		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+		retune(&f);
+		mk_net(b, WACN, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mot_regroup(b, P25_MOT_GRG_ADD, 10001, 30514, 30519, 0);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 10001, 1);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK((view(&f).state == P25_FOLLOW_VOICE) == cases[i].want, "patch lockout");
+		p25_follow_end(&f);
+	}
+	mot_regroup(b, P25_MOT_GRG_DEL, 10001, 30514, 30519, 0);
+	p25_tsbk_parse(b, &m);
+	p25_tsbk_motorola(false);
+}
+
 // Open25: the linger: after a group call's terminator the follower stays on the voice channel for linger_ms; the next
 // transmission there keeps it; silence ends it on the terminator's terms; off (0) leaves at once
 static void testLinger(void)
@@ -1866,6 +2173,75 @@ static void testLinger(void)
 	unit_duid(&f, P25_DUID_TDU);
 	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "no linger: back at the terminator");
 	p25_follow_end(&f);
+}
+
+// Open25 dev17: a voice channel where nothing of the site was heard is skipped a while; another site's units (a
+// co-channel site's NAC) neither keep a call nor end it
+static void testDeadChannel(void)
+{
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .flags = P25_FOLLOW_ALL_GROUPS, .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 0x0002,
+				 .iden = idens };
+	uint8_t b[P25_TSBK_BYTES];
+
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	ntunes = 0;
+	now_ms = 0;
+	cc_alive = true;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).nac == NAC, "held");
+
+	// Followed, and only another site's voice there: lost, and the channel is dead
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "followed");
+	for (int k = 0; k < 8; k++) {
+		run_ms(&f, 180);
+		unit_nac(&f, P25_DUID_LDU1, NAC + 1);
+	}
+	unit_nac(&f, P25_DUID_TDU, NAC + 1);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 1, "a co-channel site's voice does not keep "
+	      "the call, and its terminator does not end it: lost after 1 s");
+	uint16_t follows = view(&f).follows;
+	run_ms(&f, 2000);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 301, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).follows == follows &&
+	      view(&f).refused == P25_REFUSE_DEAD && view(&f).refused_tg == 301, "the dead channel's next grant: skipped");
+
+	// Another channel: followed, and heard
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 302, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 302, "another channel: followed");
+	unit_nac(&f, P25_DUID_LDU1, NAC);
+	unit_nac(&f, P25_DUID_TDU, NAC + 1);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE, "another site's terminator: not ours");
+	unit_nac(&f, P25_DUID_TDU, NAC);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 1, "ours: back");
+
+	// After the dead time, the channel is followed again; a call heard there is lost without killing the channel
+	run_ms(&f, P25_FOLLOW_DEAD_MS);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 303, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 303, "after the dead time: followed again");
+	unit_nac(&f, P25_DUID_LDU1, NAC);
+	run_ms(&f, 1200);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).voice_lost == 2, "voice heard, then lost");
+	run_ms(&f, 1600);
+	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 304, 1);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 304, "a channel heard is not dead");
+	p25_follow_end(&f);
+	cc_alive = false;
 }
 
 // Random input: never a crash, never a tune to nothing
@@ -2588,6 +2964,92 @@ static void testSysidBlocked(void)
 	cc_alive = false;
 }
 
+
+// Open25 (dev25): a visit's memory (a zone scan coming back to a trunked channel): the control channel that answered is
+// hunted first, and taken on its first block of the NAC without the identity wait while the memory is recent
+static void testFollowMemory(void)
+{
+	static const uint16_t groups[] = { 200 };
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 }, { .hz = HZ_CC2, .site = 4 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ngroups = 1, .groups = groups, .ncc = 2, .cc = cc };
+	uint8_t b[P25_TSBK_BYTES];
+	p25_follow_mem_t m, m2;
+
+	// The first visit: the second control channel answers (after the first's dwell, with its identity)
+	ntunes = 0;
+	now_ms = 5000;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	run_ms(&f, P25_FOLLOW_DWELL_MS + 20);
+	CHECK(ntunes == 2 && tunes[1].hz == HZ_CC2, "first visit: hunted to the second");
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1, "first visit: held the second");
+	p25_follow_memory(&f, &m, now_ms);
+	CHECK(m.good == 1 && m.nac == NAC && m.t == now_ms, "memory: the second, its NAC: good %u nac %x", m.good, m.nac);
+	p25_follow_end(&f);
+
+	// The next visit: the second is tuned first, and an RFSS status (no WACN: the identity would be waited for) takes it
+	now_ms += 8000;
+	cfg.mem = &m;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC2, "next visit: the remembered one first");
+	retune(&f);
+	mk_rfss(b, P25_TSBK_RFSS, SYSID, 4, 0x1004);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).cc == 1, "next visit: taken without the identity wait");
+	// Nothing new learned keeps the memory; a visit that held nothing keeps the last one too
+	p25_follow_memory(&f, &m2, now_ms);
+	CHECK(m2.good == 1 && m2.nac == NAC, "memory again");
+	p25_follow_end(&f);
+
+	// An old memory still orders the hunt, but the identity is waited for
+	now_ms += P25_FOLLOW_MEM_MS + 1000;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC2, "old memory: still first");
+	retune(&f);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "old memory: the identity is waited for");
+	p25_follow_end(&f);
+
+	// Another NAC on the remembered channel isn't trusted
+	now_ms += 1000;
+	m.t = now_ms;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	p25_follow_tsbk(&f, b, 0x111, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "another NAC: not taken");
+	p25_follow_end(&f);
+
+	// Open25 (dev27): a visit where nothing answered keeps where its hunt got to: the next visit starts at the next
+	// candidate (not the top of the list), and doesn't trust it
+	cfg.mem = NULL;
+	now_ms += 1000;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	retune(&f);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT && view(&f).cc == 0, "unanswered visit: on the first");
+	p25_follow_memory(&f, &m, now_ms);
+	CHECK(m.good == 1 && m.nac == 0 && m.t, "unanswered visit: the next candidate kept, not verified");
+	p25_follow_end(&f);
+	cfg.mem = &m;
+	ntunes = 0;
+	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+	CHECK(ntunes == 1 && tunes[0].hz == HZ_CC2, "next visit: carries on with the second");
+	retune(&f);
+	mk_rfss(b, P25_TSBK_RFSS, SYSID, 4, 0x1004);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	CHECK(view(&f).state == P25_FOLLOW_HUNT, "next visit: the identity is still waited for");
+	p25_follow_end(&f);
+	cfg.mem = NULL;
+}
+
 int main(void)
 {
 	pulse_init();
@@ -2596,11 +3058,16 @@ int main(void)
 	testBlocks();
 	testChannels();
 	testFollowHand();
+	testFollowMemory();
 	testFollowOptions();
 	testSiteScan();
+	testSiteScanRoamLevel();
 	testMotorolaPatch();
 	testMotorolaRegroup();
+	testMotorolaPatchLimits();
 	testLinger();
+	testDeadChannel();
+	testFollowPhase2();
 	testAccess();
 	testAccessEarlyAnswers();
 	testWacnBlocked();

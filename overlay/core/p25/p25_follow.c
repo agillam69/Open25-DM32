@@ -9,9 +9,9 @@
 #include <string.h>
 
 // It sits in memory the caller places, with the engine; the tightest radio lends both from its vocoder
-// Open25: 528 (upstream 480): the site scan's heard list and times, the linger; this fork builds for the DM-32UV only, whose
-// vocoder lend (radio_p25.c) is checked on its own
-_Static_assert(sizeof(p25_follow_t) <= 528, "the trunking follower grew past its budget");
+// Open25: 544 (upstream 480): the site scan's heard list and times, the linger, the dead voice channel; this fork builds
+// for the DM-32UV only, whose vocoder lend (radio_p25.c) is checked on its own
+_Static_assert(sizeof(p25_follow_t) <= 640, "the trunking follower grew past its budget");
 
 #define IDEN_VALID	0x01
 #define IDEN_PROG	0x02	// programmed: never replaced off air
@@ -25,9 +25,14 @@ enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
 // Why a voice channel is left
 enum { LEAVE_TERM, LEAVE_ENC, LEAVE_OTHER };
 
+// Open25 (dev34): signed. A time stamped after the caller read its now (a Phase 2 voice frame's, while the radio
+// task polled the tap before its tick) has just happened: unsigned, it read as ~49 days, and every Phase 2 call
+// was left as voice lost at its first voice frame
 static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
 {
-	return (uint32_t)(now - since) >= ms;
+	int32_t d = (int32_t)(now - since);
+
+	return d >= 0 && (uint32_t)d >= ms;
 }
 
 static void count(uint16_t *c)
@@ -251,32 +256,89 @@ static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
 static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
 
 // ── Following ──
+// Open25 (dev25): a talk group locked out by the user
+static bool locked_out(const p25_follow_cfg_t *c, uint16_t tg)
+{
+	for (uint8_t i = 0; c->lockout && i < c->nlockout; i++)
+		if (c->lockout[i] == tg)
+			return true;
+	return false;
+}
+
+static bool in_list(const p25_follow_cfg_t *c, uint16_t tg)
+{
+	if (tg == c->talk_group)
+		return true;
+	for (uint8_t i = 0; i < c->ngroups; i++)
+		if (c->groups[i] == tg)
+			return true;
+	return false;
+}
+
+// Open25: what a Motorola supergroup carries (a patch: the grant names the supergroup). dev36: a member locked out
+// doesn't count, so a patch is followed for the others it carries, and not at all when every one is locked out
+enum { PATCH_LISTED = 1, PATCH_HELD = 2, PATCH_ALL_LOCKED = 4 };
+static uint8_t patch_has(const p25_follow_cfg_t *c, uint16_t sg, uint16_t held)
+{
+	uint16_t mem[P25_MOT_MEMBERS];
+	uint8_t n = p25_tsbk_patch_members(sg, mem);
+	uint8_t r = n ? PATCH_ALL_LOCKED : 0;
+
+	for (uint8_t k = 0; k < n; k++) {
+		if (locked_out(c, mem[k]))
+			continue;
+		r &= (uint8_t)~PATCH_ALL_LOCKED;
+		if (in_list(c, mem[k]))
+			r |= PATCH_LISTED;
+		if (mem[k] == held)
+			r |= PATCH_HELD;
+	}
+	return r;
+}
+
+// Open25: tg is the channel's own: its talk group, one of its RX group list, or a Motorola patch carrying one of them
+// (not just any group, as Follow all takes)
+static bool group_listed(const p25_follow_t *f, uint16_t tg)
+{
+	return tg && (in_list(f->cfg, tg) || (patch_has(f->cfg, tg, 0) & PATCH_LISTED));
+}
+
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
 
 	if (!tg)
 		return false;
+	if (locked_out(c, tg))
+		return false;
+	// Open25 (dev25): the held talk group, or a Motorola supergroup carrying it
+	uint16_t held = c->hold_only ? *c->hold_only : 0;
+
+	if (held)
+		return tg == held || (patch_has(c, tg, held) & PATCH_HELD);
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return tg == f->hold_tg;
-	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group)
+	if (in_list(c, tg))
 		return true;
-	for (uint8_t i = 0; i < c->ngroups; i++)
-		if (c->groups[i] == tg)
-			return true;
-	// Open25: a Motorola supergroup that carries one of ours (a patch: the grant names the supergroup)
-	uint16_t mem[P25_MOT_MEMBERS];
-	uint8_t n = p25_tsbk_patch_members(tg, mem);
+	uint8_t has = patch_has(c, tg, 0);
 
-	for (uint8_t k = 0; k < n; k++) {
-		if (mem[k] == c->talk_group)
-			return true;
-		for (uint8_t i = 0; i < c->ngroups; i++)
-			if (c->groups[i] == mem[k])
-				return true;
-	}
-	return false;
+	if (c->flags & P25_FOLLOW_ALL_GROUPS)
+		return !(has & PATCH_ALL_LOCKED);
+	return (has & PATCH_LISTED) != 0;
 }
+
+// The voice-lost time: the cfg's (or the default); Open25 (dev22): on a two-slot channel not yet heard, at least
+// P25_FOLLOW_P2_LOCK_MS, the Phase 2 receiver's time to lock, train and find its slot after the retune
+static uint32_t lost_ms(const p25_follow_t *f)
+{
+	uint32_t ms = f->cfg->voice_lost_ms ? f->cfg->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS;
+
+	if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE && !f->voiced && ms < P25_FOLLOW_P2_LOCK_MS)
+		ms = P25_FOLLOW_P2_LOCK_MS;
+	return ms;
+}
+
+static void site_useful(p25_follow_t *f, uint32_t now);	// Open25 (dev23), below
 
 static void refuse(p25_follow_t *f, uint8_t why, uint16_t tg)
 {
@@ -311,6 +373,12 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 			f->t_left = now;
 		return false;
 	}
+	// Open25: a voice channel this site's signal did not reach a moment ago (a co-channel site covers it, or it is too
+	// weak here): its grants are skipped for a while instead of leaving the control channel for nothing again
+	if (f->dead_ch && ch == f->dead_ch && !elapsed(now, f->t_dead, P25_FOLLOW_DEAD_MS)) {
+		refuse(f, P25_REFUSE_DEAD, tg);
+		return false;
+	}
 	if (has_svc && (svc & P25_SVC_PROTECTED) && (c->flags & P25_FOLLOW_SKIP_ENC)) {
 		count(&f->view.enc_skip);
 		refuse(f, P25_REFUSE_ENC, tg);
@@ -325,10 +393,28 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 		refuse(f, P25_REFUSE_NO_IDEN, tg);
 		return false;
 	}
+	f->view.voice_slot = P25_FOLLOW_SLOT_NONE;
+	f->view.voice_slots = 1;
 	if (i->flags & IDEN_TDMA) {
 		count(&f->view.tdma);
-		refuse(f, P25_REFUSE_TDMA, tg);
-		return false;
+		if (!(c->flags & P25_FOLLOW_PHASE2) || i->slots < 2) {
+			refuse(f, P25_REFUSE_TDMA, tg);
+			return false;
+		}
+		// Open25 (dev21): Phase 2 only for the channel's own talk groups (its talk group or RX group list), never
+		// through Follow all: a two-slot call that can't be heard costs the Phase 1 calls meanwhile
+		if (!unit && !group_listed(f, tg)) {
+			refuse(f, P25_REFUSE_TDMA, tg);
+			return false;
+		}
+		// ... and a talk group whose Phase 2 call gave nothing here a moment ago is left alone for a while
+		if (!unit && tg == f->p2_dead_tg && !elapsed(now, f->t_p2_dead, P25_FOLLOW_P2_DEAD_MS)) {
+			refuse(f, P25_REFUSE_DEAD, tg);
+			return false;
+		}
+		// The channel number names the logical channel: its carrier (chan_hz) and its slot on it
+		f->view.voice_slot = (uint8_t)((ch & 0xFFFu) % i->slots);
+		f->view.voice_slots = i->slots;
 	}
 	f->view.state = P25_FOLLOW_VOICE;
 	f->view.voice_hz = hz;
@@ -339,7 +425,10 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
 	f->view.src = src;
 	f->left_ch = ch;
 	f->t_call = f->t_good = now;
+	f->voiced = f->foreign = false;
 	count(&f->view.follows);
+	if (!unit)
+		site_useful(f, now);	// dev23: this site carries the channel's calls
 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
 	return true;
 }
@@ -683,6 +772,8 @@ static bool acc_grant(p25_follow_t *f, uint8_t op, const p25_grant_t *g, uint32_
 	f->view.req = P25_REQ_TALK;
 	f->view.state = P25_FOLLOW_VOICE;
 	f->view.voice_hz = rx;
+	f->view.voice_slot = P25_FOLLOW_SLOT_NONE;	// ours: an FDMA channel (TDMA grants are refused above)
+	f->view.voice_slots = 1;
 	f->view.talk_hz = tx;
 	f->view.unit_call = false;
 	f->view.enc = false;
@@ -701,6 +792,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	const p25_follow_cfg_t *c = f->cfg;
 	uint8_t st = f->view.state;
 	p25_tsbk_t m;
+
+	if (st == P25_FOLLOW_CONTROL)
+		p25_tsbk_patch_heard(now);
 	bool known = p25_tsbk_parse(blk, &m);
 
 	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL)
@@ -733,6 +827,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 			}
 			f->have_id = true;
 		}
+		// Open25 (dev25): the control channel a visit moments ago verified, on the same NAC, needs no identity wait
+		if (need && !f->have_id && f->trust != 0xFF && f->view.cc == f->trust && nac == f->trust_nac)
+			f->have_id = true;
 		if (need && !f->have_id) {
 			if (f->phase == PH_DWELL) {
 				f->phase = PH_IDENT;
@@ -822,6 +919,8 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 	f->view.wacn = UINT32_MAX;
 	f->view.sysid = UINT16_MAX;
 	f->view.rfss = f->view.site = 0xFF;
+	f->view.voice_slot = P25_FOLLOW_SLOT_NONE;
+	f->view.voice_slots = 1;
 	for (uint8_t n = 0; cfg->iden && n < P25_FOLLOW_IDENS; n++) {
 		const p25_follow_iden_t *p = &cfg->iden[n];
 		p25_follow_iden_e *i = &f->iden[n];
@@ -856,9 +955,51 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
 		f->view.reg = P25_REG_BLOCKED;
 	}
 	f->view.deny_svc = 0xFF;
+	f->trust = 0xFF;
+	// Open25 (dev25): a last visit's memory: its control channel hunted first (and trusted while recent), its good sites
+	if (cfg->mem && cfg->mem->t) {
+		const p25_follow_mem_t *m = cfg->mem;
+
+		if (m->good < cc_count(f)) {
+			f->good = m->good;
+			if (m->nac && !elapsed(now, m->t, P25_FOLLOW_MEM_MS)) {
+				f->trust = m->good;
+				f->trust_nac = m->nac;
+			}
+		}
+		for (uint8_t k = 0; k < P25_FOLLOW_GOOD_SITES; k++) {
+			f->good_sites[k].hz = m->sites[k].hz;
+			f->good_sites[k].t = m->sites[k].t;
+		}
+	}
 	f->seq = 1;
 	hunt_start(f, now);
 	f->seq = 2;
+}
+
+void p25_follow_memory(const p25_follow_t *f, p25_follow_mem_t *out, uint32_t now)
+{
+	memset(out, 0, sizeof *out);
+	out->good = 0xFF;
+	for (uint8_t k = 0; k < P25_FOLLOW_GOOD_SITES; k++) {
+		out->sites[k].hz = f->good_sites[k].hz;
+		out->sites[k].t = f->good_sites[k].t;
+	}
+	// Only a control channel that answered on this visit (or a trusted one carried over): its NAC is the view's
+	if (f->good < cc_count(f) && f->view.state != P25_FOLLOW_OFF && f->view.nac) {
+		out->good = f->good;
+		out->nac = f->view.nac;
+		out->t = now ? now : 1u;
+	} else if (f->cfg->mem && f->cfg->mem->t && f->cfg->mem->nac) {
+		*out = *f->cfg->mem;	// nothing new learned: the last verified one stands
+	} else {
+		// Open25 (dev27): nothing answered on this visit: where its hunt got to (the next candidate), so the next
+		// visit carries on down the list instead of from the top. Not verified (NAC 0): it orders the hunt only
+		uint8_t n = cc_count(f);
+
+		out->good = n && f->view.cc < n ? (uint8_t)((f->view.cc + 1u) % n) : 0xFF;
+		out->t = now ? now : 1u;
+	}
 }
 
 void p25_follow_end(p25_follow_t *f)
@@ -902,6 +1043,10 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	// as it does here
 	if (p25_unit_sys_no_tx(u))
 		sys_block(f);
+	// Open25: on a voice channel, a unit of a NAC other than the control channel's is a co-channel site's (another
+	// site of the system reusing the frequency, heard over a weak one): it neither keeps the call nor ends it
+	if (f->view.state == P25_FOLLOW_VOICE)
+		f->foreign = f->view.nac != P25_NAC_ANY && u->nac != P25_NAC_ANY && u->nac != f->view.nac;
 	switch (u->duid) {
 	case P25_DUID_TSDU: {
 		uint8_t n = u->nsyms <= p25_blocks_syms(1) ? 1 : u->nsyms <= p25_blocks_syms(2) ? 2 : 3;
@@ -950,15 +1095,16 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 	case P25_DUID_HDU:
 	case P25_DUID_LDU1:
 	case P25_DUID_LDU2:
-		if (f->view.state == P25_FOLLOW_VOICE) {
+		if (f->view.state == P25_FOLLOW_VOICE && !f->foreign) {
 			f->t_good = now;
+			f->voiced = true;
 			f->linger = false;	// the next transmission, on the same channel: heard from its start
 		}
 		break;
 	case P25_DUID_TDU:
 	case P25_DUID_TDULC:
-		// (on our own voice channel the caller ends it: p25_follow_talk_end)
-		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK) {
+		// (on our own voice channel the caller ends it: p25_follow_talk_end). Another site's terminator is not ours
+		if (f->view.state == P25_FOLLOW_VOICE && f->view.req != P25_REQ_TALK && !f->foreign) {
 			if (f->cfg->linger_ms && !f->view.unit_call) {
 				if (!f->linger) {
 					f->linger = true;
@@ -977,7 +1123,7 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 
 void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 {
-	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK)
+	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK || f->foreign)
 		return;
 	view_begin(f);
 	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call && c->lc.tgid != f->view.tg) {
@@ -1000,15 +1146,51 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
 // ── Open25 site scan (receive only): idle on a site for P25_FOLLOW_SITE_DWELL_MS, move to the next control channel
 // heard, and now and then try one not heard yet. A move that finds nothing goes back to the last good one (hunt_try's
 // backoff), not a whole hunt. Not while a talk group hold runs, nor with the transmit side on
+// Open25 (dev23): the good-site entry of control channel hz, -1 none
+static int good_site(const p25_follow_t *f, uint32_t hz)
+{
+	for (int k = 0; hz && k < P25_FOLLOW_GOOD_SITES; k++)
+		if (f->good_sites[k].hz == hz && f->good_sites[k].t)
+			return k;
+	return -1;
+}
+
+// A call wanted here was followed: the control channel held is a good site (its entry, else the oldest one's place)
+static void site_useful(p25_follow_t *f, uint32_t now)
+{
+	uint32_t hz = f->view.cc_hz;
+	int k = good_site(f, hz);
+
+	if (!hz)
+		return;
+	if (k < 0) {
+		k = 0;
+		for (int i = 1; i < P25_FOLLOW_GOOD_SITES; i++)
+			if (!f->good_sites[i].t || (f->good_sites[k].t && f->good_sites[i].t - f->good_sites[k].t > 0x80000000u))
+				k = i;	// an empty place, else the one followed longest ago
+	}
+	f->good_sites[k].hz = hz;
+	f->good_sites[k].t = now ? now : 1u;
+}
+
 static bool site_due(const p25_follow_t *f, uint32_t now)
 {
 	const p25_follow_cfg_t *c = f->cfg;
+	uint32_t dwell = P25_FOLLOW_SITE_DWELL_MS;
+	int k;
 
 	if (!(c->flags & P25_FOLLOW_SITE_SCAN) || tx_on(f) || cc_count(f) < 2)
 		return false;
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return false;
-	return elapsed(now, f->t_site, P25_FOLLOW_SITE_DWELL_MS);
+	// dev23: a site that gave a call lately is kept; one that gave one in the last minutes gets a longer look
+	if ((k = good_site(f, f->view.cc_hz)) >= 0) {
+		if (!elapsed(now, f->good_sites[k].t, P25_FOLLOW_SITE_KEEP_MS))
+			return false;
+		if (!elapsed(now, f->good_sites[k].t, P25_FOLLOW_SITE_GOOD_MS))
+			dwell = P25_FOLLOW_SITE_GOOD_DWELL_MS;
+	}
+	return elapsed(now, f->t_site, dwell);
 }
 
 static void site_next(p25_follow_t *f, uint32_t now)
@@ -1018,7 +1200,28 @@ static void site_next(p25_follow_t *f, uint32_t now)
 
 	bool explore = ++f->scan_n % P25_FOLLOW_SITE_EXPLORE == 0;
 
-	if (!explore) {
+	// dev23: from a site that isn't good, back to the good site that gave a call last (one that answered before)
+	int g = good_site(f, here);
+	if (g < 0 || elapsed(now, f->good_sites[g].t, P25_FOLLOW_SITE_GOOD_MS)) {
+		uint32_t best_t = 0;
+		for (int k = 0; k < P25_FOLLOW_GOOD_SITES; k++) {
+			uint32_t hz = f->good_sites[k].hz, t = f->good_sites[k].t;
+
+			if (!t || hz == here || elapsed(now, t, P25_FOLLOW_SITE_GOOD_MS) || (best_t && t - best_t > 0x80000000u))
+				continue;
+			for (uint8_t i = 0; i < n; i++) {
+				if (heard(f, i) && cc_hz(f, i) == hz) {
+					pick = i;
+					best_t = t;
+					break;
+				}
+			}
+		}
+		if (pick != 0xFF)
+			explore = false;
+	}
+
+	if (!explore && pick == 0xFF) {
 		for (uint8_t k = 1; k < n && pick == 0xFF; k++) {
 			uint8_t i = (uint8_t)((cur + k) % n);
 			uint32_t hz = cc_hz(f, i);
@@ -1050,6 +1253,55 @@ static void site_next(p25_follow_t *f, uint32_t now)
 	f->tried = (uint8_t)(n - 1);	// this candidate only: failing it, hunt_try goes back to the last good one
 	f->probe = true;
 	hunt_try(f, now);
+}
+
+// ── Phase 2 voice channels (the caller's receiver, docs/p25-phase2.md 4) ──
+static bool on_p2(const p25_follow_t *f)
+{
+	return !f->tuning && f->view.state == P25_FOLLOW_VOICE && f->view.voice_slot != P25_FOLLOW_SLOT_NONE &&
+	       f->view.req != P25_REQ_TALK;
+}
+
+void p25_follow_p2_alive(p25_follow_t *f, uint32_t now)
+{
+	if (!on_p2(f))
+		return;
+	view_begin(f);
+	f->t_good = now;
+	f->voiced = true;	// Open25: the site's Phase 2 heard on our slot: not a dead channel (P25_FOLLOW_DEAD_MS)
+	view_end(f);
+}
+
+void p25_follow_p2_ptt(p25_follow_t *f, bool clear, uint32_t src, uint16_t group, uint32_t now)
+{
+	if (!on_p2(f))
+		return;
+	view_begin(f);
+	f->t_good = now;
+	f->voiced = true;
+	if (!f->view.unit_call && group && group != f->view.tg) {
+		count(&f->view.wrong_call);
+		leave(f, LEAVE_OTHER, now);
+	} else if (!clear) {
+		f->view.enc = true;
+		if (f->cfg->flags & P25_FOLLOW_SKIP_ENC) {
+			count(&f->view.enc_skip);
+			refuse(f, P25_REFUSE_ENC, f->view.tg);
+			leave(f, LEAVE_ENC, now);
+		}
+	} else if (src && src != f->view.src) {
+		f->view.src = src;	// Open25 (dev35): each new talker of the call, not only the first
+	}
+	view_end(f);
+}
+
+void p25_follow_p2_end(p25_follow_t *f, uint32_t now)
+{
+	if (!on_p2(f))
+		return;
+	view_begin(f);
+	leave(f, LEAVE_TERM, now);
+	view_end(f);
 }
 
 void p25_follow_tick(p25_follow_t *f, uint32_t now)
@@ -1097,8 +1349,17 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
 		} else if (f->linger) {
 			if (elapsed(now, f->t_linger, c->linger_ms))
 				leave(f, LEAVE_TERM, now);
-		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
+		} else if (elapsed(now, f->t_good, lost_ms(f))) {
 			count(&f->view.voice_lost);
+			if (!f->voiced && !f->view.unit_call) {
+				if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE) {
+					f->p2_dead_tg = f->view.tg;	// Phase 2: the talk group rests, not the carrier
+					f->t_p2_dead = now;
+				} else {
+					f->dead_ch = f->left_ch;
+					f->t_dead = now;
+				}
+			}
 			leave(f, LEAVE_OTHER, now);
 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {
 			leave(f, LEAVE_OTHER, now);
@@ -1120,7 +1381,7 @@ void p25_follow_view(const p25_follow_t *f, p25_follow_view_t *out)
 	} while ((seq & 1) || seq != f->seq);
 }
 
-uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint8_t flags)
+uint8_t p25_follow_can_talk(const p25_follow_view_t *v, uint16_t flags)
 {
 	if (!(flags & P25_FOLLOW_TX) || v->reg == P25_REG_NO_TX)
 		return P25_TALK_OFF;
@@ -1170,3 +1431,16 @@ void p25_follow_talk_end(p25_follow_t *f, uint32_t now)
 }
 
 #endif
+
+// Open25 (dev32): the control channel's level for site scan: while it stays at or above cfg.roam_dbm the site's dwell
+// starts again, so the radio moves only after the dwell spent weak (a strong site is kept, a weak one left)
+void p25_follow_level(p25_follow_t *f, int16_t dbm, uint32_t now)
+{
+	if (f->tuning || f->view.state != P25_FOLLOW_CONTROL || dbm == 0) {
+		f->level_dbm = 0;
+		return;
+	}
+	f->level_dbm = f->level_dbm != 0 ? (int16_t)((3 * f->level_dbm + dbm) / 4) : dbm;
+	if (f->cfg->roam_dbm != 0 && f->level_dbm >= f->cfg->roam_dbm)
+		f->t_site = now;
+}

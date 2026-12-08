@@ -74,6 +74,10 @@ typedef struct {
 	uint32_t src;		// the caller's unit ID, 0 not known yet
 	uint32_t dst;		// the talk group or the unit called
 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
+	// Open25: the last talk group (or unit) and caller heard, with their names from the codeplug contacts and the
+	// ID database ("" none), for the screen. The radio task fills them (radio_sm); radio_p25_poll keeps them
+	uint32_t named_dst, named_src;
+	char dst_name[17], src_name[17];	// CODEPLUG_NAME_LEN + 1
 } radio_p25_view_t;
 
 // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
@@ -82,6 +86,8 @@ typedef struct {
 	uint32_t units, voice, voice_bad, voice_bits, lc_fail, es_fail;	// the call layer's (p25_call_stats_t)
 	uint32_t rx_chunks, tx_underruns, tx_syms;			// the session's
 	uint32_t begins, begin_fails;	// engine starts, and the ones the provider refused (no provider, no fit)
+	uint32_t begin_ms, begin_ms_max;	// Open25 (dev26): how long the last start took (the radio task's), and the longest
+	uint32_t scan_groups;		// Open25 (dev28): the talk groups the follower listens for (a scan's system stop: all)
 	uint32_t mem_lent;		// starts that ran in memory lent by the vocoder
 	// A trunked channel's: retunes the follower asked, the ones to a frequency the radio can't receive, units and
 	// calls the follower missed because the radio task was inside it
@@ -105,6 +111,28 @@ typedef struct {
 	p25_follow_view_t v;
 } radio_p25_trunk_view_t;
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
+// Open25 (dev25): talk group lockout and hold for the trunked channels (any task; RAM until the radio is off). Lockout:
+// never followed, Follow all included; false when the list is full. Hold: only that talk group (or a patch carrying it)
+// is followed, 0 none. Last: the group call followed now or last (0 none)
+#define RADIO_P25_LOCKOUTS	16
+bool radio_p25_tg_lockout(uint16_t tg, bool on);
+bool radio_p25_tg_locked(uint16_t tg);
+void radio_p25_tg_clear_lockouts(void);
+uint8_t radio_p25_tg_lockouts(uint16_t out[RADIO_P25_LOCKOUTS]);
+void radio_p25_tg_hold(uint16_t tg);
+uint16_t radio_p25_tg_held(void);
+uint16_t radio_p25_tg_last(void);
+
+// Open25 (dev28): a zone scan stops once per trunked system (the first of its channels in the zone, for up to
+// RADIO_P25_SCAN_SYSTEMS systems), and that stop's follower listens for the talk groups of all the system's channels
+// scanned (found on air with dev27: six channels of one system each restarted the follower, about 1.9 s, then listened
+// about 4.7 s for their own groups only, and no call was followed in 8 minutes). Reset at a zone scan's start and end;
+// add (radio task) puts channel number's talk groups into its system's set, and into the follower at once when it runs
+// that system. The groups followed now: radio_p25_stats' scan_groups
+#define RADIO_P25_SCAN_SYSTEMS	2
+#define RADIO_P25_SCAN_GROUPS	128	// dev29: 64 cut off on air (six MMR lists hold 117)
+void radio_p25_scan_reset(void);
+void radio_p25_scan_add(uint16_t number, const channel_t *ch);
 
 // Transmitting on a trunked channel (radio task; docs/spec/p25-trunking.md 7). The follower's transmit side is on
 bool radio_p25_trunk_tx(void);
@@ -152,6 +180,7 @@ void radio_p25_retuned(void);
 void radio_p25_apply(const channel_t *ch, uint16_t number, uint32_t own_id);
 // Every tick: the voice stream, the view and the counters. True when the view changed
 bool radio_p25_poll(radio_p25_view_t *v);
+void radio_p25_level(int16_t dbm, int16_t radio_roam_dbm);	// Open25 (dev32): radio task, each status poll
 
 // Transmit, as p25_engine.h
 bool radio_p25_tx_prepare(void);
@@ -163,6 +192,48 @@ void radio_p25_tx_clear(void);
 
 void radio_p25_stats(radio_p25_stats_t *out);
 void radio_p25_reset_stats(void);
+#if CONFIG_P25_PHASE2
+#include "radio/radio_tap_diag.h"
+// Phase 2 voice channels (docs/p25-phase2.md): visits, the receiver's and the call's counters (core/p25/p25p2_rx.h,
+// p25p2_call.h), and the frames played
+typedef struct {
+	bool on;			// on a two-slot voice channel now
+	bool voice;			// ... a call playing
+	uint8_t slot;			// the last visit's slot
+	uint32_t wacn;			// ... and the scrambling's seed it used
+	uint16_t sysid, nac;
+	uint32_t voice_hz;		// ... its carrier
+	uint16_t tg;			// ... its talk group (0: a unit to unit call)
+	uint32_t starts, tap_fail, engine_fail;
+	uint32_t samples, syncs, slots, sf_known, isch_bad, lost, shifts;
+	uint32_t ours, duid_bad, v4, v2, frames, enc_frames, mac_ok, mac_rs, mac_crc, ptt, end, idle;
+	uint32_t calls, played, drops;	// calls and frames handed to the voice path; frames dropped (its queue full)
+	// Open25 (dev31): the stall watch. Stalls: visits whose samples stopped for P2_STALL_MS; rearms: copy set-ups
+	// written again, rearm_ok: ... after which samples came; gap_max: the longest wait between two polls (ms)
+	uint32_t stalls, rearms, rearm_ok, gap_max;
+	// The last visit that stalled: ms from its start to the stall and to its first voice frame (0: none), the
+	// tap's halves at that first voice, and the tap with the chip's registers at the start and at the stall
+	uint32_t stall_ms, voice_ms, voice_halves;
+	radio_tap_diag_t at_start, at_stall;
+} radio_p25_p2_stats_t;
+void radio_p25_p2_stats(radio_p25_p2_stats_t *out);
+void radio_p25_p2_reset_stats(void);
+// Open25 (dev24): a one-shot capture of the tap's raw samples (8 kHz, as the Phase 2 receiver gets them) from the start
+// of the next two-slot visit, P2_RAW_SAMPLES at most (1.5 s); a visit that ends first keeps what came. Armed and read by
+// the debug link (any task: the samples are read only once DONE)
+#define P2_RAW_SAMPLES	12288u
+enum { P2_RAW_IDLE, P2_RAW_ARMED, P2_RAW_TAKING, P2_RAW_DONE };
+typedef struct {
+	uint8_t state;		// P2_RAW_*
+	uint16_t n;		// samples held
+	uint8_t slot;
+	uint32_t wacn, voice_hz;
+	uint16_t sysid, nac, tg;
+} radio_p25_p2_raw_t;
+void radio_p25_p2_raw_arm(void);
+uint8_t radio_p25_p2_raw_info(radio_p25_p2_raw_t *out);
+const int16_t *radio_p25_p2_raw_samples(void);	// NULL until DONE
+#endif
 
 // The transmit side above as radio_sm.c drives every air-framed mode
 extern const radio_air_ops_t radio_p25_air;

@@ -87,6 +87,7 @@ typedef struct {
 	uint32_t tx_underruns;	// ... of those, idle for want of a chunk mid-transmission
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
+	uint32_t rearms;	// Open25 (dev31): copy set-ups written again by the Phase 2 stall watch
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc7000_air_stats_t;
@@ -171,6 +172,16 @@ void hrc7000_air_init(hrc7000_air_t *a, hrc7000_t *dev, const hrc7000_dmr_ops_t 
 bool hrc7000_air_tap_start(hrc7000_air_t *a);
 uint16_t hrc7000_air_tap_read(hrc7000_air_t *a, int16_t *buf, uint16_t max);
 uint32_t hrc7000_air_tap_time(const hrc7000_air_t *a);	// the next sample rx_read gives
+// Open25 (dev31): the tap's state for the Phase 2 stall watch: its counters and the chip's registers that decide
+// whether copy halves come (WORK_MODE, SYS_INTERP_MASK/LIST, AUDIO_CONTROL, FM_ADDR_SW, LAYER2_CONTROL)
+typedef struct {
+	uint32_t halves, overruns, no_half, sys_ints, sys_stuck, rearms;
+	uint8_t tap, copy, suspended;
+	uint32_t mode, mask, list, audio, sw, l2;
+} hrc7000_air_tap_diag_t;
+void hrc7000_air_tap_diag(hrc7000_air_t *a, hrc7000_air_tap_diag_t *d);
+// ... and the copy set-up written again while the tap is on and the chip in DMR (not suspended): false when not
+bool hrc7000_air_tap_rearm(hrc7000_air_t *a);
 // The copy set-up undone: the chip back in DMR receive (WORK_MODE through FM to DMR, the mask and band bits as they
 // were). The board restarts the slot engine after it
 void hrc7000_air_tap_stop(hrc7000_air_t *a);

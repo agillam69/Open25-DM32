@@ -30,6 +30,19 @@ RXL_DATA = 0xAD6A0
 
 # ── the settings area ──
 AREA, CONT, SECTOR, HDR = 0xE000, 0xF000, 0x1000, 16
+
+# Side keys (firmware core/input/keyassign.h): the open-firmware codeplug's ten quick-key slots at EEPROM 0x7524, ten
+# u16 LE. Slot 0 the marker (layout 2), slot 1 + role: the press function in the low byte, the long press in the high.
+# DM-32UV roles: its side keys SK1, SK2, then the arrow keys P1 (left) and P2 (right), which act on Home only.
+QUICK_KEYS, KEYASSIGN_MARKER = 0x7524, 0x4B02
+KEY_ROLES = ("SK1", "SK2", "P1", "P2")
+# The functions offered (stored values: append only in the firmware). Listen only: the transmit ones (Talk target,
+# Emergency, Tone burst, Call back) are left out
+KEY_FNS = {0: "Default", 1: "Nothing", 2: "Monitor", 4: "Power level", 5: "Next zone", 6: "Prev zone", 7: "Scan",
+           11: "Key lock", 13: "Home zone", 14: "Copy to VFO", 15: "Dual watch", 16: "A/B", 17: "VFO/Channel",
+           19: "TG name / number", 20: "Lock out TG", 21: "Hold TG"}
+KEY_PRESS_ONLY = {2}        # Monitor needs the key held: a press only
+KEY_NOT_HOME = {2}          # ... and never on an arrow key
 ROOM = SECTOR - HDR
 K_SYS, K_ENT, K_SEC, K_TAG = 0x0100, 0x0200, 0x0300, 0x0400
 ENTRY_KEYS = 256
@@ -38,6 +51,10 @@ KIND_NAMES = {2: "P25 conv", 3: "P25 trunk", 4: "NXDN", 1: "DMR trunk"}
 SYS_TYPES = {1: "DMR Tier III", 2: "NXDN", 3: "P25 trunked", 4: "P25"}
 CLS_CHANNEL, CLS_SITE, CLS_PLAN = 0, 1, 2
 KIND_P25_TRUNK = 3
+KIND_P25_CONV = 2
+KIND_DMR_TRUNK = 1
+# DMR Tier III system options (dmr-trunking-codeplug.md 1)
+T3_ALL_CALLS, T3_EMERGENCY, T3_ALL_GROUPS, T3_LEARN, T3_PRIVATE = 0x0002, 0x0004, 0x0008, 0x0010, 0x0020
 TAG_TX, TAG_BASE_OWN, TAG_FALLBACK = 0x01, 0x02, 0x04
 FOLLOW_ALL = 0x01
 OPT_SKIP_ENC, OPT_PLAN_ONLY, OPT_NO_REG, OPT_SITE_SCAN, OPT_MOTOROLA, OPT_LINGER = 0x01, 0x02, 0x04, 0x08, 0x10, 0x20
@@ -157,6 +174,25 @@ class System:
         s.options, s.hold_s, s.roam_dbm, s.tail = OPT_SKIP_ENC, 2, 0, b""
         return s
 
+    @classmethod
+    def new_t3(cls, n, name, cc=1, options=T3_LEARN | T3_ALL_GROUPS | T3_EMERGENCY):
+        """A DMR Tier III system (dmr-trunking-codeplug.md 1), listen only: by default the identity learned from the
+        first control channel heard, every talk group's grant followed, the plan learned from the control channel"""
+        if not 0 <= cc <= 15:
+            raise CodeplugError("color code 0-15")
+        s = cls(n, bytes([KIND_DMR_TRUNK, 0, 0, 4]) + bytes(24))
+        s.name = name
+        s.raw_block = struct.pack("<BHBBHBIHBBIbBB", 2, 0, 1, cc, options & 0x17FE, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        return s
+
+    def t3_fields(self):
+        """A Tier III block's (model, net, category, color code, options, roam dBm), None for another type"""
+        b = bytes(self.raw_block) + bytes(max(0, 23 - len(self.raw_block)))
+        if self.type != KIND_DMR_TRUNK:
+            return None
+        model, net, cat, cc, opts = struct.unpack_from("<BHBBH", b, 0)
+        return model, net, cat, cc, opts, struct.unpack_from("<b", b, 20)[0]
+
     @property
     def listen_only(self):
         return not self.flags & SYS_TX
@@ -209,6 +245,12 @@ class Entry:
         b = bytes(self.body) + bytes(max(0, 18 - len(self.body)))
         base, spacing, off, bw = struct.unpack_from("<IIiI", b, 0)
         return base, spacing, off, bw, b[16], b[17]
+
+    @classmethod
+    def t3_channel(cls, sysn, rx_hz, tx_hz=0, lcn=0, cc=0xFF, control=False):
+        """A Tier III system channel (dmr-trunking-codeplug.md 2): LCN, MS receive and transmit Hz, color code (0xFF
+        the system's); control: hunted as a control channel"""
+        return cls(bytes([sysn, CLS_CHANNEL, 0xFF, 1 if control else 0]) + struct.pack("<HIIB", lcn, rx_hz, tx_hz, cc))
 
     @classmethod
     def plan(cls, sysn, iden, base, spacing, off, bw, tdma=0, slots=0):
@@ -404,6 +446,63 @@ class Codeplug:
         self.dirty = True
         return n
 
+    def add_t3_channel(self, name, sysn, zone=None):
+        """A new DMR Tier III trunked channel on system sysn (dmr-trunking-codeplug.md 4): kind 1, transmit flag clear
+        (follows the system, never transmits), no parameter block. Its number"""
+        n = self.add_trunk_channel(name, sysn, zone=zone)
+        s = self.systems[sysn].t3_fields()
+        if s:
+            self.img[Channel(self, n).addr + 0x2C] = s[3]
+        self._tag(n, KIND_DMR_TRUNK, sysn, 0, [])
+        return n
+
+    def add_fm_channel(self, name, rx_hz, wide=False, zone=None):
+        """A new analog FM channel, receive only (the record cps_client's test channels use: no tones, 12.5 kHz unless
+        wide). Its number"""
+        n = self.free_channel()
+        r = bytearray(CHANNEL_SIZE)
+        r[0:16] = name_bytes(name)
+        r[0x10:0x14] = bcd_freq(rx_hz)
+        r[0x14:0x18] = bcd_freq(rx_hz)
+        r[0x18] = 0                                 # FM
+        r[0x20:0x24] = b"\xff\xff\xff\xff"          # no tones
+        r[0x28] = 0x16
+        r[0x33] = 0x04 | (0x02 if wide else 0)      # receive only; 25 kHz when wide
+        c = Channel(self, n)
+        self.img[c.addr:c.addr + CHANNEL_SIZE] = r
+        self._set_used(n, True)
+        if zone is not None:
+            self.zone_add(zone, n)
+        self.dirty = True
+        return n
+
+    def add_dmr_channel(self, name, rx_hz, cc=1, ts=1, rx_list=0, zone=None):
+        """A new DMR conventional channel, receive only (open-firmware-cps.md 7.3: DMR mode, color code 0-15, timeslot
+        1 / 2, an RX group list or none, no TX contact). With digital monitor on (the Monitor key on a DMR channel; a
+        zone scan started with it on keeps it) every call on the frequency plays: any color code, slot or talk group.
+        Its number"""
+        if not 0 <= cc <= 15 or ts not in (1, 2):
+            raise CodeplugError(f"{name}: color code 0-15 and timeslot 1 or 2")
+        n = self.free_channel()
+        r = bytearray(CHANNEL_SIZE)
+        r[0:16] = name_bytes(name)
+        r[0x10:0x14] = bcd_freq(rx_hz)
+        r[0x14:0x18] = bcd_freq(rx_hz)
+        r[0x18] = 1                                 # DMR
+        r[0x20:0x24] = b"\xff\xff\xff\xff"
+        r[0x28] = 0x16
+        r[0x2B] = rx_list
+        r[0x2C] = cc
+        r[0x31] = 0x40 if ts == 2 else 0
+        r[0x33] = 0x04                              # receive only
+        c = Channel(self, n)
+        self.img[c.addr:c.addr + CHANNEL_SIZE] = r
+        self._set_used(n, True)
+        if zone is not None:
+            self.zone_add(zone, n)
+        self.dirty = True
+        return n
+
     def make_trunked(self, n, sysn, follow_all=True):
         """An existing channel onto system sysn: its record made the receive-only DMR stand-in, a new tag"""
         c = Channel(self, n)
@@ -515,6 +614,54 @@ class Codeplug:
                 return i + 1
         raise CodeplugError("all 76 RX group lists are in use")
 
+    def set_contact(self, i, name, tg, call_type=None):
+        """Contact i (1-based) renamed and renumbered; its call type kept unless given"""
+        a = CONTACT_BASE + (i - 1) * CONTACT_SIZE
+        if not 1 <= i <= CONTACTS_MAX or self.img[a] == 0xFF or self.img[a + 0x14] == 0xFF:
+            raise CodeplugError(f"contact {i} is not in use")
+        t = self.img[a + 0x14] if call_type is None else call_type
+        self.img[a:a + CONTACT_SIZE] = name_bytes(name) + bcd_id(tg) + bytes([t, 0, 0, 0xFF])
+        self.dirty = True
+
+    def contact_refs(self, i):
+        """(channels, RX group lists) that use contact i"""
+        chans = [c.n for c in self.channels() if c.contact == i]
+        lists = [n for n, (_, members) in self.rx_lists().items() if i in members]
+        return chans, lists
+
+    def delete_contact(self, i):
+        """Contact i erased: taken out of every RX group list, and channels that talked to it get none"""
+        chans, lists = self.contact_refs(i)
+        rl = self.rx_lists()
+        for n in lists:
+            self.set_rx_list(n, rl[n][0], [m for m in rl[n][1] if m != i])
+        for n in chans:
+            self.set_channel_contact(n, 0)
+        a = CONTACT_BASE + (i - 1) * CONTACT_SIZE
+        self.img[a:a + CONTACT_SIZE] = b"\xff" * CONTACT_SIZE
+        self.dirty = True
+
+    def set_rx_list(self, n, name, contacts):
+        """RX group list n (1-based) rewritten: its name and members (at most 32 contact indices)"""
+        if not 1 <= n <= 76:
+            raise CodeplugError(f"no RX group list {n}")
+        if len(contacts) > 32:
+            raise CodeplugError("an RX group list holds at most 32 talk groups")
+        a = RXL_DATA + 80 * (n - 1)
+        body = b"".join(c.to_bytes(2, "little") for c in contacts)
+        self.img[a:a + 80] = name_bytes(name) + body + bytes(64 - len(body))
+        self.img[RXL_COUNTS + n - 1] = len(contacts) + 1
+        self.dirty = True
+
+    def delete_rx_list(self, n):
+        """RX group list n erased; channels that used it get none"""
+        for c in self.channels():
+            if c.rx_list == n:
+                self.set_channel_rx_list(c.n, 0)
+        self.img[RXL_DATA + 80 * (n - 1):RXL_DATA + 80 * n] = b"\xff" * 80
+        self.img[RXL_COUNTS + n - 1] = 0
+        self.dirty = True
+
     def set_channel_rx_list(self, n, lst):
         c = Channel(self, n)
         self.img[c.addr + 0x2B] = lst
@@ -570,6 +717,112 @@ class Codeplug:
                 return z
         raise CodeplugError("all 68 zones are in use")
 
+    # ── editing existing zones and channels (console editor, dev44rw) ──
+    def zone_rename(self, slot, name):
+        """Zone slot renamed (16 characters)"""
+        if not any(z == slot for z, _, _ in self.zones()):
+            raise CodeplugError(f"no zone in slot {slot}")
+        base = ZONE_DATA + slot * 0xB0
+        self.img[base:base + 16] = name_bytes(name)
+        self.dirty = True
+
+    def zone_set(self, slot, members):
+        """Zone slot's channels replaced by members (channel numbers, in order, at most 80, each once)"""
+        members = list(dict.fromkeys(int(m) for m in members))
+        if len(members) > 80:
+            raise CodeplugError("a zone holds at most 80 channels")
+        if not any(z == slot for z, _, _ in self.zones()):
+            raise CodeplugError(f"no zone in slot {slot}")
+        for n in members:
+            if not Channel(self, n).used:
+                raise CodeplugError(f"channel {n} is not in use")
+        self._zone_write(slot, members)
+        self.dirty = True
+
+    def zone_delete(self, slot):
+        """Zone slot removed (its channels stay)"""
+        if not any(z == slot for z, _, _ in self.zones()):
+            raise CodeplugError(f"no zone in slot {slot}")
+        if len(self.zones()) <= 1:
+            raise CodeplugError("the radio needs at least one zone")
+        base = ZONE_DATA + slot * 0xB0
+        self.img[base:base + 0xB0] = bytes([0xFF]) * 0xB0
+        self.img[ZONE_BITMAP + slot // 8] &= ~(1 << (slot % 8)) & 0xFF
+        self.dirty = True
+
+    def set_channel_freq(self, n, rx_hz):
+        """Channel n's receive frequency (transmit set the same: receive only)"""
+        c = Channel(self, n)
+        if not c.used:
+            raise CodeplugError(f"channel {n} is not in use")
+        self.img[c.addr + 0x10:c.addr + 0x14] = bcd_freq(rx_hz)
+        self.img[c.addr + 0x14:c.addr + 0x18] = bcd_freq(rx_hz)
+        self.dirty = True
+
+    def move_channel_freq(self, n, rx_hz):
+        """Channel n to a new receive frequency, its transmit shift (a repeater's) kept"""
+        c = Channel(self, n)
+        tx = c.tx_hz - c.rx_hz + rx_hz if c.tx_hz else rx_hz
+        self.set_channel_freq(n, rx_hz)
+        self.img[c.addr + 0x14:c.addr + 0x18] = bcd_freq(tx)
+
+    def channel_wide(self, n):
+        return bool(Channel(self, n).rec[0x33] & 0x02)
+
+    def set_channel_wide(self, n, wide):
+        c = Channel(self, n)
+        self.img[c.addr + 0x33] = (self.img[c.addr + 0x33] & ~0x02 & 0xFF) | (0x02 if wide else 0)
+        self.dirty = True
+
+    def dmr_fields(self, n):
+        """(color code, timeslot) of a DMR conventional channel"""
+        r = Channel(self, n).rec
+        return r[0x2C] & 0x0F, 2 if r[0x31] & 0x40 else 1
+
+    def set_dmr_fields(self, n, cc, ts):
+        if not 0 <= cc <= 15 or ts not in (1, 2):
+            raise CodeplugError("color code 0-15 and timeslot 1 or 2")
+        c = Channel(self, n)
+        self.img[c.addr + 0x2C] = cc
+        self.img[c.addr + 0x31] = (self.img[c.addr + 0x31] & ~0x40 & 0xFF) | (0x40 if ts == 2 else 0)
+        self.dirty = True
+
+    def p25_nac(self, n):
+        """A P25 conventional channel's receive NAC: 0xF7E any, else the stored value (0x293 when the default)"""
+        c = Channel(self, n)
+        t = c.live_tag()
+        if not t or t[0] != KIND_P25_CONV:
+            return None
+        at = c.params_at()
+        b = bytes(t[at:at + 5]) + bytes(5)
+        v = b[1] | b[2] << 8
+        return (v & 0x0FFF) if v & 0x8000 else 0x293
+
+    def add_p25_channel(self, name, rx_hz, nac=0xF7E, zone=None):
+        """A new P25 conventional channel, receive only (p25_codeplug.c p25_conv_save's shape: the DMR stand-in
+        record, a kind 2 tag with no system and no transmit flag). nac 0xF7E: any NAC. Its number"""
+        n = self.add_dmr_channel(name, rx_hz, zone=zone)
+        self._tag(n, KIND_P25_CONV, 0xFF, 0, self._conv_block(nac))
+        return n
+
+    def set_p25_nac(self, n, nac):
+        c = Channel(self, n)
+        t = c.live_tag()
+        if not t or t[0] != KIND_P25_CONV:
+            raise CodeplugError(f"channel {n} is not P25 conventional")
+        at = c.params_at()
+        t = bytearray(t) + bytes(max(0, at + 5 - len(t)))
+        t[at:at + 5] = self._conv_block(nac)
+        self.tags[n] = t
+        self.dirty = True
+
+    @staticmethod
+    def _conv_block(nac):
+        if not 0 <= nac <= 0xFFF:
+            raise CodeplugError("NAC is 3 hex digits (F7E: any)")
+        rx = 0 if nac == 0x293 else (0x8000 | nac)
+        return bytes([0]) + rx.to_bytes(2, "little") + bytes(2)
+
     # ── systems ──
     def new_system(self, name):
         for n in range(255):
@@ -578,6 +831,15 @@ class Codeplug:
                 self.dirty = True
                 return n
         raise CodeplugError("all 255 systems are in use")
+
+    def new_t3_system(self, name, cc=1):
+        """A new DMR Tier III system, listen only (System.new_t3); the radio runs Tier III systems 0-7 only"""
+        for n in range(8):
+            if n not in self.systems:
+                self.systems[n] = System.new_t3(n, name, cc)
+                self.dirty = True
+                return n
+        raise CodeplugError("DMR trunked systems must be numbered 0-7 and those are all in use")
 
     def delete_system(self, n, channels_too=False):
         self.systems.pop(n, None)
@@ -635,6 +897,26 @@ class Codeplug:
             raise CodeplugError(f"the settings need {kv_size(rest) + kv_size(second)} bytes; the two blocks hold "
                                 f"{2 * ROOM}")
         return rest, second
+
+    # ── side keys ──
+    def side_keys(self):
+        """{role name: (press fn, long press fn)}; Default (0) for keys never set or set by another firmware"""
+        slots = struct.unpack_from("<10H", self.img, QUICK_KEYS)
+        out = {}
+        for r, name in enumerate(KEY_ROLES):
+            v = slots[1 + r] if slots[0] == KEYASSIGN_MARKER else 0
+            out[name] = (v & 0xFF if (v & 0xFF) in KEY_FNS else 0, v >> 8 if (v >> 8) in KEY_FNS else 0)
+        return out
+
+    def set_side_key(self, name, press, hold):
+        r = KEY_ROLES.index(name)
+        if press not in KEY_FNS or hold not in KEY_FNS or hold in KEY_PRESS_ONLY or                 (r >= 2 and (press in KEY_NOT_HOME or hold in KEY_NOT_HOME)):
+            raise ValueError(f"{name}: {KEY_FNS.get(press, press)} / {KEY_FNS.get(hold, hold)} not allowed there")
+        slots = list(struct.unpack_from("<10H", self.img, QUICK_KEYS))
+        if slots[0] != KEYASSIGN_MARKER:
+            slots = [KEYASSIGN_MARKER] + [0] * 9     # another firmware's (or never set): every key back to Default
+        slots[1 + r] = press | hold << 8
+        struct.pack_into("<10H", self.img, QUICK_KEYS, *slots)
 
     def usage(self):
         try:

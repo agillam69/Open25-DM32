@@ -28,6 +28,35 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "p25.built=1\np25.on=%u\np25.rx=%u\np25.played=%u\np25.enc=%u\np25.unit=%u\np25.late=%u\n",
 		(p->flags & RADIO_P25_ON) != 0, (p->flags & RADIO_P25_RX) != 0, (p->flags & RADIO_P25_PLAYED) != 0,
 		(p->flags & RADIO_P25_ENC) != 0, (p->flags & RADIO_P25_UNIT) != 0, (p->flags & RADIO_P25_LATE) != 0);
+#if CONFIG_P25_PHASE2
+	{
+		// Open25 (dev22): the Phase 2 counters in one line near the top, where the section's size limit can't
+		// cut them (the p25p2.* keys below come last and are lost when the section is full). Order:
+		// on,voice,starts,tap_fail,syncs,slots,sf_known,isch_bad,lost,ours,duid_bad,v4,v2,frames,enc_frames,
+		// mac_ok,mac_rs,mac_crc,ptt,end,idle,calls,played,drops
+		radio_p25_p2_stats_t q;
+
+		radio_p25_p2_stats(&q);
+		dl_text(t, "p25p2.sum=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
+			q.on, q.voice, (unsigned)q.starts, (unsigned)q.tap_fail, (unsigned)q.syncs, (unsigned)q.slots,
+			(unsigned)q.sf_known, (unsigned)q.isch_bad, (unsigned)q.lost, (unsigned)q.ours,
+			(unsigned)q.duid_bad, (unsigned)q.v4, (unsigned)q.v2, (unsigned)q.frames, (unsigned)q.enc_frames,
+			(unsigned)q.mac_ok, (unsigned)q.mac_rs, (unsigned)q.mac_crc, (unsigned)q.ptt, (unsigned)q.end,
+			(unsigned)q.idle, (unsigned)q.calls, (unsigned)q.played, (unsigned)q.drops);
+		// Open25 (dev31): the tap's stall watch, the last stalled visit. Order (registers in hex):
+		// stalls,rearms,rearm_ok,gap_max,stall_ms,voice_ms,voice_halves, at the stall: halves,overruns,no_half,
+		// sys_ints,sys_stuck,flags,mode,mask,list,audio,sw,l2, at the start: flags,mode,mask,audio,l2
+		const radio_tap_diag_t *ts = &q.at_stall, *ta = &q.at_start;
+
+		dl_text(t, "p25p2.tap=%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x,%x\n",
+			(unsigned)q.stalls, (unsigned)q.rearms, (unsigned)q.rearm_ok, (unsigned)q.gap_max,
+			(unsigned)q.stall_ms, (unsigned)q.voice_ms, (unsigned)q.voice_halves, (unsigned)ts->halves,
+			(unsigned)ts->overruns, (unsigned)ts->no_half, (unsigned)ts->sys_ints, (unsigned)ts->sys_stuck,
+			(unsigned)ts->flags, (unsigned)ts->mode, (unsigned)ts->mask, (unsigned)ts->list, (unsigned)ts->audio,
+			(unsigned)ts->sw, (unsigned)ts->l2, (unsigned)ta->flags, (unsigned)ta->mode, (unsigned)ta->mask,
+			(unsigned)ta->audio, (unsigned)ta->l2);
+	}
+#endif
 #if CONFIG_IMBE
 	dl_text(t, "p25v.tx_mic_agc=%u\n", vs.tx_mic_agc);
 #endif
@@ -54,6 +83,8 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 			(unsigned)s.tx_dst, (unsigned)s.unit_id);
 	}
 	radio_p25_stats(&c);
+	dl_text(t, "p25.begin_ms=%u,%u\n", (unsigned)c.begin_ms, (unsigned)c.begin_ms_max);	// Open25 (dev26)
+	dl_text(t, "p25.scan_groups=%u\n", (unsigned)c.scan_groups);	// Open25 (dev28)
 	dl_text(t, "p25.begins=%u\np25.begin_fails=%u\np25.mem_lent=%u\np25.rx_calls=%u\np25.tx_calls=%u\n",
 		(unsigned)c.begins, (unsigned)c.begin_fails, (unsigned)c.mem_lent, (unsigned)c.rx_calls,
 		(unsigned)c.tx_calls);
@@ -77,6 +108,32 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 #else
 	dl_text(t, "p25v.built=0\n");
 #endif
+#if CONFIG_P25_PHASE2
+	{
+		radio_p25_p2_stats_t p2;
+
+		// Phase 2 voice channels (docs/p25-phase2.md): visits, the receiver, our slot, the voice path
+		radio_p25_p2_stats(&p2);
+		dl_text(t, "p25p2.built=1\np25p2.on=%u\np25p2.voice=%u\np25p2.slot=%u\np25p2.wacn=%u\np25p2.sysid=%u\np25p2.nac=%u\n",
+			p2.on, p2.voice, p2.slot, (unsigned)p2.wacn, p2.sysid, p2.nac);
+		dl_text(t, "p25p2.starts=%u\np25p2.tap_fail=%u\np25p2.engine_fail=%u\np25p2.samples=%u\np25p2.syncs=%u\n",
+			(unsigned)p2.starts, (unsigned)p2.tap_fail, (unsigned)p2.engine_fail, (unsigned)p2.samples,
+			(unsigned)p2.syncs);
+		dl_text(t, "p25p2.slots=%u\np25p2.sf_known=%u\np25p2.isch_bad=%u\np25p2.lost=%u\np25p2.shifts=%u\n",
+			(unsigned)p2.slots, (unsigned)p2.sf_known, (unsigned)p2.isch_bad, (unsigned)p2.lost,
+			(unsigned)p2.shifts);
+		dl_text(t, "p25p2.ours=%u\np25p2.duid_bad=%u\np25p2.v4=%u\np25p2.v2=%u\np25p2.frames=%u\np25p2.enc_frames=%u\n",
+			(unsigned)p2.ours, (unsigned)p2.duid_bad, (unsigned)p2.v4, (unsigned)p2.v2, (unsigned)p2.frames,
+			(unsigned)p2.enc_frames);
+		dl_text(t, "p25p2.mac_ok=%u\np25p2.mac_rs=%u\np25p2.mac_crc=%u\np25p2.ptt=%u\np25p2.end=%u\np25p2.idle=%u\n",
+			(unsigned)p2.mac_ok, (unsigned)p2.mac_rs, (unsigned)p2.mac_crc, (unsigned)p2.ptt, (unsigned)p2.end,
+			(unsigned)p2.idle);
+		dl_text(t, "p25p2.calls=%u\np25p2.played=%u\np25p2.drops=%u\n", (unsigned)p2.calls, (unsigned)p2.played,
+			(unsigned)p2.drops);
+	}
+#else
+	dl_text(t, "p25p2.built=0\n");
+#endif
 #else
 	(void)v;
 	dl_text(t, "p25.built=0\n");
@@ -95,6 +152,8 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 	radio_p25_trunk_view(&tv);
 	dl_text(t, "p25t.built=1\np25t.on=%u\np25t.state=%u\np25t.cc=%u\np25t.cc_hz=%u\np25t.voice_hz=%u\n", tv.on,
 		f->state, f->cc, (unsigned)f->cc_hz, (unsigned)f->voice_hz);
+	// Open25 (dev35): the voice channel's TDMA slot (0, 1; 255 on an FDMA one): the console names Phase 2 calls
+	dl_text(t, "p25t.slot=%u\n", f->voice_slot);
 	dl_text(t, "p25t.nac=%u\np25t.wacn=%u\np25t.sysid=%u\np25t.rfss=%u\np25t.site=%u\n", f->nac,
 		(unsigned)f->wacn, f->sysid, f->rfss, f->site);
 	dl_text(t, "p25t.tg=%u\np25t.src=%u\np25t.dst=%u\np25t.unit_call=%u\np25t.enc=%u\n", f->tg,
@@ -127,6 +186,9 @@ void debuglink_p25_reset(void)
 {
 #if CONFIG_P25
 	radio_p25_reset_stats();
+#if CONFIG_P25_PHASE2
+	radio_p25_p2_reset_stats();
+#endif
 #if CONFIG_IMBE
 	p25VoiceResetStats();
 #endif

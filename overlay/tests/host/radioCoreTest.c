@@ -6946,11 +6946,16 @@ static void test_p25_scan(void)
 	CHECK(sm.view.scan == SCAN_ZONE && !scan_holds_on(3, 3000, &visits) && visits == 0);
 	req(RREQ_SCAN, RSCAN_STOP);
 	air_nofit = false;
-	// A trunked channel: left out (it follows its system's control channel)
+	// A trunked channel: Open25 (dev25) visits it as a stop of its own (scan_trunk) when trunking is built in; with no
+	// call followed there it holds nothing. Without trunking it is left out
 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
 	req(RREQ_ZONE_POS, 0);
 	req(RREQ_SCAN, RSCAN_ZONE);
+#if CONFIG_P25_TRUNK
+	CHECK(sm.view.scan == SCAN_ZONE && !scan_holds_on(3, 12000, &visits) && visits >= 1);
+#else
 	CHECK(sm.view.scan == SCAN_ZONE && !scan_holds_on(3, 3000, &visits) && visits == 0);
+#endif
 	req(RREQ_SCAN, RSCAN_STOP);
 	far_hz = 0;
 	far_stop();
@@ -7406,6 +7411,17 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	return true;
 }
 
+// Open25 (dev28): each trunked channel's talk groups, by number (a zone scan's system stop reads them)
+static p25_trunk_groups_t stored_groups[NCH + 1];
+bool p25_trunk_groups(uint16_t number, const channel_t *ch, p25_trunk_groups_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || number > NCH) {
+		return false;
+	}
+	*out = stored_groups[number];
+	return true;
+}
+
 static void p25t_view_text(char *buf, size_t cap)
 {
 	dl_text_t t;
@@ -7550,6 +7566,64 @@ static void test_p25_trunk(void)
 	req(RREQ_ZONE_POS, 2);
 	run(3000);
 	CHECK(radio_p25_trunked() && hw.rx_hz == TS_CC2 && v->trunk == RADIO_P25_TRUNK_CONTROL);
+
+#if CONFIG_SCAN
+	// Open25 (dev28): a zone scan stops once per trunked system. Channel 5, another channel of channel 3's system, is
+	// folded into channel 3's stop and gets none of its own; its talk group (300) is followed there. The zone's only
+	// stop, the follower stays on its control channel from one listen to the next
+	{
+		static channel_t keep_chans[NCH + 1];
+		static bool keep_used[NCH + 1];
+		uint16_t visits3 = 0, visits5 = 0;
+		bool was3 = false, was5 = false;
+
+		memcpy(keep_chans, chans, sizeof keep_chans);
+		memcpy(keep_used, used, sizeof keep_used);
+		add(5, "P25T two", TS_CC1, RADIO_MODE_DMR, true, 2);
+		chans[5].kind = CODEPLUG_KIND_P25_TRUNK;
+		chans[5].system = 0;
+		chans[1].scan_skip = chans[2].scan_skip = chans[4].scan_skip = true;
+		memset(stored_groups, 0, sizeof stored_groups);
+		stored_groups[3].talk_group = 201;
+		stored_groups[5].talk_group = 300;
+		req(RREQ_ZONE_POS, 0);
+		req(RREQ_SCAN, RSCAN_ZONE);
+		uint32_t begins0;
+		radio_p25_stats(&st);
+		begins0 = st.begins;
+		for (uint32_t t = 0; t < 12000; t += RADIO_POLL_MS) {
+			run(RADIO_POLL_MS);
+			bool on3 = sm.view.channel_number == 3, on5 = sm.view.channel_number == 5;
+			visits3 += on3 && !was3;
+			visits5 += on5 && !was5;
+			was3 = on3;
+			was5 = on5;
+		}
+		radio_p25_stats(&st);
+		CHECK(sm.view.scan == SCAN_ZONE && visits3 == 1 && visits5 == 0 && st.scan_groups == 2);
+		CHECK(st.begins == begins0 && radio_p25_trunked() && v->trunk == RADIO_P25_TRUNK_CONTROL);
+		far_begin(TS_NAC, 1002, false, 300);
+		site.grant_tg = 300;
+		site.grant_ch = 0x100A;
+		CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+		far_tx = true;
+		run(800);
+		CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && v->dst == 300);
+		CHECK(sm.view.channel_number == 3 && sm.view.scan_phase == SCAN_PH_HOLD);
+		p25_engine_tx_stop(&far_eng);
+		site.grant_tg = 0;
+		run(600);
+		req(RREQ_SCAN, RSCAN_STOP);
+		memcpy(chans, keep_chans, sizeof keep_chans);
+		memcpy(used, keep_used, sizeof keep_used);
+		// Back on the channel alone: its own talk group only
+		req(RREQ_ZONE_POS, 0);
+		req(RREQ_ZONE_POS, 2);
+		run(3000);
+		radio_p25_stats(&st);
+		CHECK(radio_p25_trunked() && v->trunk == RADIO_P25_TRUNK_CONTROL && st.scan_groups == 0);
+	}
+#endif
 
 	// No control channel programmed: the follower hunts and finds none
 	stored_trunk.ctl_count = 0;

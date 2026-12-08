@@ -60,11 +60,13 @@ def packaging():
         assert resolved[flag] == enabled, flag
     # A variant only disables upstream defaults. The product helper supplies required enables.
     variant = (ROOT / "config/variants/classic.mk").read_text()
-    for flag in ("APRS", "P25_TRUNK_TX", "DMR_TRUNK", "DMR_IP_GATEWAY", "HOTSPOT", "SFR", "NET_PPP"):
+    for flag in ("APRS", "P25_TRUNK_TX", "DMR_TRUNK_TX", "DMR_IP_GATEWAY", "HOTSPOT", "SFR", "NET_PPP"):
         assert "CONFIG_" + flag + " ?= n" in variant, flag
         assert resolved[flag] == "n", flag
     # P25 trunking follows systems receive only: the follower is in, its transmit side is not
     assert "CONFIG_P25_TRUNK ?= y" in variant and resolved["P25_TRUNK"] == "y"
+    # Open25 (dev33): DMR Tier III trunking the same way: the receiver in, its transmit side not
+    assert "CONFIG_DMR_TRUNK ?= y" in variant and resolved["DMR_TRUNK"] == "y"
     print("Classic application packaging: boundary, contents, notices and reproducibility passed")
 
 

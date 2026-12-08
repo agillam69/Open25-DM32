@@ -5,18 +5,24 @@
 
     python tools/codeplug_editor.py [codeplug.bin] [--port COM17]
 
-Read from radio / Write to radio run cps_client.py (RadioFoundry's tools/) over the programming cable with the whole
-EEPROM range, so the settings area's second block (r15-trunk-dev5 and later) goes too. Writing backs the radio up
-first, then verifies. Saving lays the settings area out the way rfkv_pack.py's pack does: no separate step.
+Read from radio / Write to radio use RadioFoundry's cps_client (tools/) in this process, over the programming cable,
+with the whole EEPROM range, so the settings area's second block (r15-trunk-dev5 and later) goes too: no Python
+program of its own runs, so the radio console's exe carries it. Writing backs the radio up first, then verifies.
+Saving lays the settings area out the way rfkv_pack.py's pack does: no separate step.
+
+Talk groups (the radio's contacts) and RX group lists are edited here too, and talk groups come in from
+RadioReference exports (trs_tg_<system>.csv). The radio console opens this editor as one of its windows
+(Codeplug menu) and lets go of the port while the radio is read or written.
 
 Systems are created listen only and trunked channels receive only; this editor has no switch to change that.
 """
 import argparse
+import csv
 import datetime
+import importlib
 import os
 import queue
 import re
-import subprocess
 import sys
 import threading
 import tkinter as tk
@@ -30,15 +36,45 @@ OFFSET = "0x700000"
 
 
 def find_cps_client():
-    for d in (os.environ.get("RFOUNDRY_TOOLS"), os.path.join(HERE, "upstream", "tools"),
-              os.path.join(HERE, "..", "upstream", "tools"), r"C:\o25\upstream\tools"):
-        if d and os.path.isfile(os.path.join(d, "cps_client.py")):
-            return os.path.abspath(os.path.join(d, "cps_client.py"))
+    """RadioFoundry's cps_client module (bundled in the console's exe, else from RFOUNDRY_TOOLS or the usual places),
+    or None"""
+    for d in (None, os.environ.get("RFOUNDRY_TOOLS"), os.path.join(HERE, "upstream", "tools"),
+              os.path.join(HERE, "..", "upstream", "tools"), os.path.join(HERE, "..", "build", "upstream", "tools"),
+              r"C:\o25\upstream\tools"):
+        if d is not None:
+            if not os.path.isfile(os.path.join(d, "cps_client.py")):
+                continue
+            d = os.path.abspath(d)
+            if d not in sys.path:
+                sys.path.insert(0, d)
+        try:
+            return importlib.import_module("cps_client")
+        except ImportError:
+            continue
     return None
 
 
+TYPES = {0: "Group", 1: "Private", 2: "All call"}
+
+
+def read_rr_csv(path):
+    """A RadioReference talk group export (trs_tg_<system>.csv): [(tg, alpha tag, mode, category, description)]"""
+    rows = []
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f):
+            try:
+                tg = int(r.get("Decimal") or r.get("DEC") or "")
+            except ValueError:
+                continue
+            rows.append((tg, (r.get("Alpha Tag") or "").strip(), (r.get("Mode") or "").strip(),
+                         (r.get("Category") or r.get("Tag") or "").strip(), (r.get("Description") or "").strip()))
+    return rows
+
+
 def work_dir(*parts):
-    base = os.environ.get("OPEN25_HOME") or (r"C:\o25" if os.path.isdir(r"C:\o25") else HERE)
+    # beside the radio console's exe when frozen (HERE is then its temporary unpack folder)
+    own = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else HERE
+    base = os.environ.get("OPEN25_HOME") or (r"C:\o25" if os.path.isdir(r"C:\o25") else own)
     d = os.path.join(base, *parts)
     os.makedirs(d, exist_ok=True)
     return d
@@ -79,6 +115,12 @@ def parse_hex(s, any_value=None, maxv=None):
 
 
 # ── a small form dialog ──
+# The radio receives the air band in AM (private dev43rw and later): imports keep air band channels
+AM_OK = False
+# Unit IDs > Write to radio (the radio's ID database): off until it has been tried on a radio
+UID_RADIO_WRITE = False
+
+
 class Form(simpledialog.Dialog):
     """fields: [(key, label, initial, kind)] kind: "str", "choice:<a|b|c>", "bool", "text" """
 
@@ -123,13 +165,127 @@ class Form(simpledialog.Dialog):
         self.result = out
 
 
+class Picker(simpledialog.Dialog):
+    """Rows (tuples, the first an id) to pick from, with a filter; result: the ids picked, in table order"""
+
+    def __init__(self, parent, title, cols, widths, rows, note=None, hide=None):
+        self.cols, self.widths, self.rows, self.note, self.hide = cols, widths, rows, note, hide
+        self.result = None
+        super().__init__(parent, title)
+
+    def body(self, master):
+        r = 0
+        if self.note:
+            ttk.Label(master, text=self.note, wraplength=700, justify="left").grid(row=r, column=0, columnspan=3,
+                                                                                  sticky="w", pady=(0, 6))
+            r += 1
+        ttk.Label(master, text="Filter").grid(row=r, column=0, sticky="w")
+        self.q = tk.StringVar()
+        e = ttk.Entry(master, textvariable=self.q, width=40)
+        e.grid(row=r, column=1, sticky="w", padx=4)
+        self.hide_var = tk.BooleanVar(value=bool(self.hide))
+        if self.hide:
+            ttk.Checkbutton(master, text=self.hide[0], variable=self.hide_var,
+                            command=self.fill).grid(row=r, column=2, sticky="w")
+        f = ttk.Frame(master)
+        f.grid(row=r + 1, column=0, columnspan=3, sticky="nsew", pady=4)
+        self.t = ttk.Treeview(f, columns=self.cols, show="headings", height=18, selectmode="extended")
+        for c, w in zip(self.cols, self.widths):
+            self.t.heading(c, text=c)
+            self.t.column(c, width=w, anchor="w", stretch=c == self.cols[-1])
+        sb = ttk.Scrollbar(f, orient="vertical", command=self.t.yview)
+        self.t.configure(yscrollcommand=sb.set)
+        self.t.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        b = ttk.Frame(master)
+        b.grid(row=r + 2, column=0, columnspan=3, sticky="w")
+        ttk.Button(b, text="Select all shown", command=lambda: self.t.selection_set(self.t.get_children())).pack(
+            side="left")
+        self.count = tk.StringVar()
+        ttk.Label(b, textvariable=self.count).pack(side="left", padx=8)
+        self.t.bind("<<TreeviewSelect>>", lambda e: self.count.set(f"{len(self.t.selection())} picked"))
+        self.q.trace_add("write", lambda *a: self.fill())
+        self.fill()
+        return e
+
+    def fill(self):
+        q = self.q.get().lower().strip()
+        self.t.delete(*self.t.get_children())
+        for i, row in enumerate(self.rows):
+            if self.hide and self.hide_var.get() and self.hide[1](row):
+                continue
+            if q and q not in " ".join(str(x) for x in row).lower():
+                continue
+            self.t.insert("", "end", iid=str(i), values=row)
+
+    def apply(self):
+        self.result = [self.rows[int(i)][0] for i in self.t.selection()]
+
+
 # ── the editor ──
-class Editor(tk.Tk):
-    def __init__(self, path=None, port=None):
-        super().__init__()
+class RRDialog(simpledialog.Dialog):
+    """RadioReference sign-in and the system to download (its RadioReference system id, the sid in the system's
+    page address: radioreference.com/db/sid/NNNN)"""
+
+    def __init__(self, parent, cfg):
+        self.cfg = cfg
+        super().__init__(parent, "Download from RadioReference")
+
+    def body(self, f):
+        ttk.Label(f, text="Needs a RadioReference Premium subscription. The system id is the number in the system's "
+                          "page address (radioreference.com/db/sid/NNNN).", wraplength=420, justify="left").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
+        self.v = [tk.StringVar(value=str(self.cfg.get("last_sid", ""))), tk.StringVar(value=self.cfg.get("username", "")),
+                  tk.StringVar(), tk.StringVar(value=self.cfg.get("app_key", ""))]
+        import rr_client
+        self.builtin = rr_client.builtin_key()      # a release build has its own key: nothing to type
+        first = None
+        for i, (label, show) in enumerate((("System id (sid)", ""), ("User name", ""), ("Password", "*"),
+                                          ("Application key", "*"))):
+            if i == 3 and self.builtin:
+                break
+            ttk.Label(f, text=label).grid(row=1 + i, column=0, sticky="w", pady=2)
+            e = ttk.Entry(f, textvariable=self.v[i], show=show, width=40)
+            e.grid(row=1 + i, column=1, sticky="w", pady=2)
+            first = first or e
+        self.keep = tk.BooleanVar(value=bool(self.cfg))
+        ttk.Checkbutton(f, text="Remember the user name" + ("" if self.builtin else " and key") +
+                        " on this PC (never the password)",
+                        variable=self.keep).grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        return first
+
+    def validate(self):
+        sid, user, pw, key = (x.get().strip() for x in self.v)
+        key = self.builtin or key
+        if not sid.isdigit() or not user or not pw or not key:
+            messagebox.showerror("RadioReference", "The system id (a number), user name" +
+                                 (" and password" if self.builtin else ", password and key") + " are all needed.", parent=self)
+            return False
+        self.result = (int(sid), user, pw, key, self.keep.get())
+        return True
+
+    def apply(self):
+        pass
+
+
+class Editor(tk.Toplevel):
+    """The editor window. master None: on its own (a hidden root of its own). radio_hooks (before, after): called
+    around every radio transfer in the GUI thread, so the radio console can let go of the port (before returns False
+    to cancel) and take it back"""
+
+    def __init__(self, master=None, path=None, port=None, radio_hooks=None):
+        self._own_root = None
+        if master is None:
+            master = self._own_root = tk.Tk()
+            master.withdraw()
+        super().__init__(master)
+        self.radio_hooks = radio_hooks
+        self.on_open = None             # called after a codeplug is opened (or read from the radio)
         self.title("Open25 codeplug editor")
-        self.geometry("1180x760")
-        self.minsize(900, 600)
+        # every button of the top row and the tabs fits at this size; a smaller screen gets what it has
+        w, h = min(1345, self.winfo_screenwidth() - 20), min(792, self.winfo_screenheight() - 90)
+        self.geometry(f"{w}x{h}")
+        self.minsize(min(1325, w), min(740, h))
         self.cp = None
         self.path = None
         self.busy = False
@@ -163,6 +319,25 @@ class Editor(tk.Tk):
         ttk.Button(top, text="Open…", command=self.open_file).pack(side="left", padx=2)
         ttk.Button(top, text="Save", command=self.save).pack(side="left", padx=2)
         ttk.Button(top, text="Save as…", command=self.save_as).pack(side="left", padx=2)
+        imp = ttk.Menubutton(top, text="Import ▾")
+        m = tk.Menu(imp, tearoff=False)
+        m.add_command(label="Codeplug file (.bin)…", command=self.open_file)
+        m.add_command(label="Open25 CSV (channels, zones, talk groups)…", command=self.import_open25_csv)
+        m.add_separator()
+        m.add_command(label="RadioReference talk groups CSV…", command=self.import_csv)
+        m.add_command(label="RadioReference download (API)…", command=self.rr_download)
+        m.add_command(label="ProScan export (Uniden favorites)…", command=self.import_proscan)
+        m.add_separator()
+        m.add_command(label="Motorola CPS export (CSV)… (planned)", command=self.import_motorola)
+        imp["menu"] = m
+        imp.pack(side="left", padx=(8, 2))
+        exp = ttk.Menubutton(top, text="Export ▾")
+        m = tk.Menu(exp, tearoff=False)
+        m.add_command(label="Open25 CSV (channels, zones, talk groups)…", command=self.export_open25_csv)
+        m.add_command(label="Codeplug file (.bin)…", command=self.save_as)
+        exp["menu"] = m
+        exp.pack(side="left", padx=2)
+        ttk.Button(top, text="Close editor (back to console)", command=self.on_close).pack(side="right", padx=2)
 
         bar = ttk.Frame(self, padding=(8, 0))
         bar.pack(fill="x")
@@ -186,7 +361,11 @@ class Editor(tk.Tk):
         self.nb.pack(fill="both", expand=True, padx=8, pady=6)
         self._systems_tab()
         self._channels_tab()
+        self._talkgroups_tab()
+        self._rxlists_tab()
         self._zones_tab()
+        self._uids_tab()
+        self._keys_tab()
         self.scan_ports()
 
     def _tree(self, parent, cols, widths, height=8):
@@ -216,7 +395,8 @@ class Editor(tk.Tk):
         self.sys_list = tk.Listbox(left, width=28, height=20, exportselection=False)
         self.sys_list.pack(fill="y", expand=True)
         self.sys_list.bind("<<ListboxSelect>>", lambda e: self.show_system())
-        self._buttons(left, [("New system…", self.new_system), ("Delete", self.delete_system)]).pack(anchor="w")
+        self._buttons(left, [("New system…", self.new_system), ("New DMR system…", self.new_t3_system),
+                             ("Delete", self.delete_system)]).pack(anchor="w")
 
         right = ttk.Frame(tab, padding=(10, 0))
         right.pack(side="left", fill="both", expand=True)
@@ -283,25 +463,357 @@ class Editor(tk.Tk):
                             ("Follow all: off", lambda: self.follow(False)),
                             ("Follow all on every trunked channel", self.follow_everything),
                             ("Make trunked…", self.make_trunked), ("Talk group…", self.set_tg),
+                            ("RX group list…", self.set_channel_list)]).pack(anchor="w")
+        self._buttons(tab, [("Edit…", self.edit_channel),
+                            ("New FM…", lambda: self.new_conv("FM")),
+                            ("New P25…", lambda: self.new_conv("P25")),
+                            ("New DMR…", lambda: self.new_conv("DMR")),
                             ("Add to zone…", self.add_to_zone), ("Delete", self.delete_channels)]).pack(anchor="w")
         ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
                   text="A trunked channel follows every talk group of its system with Follow all on; off, only its "
                        "Talk group (the record's contact, else the RX group list's first group) and, on "
                        "r15-trunk-dev6 and later, every group of its RX group list.").pack(anchor="w", pady=(4, 0))
 
+    def _talkgroups_tab(self):
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="Talk groups")
+        f, self.tg_tree = self._tree(tab, ("#", "Name", "ID", "Type", "Used by"), (50, 160, 90, 70, 600), height=22)
+        f.pack(fill="both", expand=True)
+        self.tg_tree.bind("<Double-1>", lambda e: self.edit_talkgroup())
+        self._buttons(tab, [("New…", self.new_talkgroup), ("Edit…", self.edit_talkgroup),
+                            ("Delete", self.delete_talkgroups), ("Add to RX group list…", self.talkgroups_to_list),
+                            ("Import RadioReference CSV…", self.import_csv),
+                            ("Download from RadioReference…", self.rr_download)]).pack(anchor="w")
+        ttk.Label(tab, foreground="#666", wraplength=1000, justify="left",
+                  text="The radio shows a talk group's name here on its call screen (dev18 and later). A trunked "
+                       "channel hears these through its Talk group or its RX group list, or all of them with Follow "
+                       "all on.").pack(anchor="w", pady=(4, 0))
+
+    def _rxlists_tab(self):
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="RX group lists")
+        left = ttk.Frame(tab)
+        left.pack(side="left", fill="both")
+        f, self.rl_tree = self._tree(left, ("#", "Name", "Talk groups", "Channels"), (40, 150, 80, 200), height=20)
+        f.pack(fill="both", expand=True)
+        self.rl_tree.configure(selectmode="browse")
+        self.rl_tree.bind("<<TreeviewSelect>>", lambda e: self.show_list())
+        self._buttons(left, [("New list…", self.new_list), ("Rename…", self.rename_list),
+                             ("Delete list", self.delete_list)]).pack(anchor="w")
+        right = ttk.LabelFrame(tab, text="Talk groups in the list (32 at most)", padding=6)
+        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        f, self.rm_tree = self._tree(right, ("#", "Name", "ID"), (50, 180, 120), height=18)
+        f.pack(fill="both", expand=True)
+        self._buttons(right, [("Add talk groups…", self.list_add), ("Remove", self.list_remove),
+                              ("Up", lambda: self.list_move(-1)), ("Down", lambda: self.list_move(1)),
+                              ("Use on channels…", self.list_to_channels)]).pack(anchor="w")
+
     def _zones_tab(self):
+        """Zones: the zone picked on the left is edited in two boxes, every channel and the zone's own, with the
+        buttons between them (or drag, or double click)"""
         tab = ttk.Frame(self.nb, padding=6)
         self.nb.add(tab, text="Zones")
-        f, self.zone_tree = self._tree(tab, ("Slot", "Name", "Channels"), (50, 160, 800), height=20)
+        tab.rowconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=1, uniform="box")
+        tab.columnconfigure(3, weight=1, uniform="box")
+        left = ttk.LabelFrame(tab, text="Zone to edit", padding=6)
+        left.grid(row=0, column=0, sticky="ns")
+        b = ttk.Frame(left)
+        b.pack(side="bottom", anchor="w")
+        for text, cmd in (("New…", self.new_zone), ("Rename…", self.rename_zone), ("Delete", self.delete_zone)):
+            ttk.Button(b, text=text, width=9, command=cmd).pack(side="left", padx=1, pady=(4, 0))
+        f, self.zone_tree = self._tree(left, ("Slot", "Name", "Ch"), (40, 140, 40), height=12)
+        self.zone_tree.configure(selectmode="browse")
+        self.zone_tree.bind("<<TreeviewSelect>>", lambda e: self.show_zone())
         f.pack(fill="both", expand=True)
-        self._buttons(tab, [("New zone…", self.new_zone)]).pack(anchor="w")
+
+        box = ttk.LabelFrame(tab, text="All channels", padding=6)
+        box.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        find = ttk.Frame(box)
+        find.pack(fill="x", pady=(0, 4))
+        ttk.Label(find, text="Find").pack(side="left")
+        self.za_find = tk.StringVar()
+        ttk.Entry(find, textvariable=self.za_find).pack(side="left", fill="x", expand=True, padx=4)
+        self.za_find.trace_add("write", lambda *_: self.show_all_channels())
+        cols, widths = ("#", "Name", "Mode", "MHz", "TX"), (45, 140, 80, 80, 30)
+        f, self.za_tree = self._tree(box, cols, widths, height=12)
+        f.pack(fill="both", expand=True)
+
+        mid = ttk.Frame(tab, padding=6)
+        mid.grid(row=0, column=2)
+        for text, cmd in (("Add  →", self.zone_add_sel), ("←  Remove", self.zone_remove), (None, None),
+                          ("Move up", lambda: self.zone_move(-1)), ("Move down", lambda: self.zone_move(1))):
+            if text:
+                ttk.Button(mid, text=text, width=12, command=cmd).pack(pady=3)
+            else:
+                ttk.Separator(mid).pack(fill="x", pady=8)
+
+        self.zm_box = ttk.LabelFrame(tab, text="Zone", padding=6)
+        self.zm_box.grid(row=0, column=3, sticky="nsew")
+        f, self.zm_tree = self._tree(self.zm_box, cols, widths, height=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(tab, foreground="#666", text="Drag channels between the boxes, double click them, or use the buttons. "
+                  "Drag inside the zone to change the order. A zone holds 80 channels; removing one from a zone doesn't "
+                  "delete it.").grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.za_tree.bind("<Double-1>", lambda e: self.za_tree.identify_row(e.y) and self.zone_add_sel())
+        self.zm_tree.bind("<Double-1>", lambda e: self.zm_tree.identify_row(e.y) and self.zone_remove())
+        self._drag = None
+        for t in (self.za_tree, self.zm_tree):
+            t.bind("<ButtonPress-1>", self._drag_press)
+            t.bind("<B1-Motion>", self._drag_move)
+            t.bind("<ButtonRelease-1>", self._drag_drop)
+
+    def _drag_press(self, e):
+        t, row = e.widget, e.widget.identify_row(e.y)
+        self._drag = {"from": t, "row": row, "x": e.x, "y": e.y, "on": False} if row and \
+            t.identify_region(e.x, e.y) == "cell" else None
+        # a press on one of several selected rows keeps them all, so they can be dragged together
+        if self._drag and row in t.selection() and len(t.selection()) > 1 and not e.state & 0x0005:
+            t.focus_set()
+            return "break"
+        return None
+
+    def _drag_move(self, e):
+        d = self._drag
+        if d and not d["on"] and abs(e.x - d["x"]) + abs(e.y - d["y"]) > 8:
+            d["on"] = True
+            if d["row"] not in d["from"].selection():
+                d["from"].selection_set(d["row"])
+            d["from"].configure(cursor="hand2")
+        return "break" if d and d["on"] else None
+
+    def _drag_drop(self, e):
+        d, self._drag = self._drag, None
+        if not d:
+            return
+        t = d["from"]
+        t.configure(cursor="")
+        if not d["on"]:
+            if len(t.selection()) > 1 and not e.state & 0x0005:
+                t.selection_set(d["row"])           # a plain click after all
+            return
+        over = self.winfo_containing(e.x_root, e.y_root)
+        if over is self.zm_tree:
+            row = over.identify_row(e.y_root - over.winfo_rooty())
+            at = int(row) if row else None
+            if t is self.za_tree:
+                self.zone_add_sel(at)
+            else:
+                self.zone_reorder(at)
+        elif over is self.za_tree and t is self.zm_tree:
+            self.zone_remove()
+
+    def _uids_tab(self):
+        """Unit IDs: names for radio IDs (P25 / DMR callers), kept in data/radio_ids.csv (the console's list, which its
+        "Name unit" adds to) and written to the radio's ID database, where the radio looks callers up"""
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="Unit IDs")
+        ttk.Label(tab, text="Names for radio (unit) IDs. The console names callers from this list. Kept in "
+                            "data/radio_ids.csv.", wraplength=900, justify="left").pack(anchor="w")
+        f, self.uid_tree = self._tree(tab, ("ID", "Name"), (100, 400), height=22)
+        f.pack(fill="both", expand=True, pady=(4, 0))
+        self._buttons(tab, [("Add…", self.uid_add), ("Edit…", self.uid_edit), ("Delete", self.uid_delete),
+                            ("Import CSV…", self.uid_import), ("Export CSV…", self.uid_export)]
+                      + ([("Write to radio", self.uid_write)] if UID_RADIO_WRITE else [])).pack(anchor="w")
+        self.uid_count = tk.StringVar()
+        ttk.Label(tab, textvariable=self.uid_count).pack(anchor="w")
+        self.uids = self.uid_load()
+        self.uid_show()
+
+    # ── unit IDs ──
+    def uid_path(self):
+        return os.path.join(work_dir("data"), "radio_ids.csv")
+
+    def uid_load(self):
+        import csv
+        out = {}
+        try:
+            for r in csv.DictReader(open(self.uid_path(), encoding="utf-8-sig")):
+                try:
+                    out[int(r["Radio ID"])] = r["Radio Name"].strip()
+                except (KeyError, ValueError):
+                    continue
+        except OSError:
+            pass
+        return out
+
+    def uid_save(self):
+        import csv
+        with open(self.uid_path(), "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["Radio Name", "Radio ID"])
+            for uid, name in sorted(self.uids.items()):
+                w.writerow([name, uid])
+        self.uid_show()
+
+    def uid_show(self):
+        sel = self.uid_tree.selection()
+        self.uid_tree.delete(*self.uid_tree.get_children())
+        for uid, name in sorted(self.uids.items()):
+            self.uid_tree.insert("", "end", iid=str(uid), values=(uid, name))
+        if sel and self.uid_tree.exists(sel[0]):
+            self.uid_tree.selection_set(sel[0])
+            self.uid_tree.see(sel[0])
+        self.uid_count.set(f"{len(self.uids)} unit IDs")
+
+    def uid_add(self, uid=None):
+        r = Form(self, "Unit ID", [("id", "Unit ID", "" if uid is None else str(uid), "str"),
+                                   ("name", "Name (the radio shows 16 characters)",
+                                    self.uids.get(uid, "") if uid is not None else "", "str")]).result
+        if not r:
+            return
+        try:
+            n = int(r["id"])
+            if not 1 <= n <= 0xFFFFFF:
+                raise ValueError("a unit ID is 1 to 16777215")
+        except ValueError as e:
+            messagebox.showerror("Unit ID", str(e), parent=self)
+            return
+        if uid is not None and uid != n:
+            self.uids.pop(uid, None)
+        self.uids[n] = r["name"].strip()
+        self.uid_save()
+        self.uid_tree.selection_set(str(n))
+        self.uid_tree.see(str(n))
+
+    def uid_edit(self):
+        sel = self.uid_tree.selection()
+        if len(sel) == 1:
+            self.uid_add(int(sel[0]))
+
+    def uid_delete(self):
+        sel = self.uid_tree.selection()
+        if sel and messagebox.askyesno("Unit IDs", f"Delete {len(sel)} unit ID(s)?", parent=self):
+            for i in sel:
+                self.uids.pop(int(i), None)
+            self.uid_save()
+
+    def uid_import(self):
+        """A CSV with a radio ID column and a name column (the "Radio Name,Radio ID" list, RadioReference's unit ID
+        exports, or anything with ID and name / alias / description headers): added, a known ID renamed"""
+        p = filedialog.askopenfilename(parent=self, title="Unit IDs CSV", filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+        if not p:
+            return
+        import csv
+        rows = list(csv.DictReader(open(p, encoding="utf-8-sig", errors="replace")))
+        if not rows:
+            return
+        keys = list(rows[0].keys())
+        low = {k.lower().strip(): k for k in keys if k}
+        idk = next((low[k] for k in low if k in ("radio id", "unit id", "id", "dec", "uid", "radio")), None)
+        nk = next((low[k] for k in low if k in ("radio name", "name", "alpha tag", "alias", "description", "tag")), None)
+        if idk is None or nk is None:
+            messagebox.showerror("Unit IDs", "Not understood: want an ID column and a name column.\n\nColumns: "
+                                 + ", ".join(keys), parent=self)
+            return
+        n = 0
+        for r in rows:
+            try:
+                uid = int(str(r[idk]).strip())
+            except ValueError:
+                continue
+            if 1 <= uid <= 0xFFFFFF and (r.get(nk) or "").strip():
+                self.uids[uid] = r[nk].strip()
+                n += 1
+        self.uid_save()
+        self.status.set(f"{n} unit IDs imported from {os.path.basename(p)}")
+
+    def uid_export(self):
+        p = filedialog.asksaveasfilename(parent=self, title="Export unit IDs", defaultextension=".csv",
+                                         filetypes=[("CSV", "*.csv")])
+        if p:
+            import shutil
+            shutil.copyfile(self.uid_path(), p)
+
+    def uid_write(self):
+        """The list into the radio's ID database (format C, iddb-compact.md): the blocks it changes are read into
+        backup/ first, then written; read back and compared"""
+        if not self.uids:
+            return
+        if not messagebox.askokcancel("Write unit IDs", f"Write {len(self.uids)} unit IDs to the radio's ID database on "
+                                      f"{self.port_name()}?\n\nIt replaces the database there (a DMR ID list loaded "
+                                      "before is overwritten). The blocks it changes are saved in the backup folder "
+                                      "first.", parent=self):
+            return
+        recs = sorted(self.uids.items())
+
+        def job():
+            import cps_fast
+            import iddb_write as W
+            self.events.put(("status", "Connecting…"))
+            link = cps_fast.open_link(self.port_name())
+            info = link.info()
+            blocks = W.encode_c(recs, flash_start=info["flash_start"])
+            bpath = os.path.join(work_dir("backup"), f"iddb-before-{stamp()}.bin")
+            self.events.put(("status", f"Backing up {len(blocks)} blocks…"))
+            W.save(link, blocks, bpath)
+            self.events.put(("status", "Writing the ID database…"))
+            n = W.put(link, blocks)
+            bad = W.differ(link, blocks)
+            if bad:
+                self.events.put(("error", "Unit IDs", f"{len(bad)} blocks differ after the write. The blocks from "
+                                 f"before are in {bpath} (iddb_write.py restore)."))
+                return
+            self.events.put(("info", "Unit IDs", f"{len(recs)} unit IDs written ({n} blocks), read back and "
+                             f"compared. Before: {bpath}"))
+            self.events.put(("status", f"{len(recs)} unit IDs on the radio"))
+        self.in_thread(job)
+
+    def _keys_tab(self):
+        """Side keys (dev25 editor): what SK1 / SK2 (and the arrow keys P1 / P2, on Home) do on a press and a long
+        press. Kept in the codeplug (quick-key slots); the radio's Settings > Keys edits the same thing"""
+        tab = ttk.Frame(self.nb, padding=10)
+        self.nb.add(tab, text="Side keys")
+        ttk.Label(tab, text="What each key does. SK1 is the side key just below PTT, SK2 the one below it; P1 / P2 "
+                            "are the left / right arrows, which act on the Home screen only.\n"
+                            "Lock out TG and Hold TG act on the trunked call followed now (or last). Changes go to "
+                            "the radio with Write to radio.", wraplength=760, justify="left").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        ttk.Label(tab, text="Press").grid(row=1, column=1, sticky="w")
+        ttk.Label(tab, text="Long press").grid(row=1, column=2, sticky="w")
+        self.key_vars = {}
+        for i, role in enumerate(M.KEY_ROLES):
+            ttk.Label(tab, text=role).grid(row=2 + i, column=0, sticky="w", padx=(0, 12), pady=3)
+            pv, hv = tk.StringVar(), tk.StringVar()
+            press = [n for k, n in M.KEY_FNS.items() if not (i >= 2 and k in M.KEY_NOT_HOME)]
+            hold = [n for k, n in M.KEY_FNS.items() if k not in M.KEY_PRESS_ONLY and not (i >= 2 and k in M.KEY_NOT_HOME)]
+            for col, var, vals in ((1, pv, press), (2, hv, hold)):
+                cb = ttk.Combobox(tab, textvariable=var, values=vals, state="readonly", width=20)
+                cb.grid(row=2 + i, column=col, sticky="w", padx=4, pady=3)
+                cb.bind("<<ComboboxSelected>>", lambda e, r=role: self.key_changed(r))
+            self.key_vars[role] = (pv, hv)
+
+    def show_keys(self):
+        cp = self.cp
+        for role, (pv, hv) in getattr(self, "key_vars", {}).items():
+            p, h = cp.side_keys()[role] if cp is not None else (0, 0)
+            pv.set(M.KEY_FNS[p])
+            hv.set(M.KEY_FNS[h])
+
+    def key_changed(self, role):
+        if self.cp is None:
+            self.show_keys()
+            return
+        by_name = {n: k for k, n in M.KEY_FNS.items()}
+        pv, hv = self.key_vars[role]
+        try:
+            self.cp.set_side_key(role, by_name[pv.get()], by_name[hv.get()])
+            self.dirty = True
+        except ValueError as e:
+            messagebox.showerror("Side keys", str(e), parent=self)
+        self.show_keys()
 
     # ── refresh ──
     def refresh(self):
         cp = self.cp
+        self.show_keys()
+        self.show_all_channels()
+        self._zone_keep = self.zone_tree.selection()
         for t in (self.ch_tree, self.zone_tree):
             t.delete(*t.get_children())
         if cp is None:
+            for t in (self.tg_tree, self.rl_tree, self.rm_tree):
+                t.delete(*t.get_children())
             self.sys_list.delete(0, "end")
             self.show_system()
             return
@@ -336,8 +848,35 @@ class Editor(tk.Tk):
                 c.n, c.name, c.mode_text(), M.mhz(c.rx_hz), s.name if s else "",
                 ("yes" if c.follow_all else "no") if k == M.KIND_P25_TRUNK else "",
                 tg, rl[0] if rl else "", ", ".join(zmap.get(c.n, []))))
+        sel_z = getattr(self, "_zone_keep", ())
         for z, name, members in zones:
-            self.zone_tree.insert("", "end", iid=str(z), values=(z, name, ", ".join(map(str, members))))
+            self.zone_tree.insert("", "end", iid=str(z), values=(z, name, len(members)))
+        if sel_z and self.zone_tree.exists(sel_z[0]):
+            self.zone_tree.selection_set(sel_z[0])
+        self.show_zone()
+        # talk groups, with what uses them
+        used = {}
+        chans = cp.channels()
+        for c in chans:
+            if c.contact:
+                used.setdefault(c.contact, []).append(f"ch {c.n}")
+        for n, (name, members) in lists.items():
+            for m in members:
+                used.setdefault(m, []).append(f"list {name}")
+        sel_tg = set(self.tg_tree.selection())
+        self.tg_tree.delete(*self.tg_tree.get_children())
+        for i, (name, ident, t) in sorted(contacts.items()):
+            self.tg_tree.insert("", "end", iid=str(i), values=(i, name, ident, TYPES.get(t, t),
+                                                                ", ".join(used.get(i, []))))
+        self.tg_tree.selection_set([i for i in sel_tg if self.tg_tree.exists(i)])
+        sel_l = self.rl_tree.selection()
+        self.rl_tree.delete(*self.rl_tree.get_children())
+        for n, (name, members) in sorted(lists.items()):
+            on = [str(c.n) for c in chans if c.rx_list == n]
+            self.rl_tree.insert("", "end", iid=str(n), values=(n, name, len(members), ", ".join(on)))
+        if sel_l and self.rl_tree.exists(sel_l[0]):
+            self.rl_tree.selection_set(sel_l[0])
+        self.show_list()
         self.show_space()
 
     def show_space(self):
@@ -369,7 +908,14 @@ class Editor(tk.Tk):
             self.sys_ch_txt.set("")
             return
         p25 = s.type == M.KIND_P25_TRUNK
+        t3 = s.t3_fields()
         self.sv["name"].set(s.name)
+        if t3:
+            for k in ("wacn", "sysid", "nac", "hold"):
+                self.sv[k].set("")
+            self.sv["roam"].set(str(t3[5]))
+            self.status.set(f"DMR Tier III system, color code {t3[3]}: identity learned from the control channel, "
+                            f"every talk group's grant followed, listen only.")
         self.sv["own"].set(str(s.own_id))
         if p25:
             self.sv["wacn"].set(hexfield(s.wacn, 5, 0xFFFFFF))
@@ -437,6 +983,33 @@ class Editor(tk.Tk):
                                              "selectable on the radio.)", parent=self):
             self.new_channel()
 
+    def new_t3_system(self):
+        if not self.need():
+            return
+        r = Form(self, "New DMR trunked system (Tier III)", [
+            ("name", "Name", "", "str"), ("cc", "Color code of the control channel (0-15)", "1", "str"),
+            ("ccs", "Control channels (MHz, one per line or comma separated)", "", "text")],
+            note="DMR Tier III (ETSI) trunking, listen only: the radio learns the system's identity from the first "
+                 "control channel it hears and follows every talk group's grant. Up to 8 frequencies; Motorola "
+                 "Connect Plus is not Tier III and is not followed.").result
+        if not r:
+            return
+        try:
+            freqs = [M.parse_mhz(x) for x in re.split(r"[\s,;]+", r["ccs"]) if x.strip()]
+            cc = int(r["cc"] or 1)
+            n = self.cp.new_t3_system(r["name"].strip()[:16] or "DMR system", cc)
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("New DMR system", str(e), parent=self)
+            return
+        self.cp.replace(n, M.CLS_CHANNEL, [M.Entry.t3_channel(n, f, control=True) for f in freqs[:8]], True)
+        self.refresh()
+        self.sys_list.selection_clear(0, "end")
+        self.sys_list.selection_set(self.sys_ids.index(n))
+        self.show_system()
+        if messagebox.askyesno("New DMR system", "Add a channel for this system now? (A system needs a channel to be "
+                                                 "selectable on the radio.)", parent=self):
+            self.new_channel()
+
     def delete_system(self):
         n = self.cur_sys()
         if n is None:
@@ -482,6 +1055,12 @@ class Editor(tk.Tk):
     def _ccs(self):
         return self.cp.control_channels(self.cur_sys())
 
+    def _cc_entry(self, n, rx, tx=0, group=0):
+        """A control channel entry in system n's shape: Tier III's carries a color code (the system's)"""
+        if self.cp.systems[n].type == M.KIND_DMR_TRUNK:
+            return M.Entry.t3_channel(n, rx, tx, control=True)
+        return M.Entry.control(n, rx, tx, 0, group)
+
     def _cc_form(self, title, e=None):
         chan, rx, tx = e.chan_fields() if e else (0, 0, 0)
         r = Form(self, title, [("rx", "RX MHz", M.mhz(rx), "str"),
@@ -503,7 +1082,7 @@ class Editor(tk.Tk):
             return
         v = self._cc_form("Add control channel")
         if v and v[0]:
-            self.cp.replace(n, M.CLS_CHANNEL, self._ccs() + [M.Entry.control(n, v[0], v[1], 0, v[2])], True)
+            self.cp.replace(n, M.CLS_CHANNEL, self._ccs() + [self._cc_entry(n, v[0], v[1], v[2])], True)
             self.changed()
 
     def paste_cc(self):
@@ -523,7 +1102,7 @@ class Editor(tk.Tk):
             return
         old = [] if r["replace"] else self._ccs()
         have = {e.chan_fields()[1] for e in old}
-        new = old + [M.Entry.control(n, f) for f in dict.fromkeys(freqs) if f not in have]
+        new = old + [self._cc_entry(n, f) for f in dict.fromkeys(freqs) if f not in have]
         self.cp.replace(n, M.CLS_CHANNEL, new, True)
         self.changed()
         self.status.set(f"{len(new) - len(old)} control channels added; {len(new)} in all. The radio hunts the "
@@ -599,7 +1178,8 @@ class Editor(tk.Tk):
         return [int(i) for i in self.ch_tree.selection()]
 
     def sys_choices(self):
-        return [f"{n}: {s.name}" for n, s in sorted(self.cp.systems.items()) if s.type == M.KIND_P25_TRUNK]
+        return [f"{n}: {s.name}" + (" (DMR)" if s.type == M.KIND_DMR_TRUNK else "")
+                for n, s in sorted(self.cp.systems.items()) if s.type in (M.KIND_P25_TRUNK, M.KIND_DMR_TRUNK)]
 
     def zone_choices(self):
         return ["(none)"] + [f"{z}: {name}" for z, name, _ in self.cp.zones()] + ["(new zone)"]
@@ -631,7 +1211,11 @@ class Editor(tk.Tk):
         try:
             contact = self.cp.add_contact(f"TG {int(r['tg'])}", int(r["tg"])) if r["tg"].strip() else 0
             z = self._zone_pick(r["zone"])
-            n = self.cp.add_trunk_channel(r["name"].strip()[:16], int(r["sys"].split(":")[0]), contact, z, r["follow"])
+            sysn = int(r["sys"].split(":")[0])
+            if self.cp.systems[sysn].type == M.KIND_DMR_TRUNK:
+                n = self.cp.add_t3_channel(r["name"].strip()[:16], sysn, z)     # follows what the system's options say
+            else:
+                n = self.cp.add_trunk_channel(r["name"].strip()[:16], sysn, contact, z, r["follow"])
         except (ValueError, M.CodeplugError) as e:
             messagebox.showerror("New channel", str(e), parent=self)
             return
@@ -647,6 +1231,127 @@ class Editor(tk.Tk):
         if name and name.strip():
             self.cp.rename_channel(c.n, name.strip()[:16])
             self.changed()
+
+    def edit_channel(self):
+        """One channel's name and receive settings: frequency, FM bandwidth, a P25 channel's NAC, a DMR channel's
+        color code and timeslot. A trunked channel's frequency comes from its system: only its name here"""
+        sel = self.sel_channels()
+        if len(sel) != 1:
+            messagebox.showinfo("Edit", "Select one channel.", parent=self)
+            return
+        c = self.cp.channel(sel[0])
+        k = c.kind
+        fields = [("name", "Name (16 characters)", c.name, "str")]
+        conv = k in (None, M.KIND_P25_CONV)
+        if conv:
+            fields.append(("mhz", "Receive MHz", M.mhz(c.rx_hz), "str"))
+        if k is None and not c.dmr:
+            fields.append(("bw", "Bandwidth", "25 kHz" if self.cp.channel_wide(c.n) else "12.5 kHz", "choice:12.5 kHz|25 kHz"))
+        if k == M.KIND_P25_CONV:
+            nac = self.cp.p25_nac(c.n)
+            fields.append(("nac", "NAC (hex; F7E = any)", f"{nac:03X}", "str"))
+        if k is None and c.dmr:
+            cc, ts = self.cp.dmr_fields(c.n)
+            fields += [("cc", "Color code (0-15)", str(cc), "str"), ("ts", "Timeslot", str(ts), "choice:1|2")]
+        r = Form(self, f"Edit channel {c.n}", fields,
+                 note=None if conv else "A trunked channel's frequencies come from its system (Trunked systems tab).").result
+        if not r:
+            return
+        try:
+            if "mhz" in r:
+                hz = M.parse_mhz(r["mhz"])
+                if hz != c.rx_hz:
+                    self.cp.move_channel_freq(c.n, hz)
+            if "bw" in r:
+                self.cp.set_channel_wide(c.n, r["bw"] == "25 kHz")
+            if "nac" in r:
+                self.cp.set_p25_nac(c.n, int(r["nac"], 16))
+            if "cc" in r:
+                self.cp.set_dmr_fields(c.n, int(r["cc"]), int(r["ts"]))
+            if r["name"].strip() and r["name"].strip()[:16] != c.name:
+                self.cp.rename_channel(c.n, r["name"].strip()[:16])
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Edit channel", str(e), parent=self)
+        self.changed()
+
+    def new_conv(self, mode):
+        """A new receive-only conventional channel: FM, P25 (any NAC unless given) or DMR"""
+        if not self.need():
+            return
+        fields = [("name", "Name (16 characters)", "", "str"), ("mhz", "Receive MHz", "", "str")]
+        if mode == "FM":
+            fields.append(("bw", "Bandwidth", "12.5 kHz", "choice:12.5 kHz|25 kHz"))
+        if mode == "P25":
+            fields.append(("nac", "NAC (hex; F7E = any)", "F7E", "str"))
+        if mode == "DMR":
+            fields += [("cc", "Color code (0-15)", "1", "str"), ("ts", "Timeslot", "1", "choice:1|2")]
+        fields.append(("zone", "Add to zone", "", "choice:" + "|".join(self.zone_choices())))
+        r = Form(self, f"New {mode} channel", fields, note="Receive only.").result
+        if not r:
+            return
+        try:
+            name, hz = r["name"].strip()[:16] or f"{mode} {r['mhz']}", M.parse_mhz(r["mhz"])
+            zone = self._zone_pick(r["zone"]) if r.get("zone") else None
+            if mode == "FM":
+                n = self.cp.add_fm_channel(name, hz, wide=r["bw"] == "25 kHz", zone=zone)
+            elif mode == "P25":
+                n = self.cp.add_p25_channel(name, hz, int(r["nac"] or "F7E", 16), zone=zone)
+            else:
+                n = self.cp.add_dmr_channel(name, hz, cc=int(r["cc"]), ts=int(r["ts"]), zone=zone)
+            self.status.set(f"Channel {n} added.")
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror(f"New {mode} channel", str(e), parent=self)
+        self.changed()
+
+    # ── import / export ──
+    def import_open25_csv(self):
+        if not self.need():
+            return
+        p = filedialog.askopenfilename(parent=self, title="Open25 CSV", filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+        if not p:
+            return
+        import open25_csv as O
+        made, skipped = O.import_(self.cp, p, log=lambda t: None)
+        self.changed()
+        self._import_report("Open25 CSV", made, [f"{t} {n}: {why}" for t, n, why in skipped])
+
+    def export_open25_csv(self):
+        if not self.need():
+            return
+        p = filedialog.asksaveasfilename(parent=self, title="Export Open25 CSV", defaultextension=".csv",
+                                         filetypes=[("CSV", "*.csv")])
+        if p:
+            import open25_csv as O
+            n = O.export(self.cp, p)
+            self.status.set(f"{n} rows written to {p}")
+
+    def import_proscan(self):
+        if not self.need():
+            return
+        p = filedialog.askopenfilename(parent=self, title="ProScan export (File > Export)",
+                                       filetypes=[("ProScan export", "*.csv *.txt"), ("All files", "*.*")])
+        if not p:
+            return
+        prefix = simpledialog.askstring("ProScan import", "Zone name prefix (optional, e.g. 'WA ')", parent=self) or ""
+        import import_proscan as P
+        made, skipped = P.apply(self.cp, P.parse(p), prefix, am_ok=AM_OK, log=lambda t: None)
+        self.changed()
+        self._import_report("ProScan", made, [f"{f} / {l} {hz / 1e6:.4f}: {why}" for f, l, hz, why in skipped])
+
+    def import_motorola(self):
+        messagebox.showinfo("Motorola CPS export", "Not yet: Motorola CPS's CSV export has its own layout. Send a "
+                            "sample export (no keys or private IDs) and the import will be added.", parent=self)
+
+    def _import_report(self, what, made, left):
+        text = ", ".join(f"{v} {k}" for k, v in made.items() if v) or "nothing new"
+        nl = chr(10)
+        if left:
+            text += nl * 2 + f"Left out ({len(left)}):" + nl + nl.join(left[:25]) + (nl + "…" if len(left) > 25 else "")
+        u = self.cp.usage()
+        if not u["ok"]:
+            text += nl * 2 + "The codeplug no longer fits: " + u["error"] + ". Delete some of what came in before writing."
+        messagebox.showinfo(f"{what} import", "Added: " + text + nl * 2 + "Nothing is on the radio until Write to radio.",
+                            parent=self)
 
     def follow(self, on):
         n = sum(self.cp.set_follow_all(c, on) for c in self.sel_channels())
@@ -672,6 +1377,14 @@ class Editor(tk.Tk):
         if not r:
             return
         n = int(r["sys"].split(":")[0])
+        if self.cp.systems[n].type == M.KIND_DMR_TRUNK:
+            for c in sel:
+                self.cp.make_trunked(c, n, False)
+                self.cp._tag(c, M.KIND_DMR_TRUNK, n, 0, [])
+                t3 = self.cp.systems[n].t3_fields()
+                self.cp.img[self.cp.channel(c).addr + 0x2C] = t3[3]
+            self.changed()
+            return
         for c in sel:
             if self.cp.channel(c).kind == M.KIND_P25_TRUNK:
                 self.cp.set_channel_system(c, n)
@@ -729,6 +1442,513 @@ class Editor(tk.Tk):
                 messagebox.showerror("Zone", str(e), parent=self)
             self.changed()
 
+    def cur_zone(self):
+        sel = self.zone_tree.selection() if self.cp is not None else ()
+        return int(sel[0]) if sel else None
+
+    def zone_members(self, slot):
+        return next((mem for z, _, mem in self.cp.zones() if z == slot), [])
+
+    def _ch_row(self, c):
+        return c.name, c.mode_text(), M.mhz(c.rx_hz), "" if c.rx_only else "TX"
+
+    def show_all_channels(self):
+        """The left box: every channel the Find text matches"""
+        t = self.za_tree
+        keep, top = t.selection(), t.yview()[0]
+        t.delete(*t.get_children())
+        if self.cp is None:
+            return
+        words = self.za_find.get().lower().split()
+        for c in self.cp.channels():
+            if not c.used:
+                continue
+            vals = (c.n, *self._ch_row(c))
+            text = " ".join(map(str, vals)).lower()
+            if all(w in text for w in words):
+                t.insert("", "end", iid=str(c.n), values=vals)
+        t.selection_set([i for i in keep if t.exists(i)])
+        t.yview_moveto(top)
+
+    def show_zone(self):
+        top = self.zm_tree.yview()[0]
+        self.zm_tree.delete(*self.zm_tree.get_children())
+        z = self.cur_zone()
+        if z is None:
+            self.zm_box.configure(text="Zone (pick one on the left)")
+            return
+        mem = self.zone_members(z)
+        for i, n in enumerate(mem):
+            self.zm_tree.insert("", "end", iid=str(i), values=(n, *self._ch_row(self.cp.channel(n))))
+        self.zm_tree.yview_moveto(top)
+        name = next((n for s, n, _ in self.cp.zones() if s == z), "")
+        self.zm_box.configure(text=f"{name}: {len(mem)} of 80 channels")
+
+    def _zone_put(self, z, mem, select=()):
+        """The zone's channels, then select (channel numbers) in the right box"""
+        try:
+            self.cp.zone_set(z, mem)
+        except M.CodeplugError as e:
+            messagebox.showerror("Zone", str(e), parent=self)
+            return
+        self.changed()
+        self.show_zone()                # now, not at the zone list's select event
+        rows = [str(i) for i, n in enumerate(self.zone_members(z)) if n in select]
+        self._zm_want = rows
+        self.after_idle(self._zm_select)
+
+    def _zm_select(self):
+        rows = [i for i in self._zm_want if self.zm_tree.exists(i)]
+        self.zm_tree.selection_set(rows)
+        if rows:
+            self.zm_tree.see(rows[-1])
+            self.zm_tree.see(rows[0])
+
+    def rename_zone(self):
+        z = self.cur_zone()
+        if z is None:
+            return
+        old = next(n for s, n, _ in self.cp.zones() if s == z)
+        name = simpledialog.askstring("Rename zone", "Zone name (16 characters)", initialvalue=old, parent=self)
+        if name and name.strip():
+            self.cp.zone_rename(z, name.strip()[:16])
+            self.changed()
+
+    def delete_zone(self):
+        z = self.cur_zone()
+        if z is None:
+            return
+        name = next(n for s, n, _ in self.cp.zones() if s == z)
+        if messagebox.askyesno("Delete zone", f"Delete zone {name}? Its channels are kept.", parent=self):
+            try:
+                self.cp.zone_delete(z)
+            except M.CodeplugError as e:
+                messagebox.showerror("Zone", str(e), parent=self)
+            self.changed()
+
+    def zone_add_sel(self, at=None):
+        """The left box's selected channels into the zone, before row at (None: at the end)"""
+        if not self.need():
+            return
+        z = self.cur_zone()
+        if z is None:
+            messagebox.showinfo("Zone", "Pick the zone to edit on the left first.", parent=self)
+            return
+        mem = self.zone_members(z)
+        sel = set(self.za_tree.selection())
+        add = [int(i) for i in self.za_tree.get_children() if i in sel and int(i) not in mem]
+        if not add:
+            return
+        at = len(mem) if at is None else at
+        self._zone_put(z, mem[:at] + add + mem[at:], add)
+
+    def _zone_rows(self):
+        z = self.cur_zone()
+        return z, sorted(int(i) for i in self.zm_tree.selection()) if z is not None else []
+
+    def zone_remove(self):
+        z, rows = self._zone_rows()
+        if rows:
+            self._zone_put(z, [n for i, n in enumerate(self.zone_members(z)) if i not in rows])
+
+    def zone_move(self, d):
+        z, rows = self._zone_rows()
+        if not rows:
+            return
+        mem = self.zone_members(z)
+        if not 0 <= (rows[0] if d < 0 else rows[-1]) + d < len(mem):
+            return
+        moved = [mem[i] for i in rows]
+        for i in rows if d < 0 else reversed(rows):
+            mem[i], mem[i + d] = mem[i + d], mem[i]
+        self._zone_put(z, mem, moved)
+
+    def zone_reorder(self, at):
+        """The right box's selected channels dropped on row at (None: the end)"""
+        z, rows = self._zone_rows()
+        if not rows or at in rows:
+            return
+        mem = self.zone_members(z)
+        moved = [mem[i] for i in rows]
+        at = len(mem) if at is None else at + (1 if at > rows[0] else 0)
+        before = [n for i, n in enumerate(mem) if i < at and i not in rows]
+        after = [n for i, n in enumerate(mem) if i >= at and i not in rows]
+        self._zone_put(z, before + moved + after, moved)
+
+    # ── talk groups ──
+    def sel_talkgroups(self):
+        return [int(i) for i in self.tg_tree.selection()]
+
+    def new_talkgroup(self):
+        if not self.need():
+            return
+        r = Form(self, "New talk group", [("tg", "Talk group number", "", "str"),
+                                          ("name", "Name (16 characters)", "", "str")]).result
+        if not r:
+            return
+        try:
+            tg = int(r["tg"])
+            name = r["name"].strip()[:16] or f"TG {tg}"
+            self.add_talkgroup(tg, name, rename=True)
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Talk group", str(e), parent=self)
+            return
+        self.changed()
+
+    def add_talkgroup(self, tg, name, rename=False):
+        """The contact of group call tg (added if missing; renamed when rename, or when its name is only its number);
+        its index"""
+        tg = int(tg)
+        if not 1 <= tg <= 0xFFFFFF:
+            raise ValueError(f"{tg} is not a talk group number")
+        name = (name or f"TG {tg}").strip()[:16]
+        for i, (nm, ident, t) in self.cp.contacts().items():
+            if ident == tg and t == 0:
+                if nm != name and (rename or nm.strip() in (f"TG {tg}", f"TG{tg}", str(tg))):
+                    self.cp.set_contact(i, name, tg)
+                return i
+        return self.cp.add_contact(name, tg)
+
+    def edit_talkgroup(self):
+        sel = self.sel_talkgroups()
+        if len(sel) != 1:
+            return
+        name, ident, t = self.cp.contacts()[sel[0]]
+        r = Form(self, "Talk group", [("tg", "Number", ident, "str"), ("name", "Name (16 characters)", name, "str")]
+                 ).result
+        if not r:
+            return
+        try:
+            self.cp.set_contact(sel[0], r["name"].strip()[:16] or f"TG {int(r['tg'])}", int(r["tg"]))
+        except (ValueError, M.CodeplugError) as e:
+            messagebox.showerror("Talk group", str(e), parent=self)
+            return
+        self.changed()
+
+    def delete_talkgroups(self):
+        sel = self.sel_talkgroups()
+        if not sel:
+            return
+        uses = sum(len(a) + len(b) for a, b in (self.cp.contact_refs(i) for i in sel))
+        if not messagebox.askyesno("Delete", f"Delete {len(sel)} talk group(s)?" + (
+                f"\n\nThey are used {uses} time(s): they come out of their RX group lists, and channels that talk "
+                "to them get no talk group." if uses else ""), parent=self):
+            return
+        for i in sel:
+            self.cp.delete_contact(i)
+        self.changed()
+
+    def pick_list(self, title, note=None):
+        """An RX group list picked or made: its number, or None"""
+        lists = self.cp.rx_lists()
+        choices = [f"{n}: {name} ({len(m)})" for n, (name, m) in sorted(lists.items())] + ["(new list)"]
+        r = Form(self, title, [("list", "RX group list", choices[0], "choice:" + "|".join(choices)),
+                               ("name", "Name, for a new list", "", "str")], note=note).result
+        if not r:
+            return None
+        if r["list"] == "(new list)":
+            name = r["name"].strip()[:16]
+            if not name:
+                messagebox.showerror("RX group list", "Give the new list a name.", parent=self)
+                return None
+            return self.cp.add_rx_list(name, [])
+        return int(r["list"].split(":")[0])
+
+    def add_to_list(self, n, contacts):
+        """Contacts added to list n (those already in it skipped), going on in new lists "<name> 2"... past 32;
+        the lists written to"""
+        name, members = self.cp.rx_lists()[n]
+        new = [c for c in contacts if c not in members]
+        out = [n]
+        room = 32 - len(members)
+        self.cp.set_rx_list(n, name, members + new[:room])
+        new = new[room:]
+        k = 2
+        while new:
+            out.append(self.cp.add_rx_list(f"{name[:13]} {k}", new[:32]))
+            new = new[32:]
+            k += 1
+        return out
+
+    def talkgroups_to_list(self):
+        sel = self.sel_talkgroups()
+        if not sel:
+            return
+        try:
+            n = self.pick_list("Add to RX group list", f"{len(sel)} talk group(s) go into the list.")
+            if n is None:
+                return
+            out = self.add_to_list(n, sel)
+        except M.CodeplugError as e:
+            messagebox.showerror("RX group list", str(e), parent=self)
+            return
+        self.changed()
+        self.status.set(f"Added to list(s) {', '.join(map(str, out))}.")
+
+    def import_csv(self):
+        if not self.need():
+            return
+        path = filedialog.askopenfilename(parent=self, initialdir=work_dir("data"), title="RadioReference talk groups",
+                                          filetypes=[("RadioReference export", "*.csv"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            rows = read_rr_csv(path)
+        except (OSError, csv.Error) as e:
+            messagebox.showerror("Import", str(e), parent=self)
+            return
+        if not rows:
+            messagebox.showerror("Import", "No talk groups in that file (it needs a Decimal column).", parent=self)
+            return
+        self.import_rows(rows)
+
+    def import_rows(self, rows):
+        """[(tg, alpha tag, mode, category, description)]: picked ones into the codeplug (and an RX group list)"""
+        have = {ident for _, ident, t in self.cp.contacts().values() if t == 0}
+        table = [(tg, tag, mode, cat, desc + ("  (in the codeplug)" if tg in have else "")) for tg, tag, mode, cat, desc
+                 in rows]
+        picked = Picker(self, "Import talk groups", ("TG", "Alpha tag", "Mode", "Category", "Description"),
+                        (70, 140, 50, 200, 380), table,
+                        note="Pick the talk groups to add. Mode: D digital, E encrypted, T TDMA (Phase 2: heard only "
+                             "from a channel's RX group list, not through Follow all). Each becomes a talk group named by its alpha tag (16 characters).",
+                        hide=("Hide encrypted", lambda r: "E" in r[2])).result
+        if not picked:
+            return
+        names = {tg: tag for tg, tag, *_ in rows}
+        try:
+            idx = [self.add_talkgroup(tg, names[tg] or f"TG {tg}") for tg in picked]
+        except (ValueError, M.CodeplugError) as e:
+            self.changed()
+            messagebox.showerror("Import", f"Stopped: {e}", parent=self)
+            return
+        self.changed()
+        msg = f"{len(idx)} talk group(s) in the codeplug."
+        if messagebox.askyesno("Import", msg + "\n\nPut them in an RX group list too?", parent=self):
+            try:
+                n = self.pick_list("RX group list for the import")
+                if n is not None:
+                    out = self.add_to_list(n, idx)
+                    msg += f" In list(s) {', '.join(map(str, out))}."
+            except M.CodeplugError as e:
+                messagebox.showerror("RX group list", str(e), parent=self)
+            self.changed()
+        self.nb.select(2)
+        self.status.set(msg)
+
+    # dev25: RadioReference download (rr_client.py): the user's own Premium account and the application key
+    def rr_download(self):
+        if not self.need():
+            return
+        import json
+        cfg_path = os.path.join(work_dir(), "radioreference.json")     # user name and key only, never the password
+        try:
+            cfg = json.load(open(cfg_path, encoding="utf-8"))
+        except (OSError, ValueError):
+            cfg = {}
+        d = RRDialog(self, cfg)
+        if not d.result:
+            return
+        sid, user, pw, key, keep = d.result
+        if keep:
+            try:
+                keep_key = cfg.get("app_key", "") if d.builtin else key     # the built-in key is never written out
+                with open(cfg_path, "w", encoding="utf-8") as f:
+                    json.dump({"username": user, "app_key": keep_key, "last_sid": sid}, f)
+            except OSError:
+                pass
+        import rr_client as R
+        self.status.set(f"RadioReference: system {sid} ...")
+        self.update_idletasks()
+        try:
+            c = R.Client(user, pw, key)
+            tgs, cats = c.talkgroups(sid), c.categories(sid)
+            try:
+                raw_sites = c.sites(sid)
+                sites = R.site_rows(raw_sites)
+            except R.RRError:
+                raw_sites, sites = [], []
+            try:
+                details = c.system(sid)
+            except R.RRError:
+                details = {}
+        except R.RRError as e:
+            self.status.set("")
+            messagebox.showerror("RadioReference", str(e), parent=self)
+            return
+        rows = R.tg_rows(tgs, cats)
+        if not rows:
+            messagebox.showerror("RadioReference", f"No talk groups for system {sid}.", parent=self)
+            return
+        data = work_dir("data")
+        R.save_csv(os.path.join(data, f"trs_tg_{sid}.csv"), rows, R.TG_FIELDS)
+        if sites:
+            R.save_csv(os.path.join(data, f"trs_sites_{sid}.csv"), sites, R.SITE_FIELDS)
+        self.status.set(f"RadioReference: {len(rows)} talk groups, {len(sites)} sites (saved in data/ for the console's "
+                        f"names)")
+        if sites:
+            self.rr_sites = (sid, sites)
+        self.rr_system(sid, details, raw_sites, len(sites))
+        self.import_rows([(r["Decimal"], r["Alpha Tag"], r["Mode"], r["Category"], r["Description"]) for r in rows])
+
+    # The downloaded system as a P25 trunked system: one with the same WACN and System ID gets the new control
+    # channels added (its own kept, and its other settings), else a new one (encrypted calls skipped, site scan off)
+    def rr_system(self, sid, details, raw_sites, nsites):
+        import rr_client as R
+        name, ids = R.system_info(details)
+        ccs = R.control_freqs(raw_sites)
+        if not ids or not ccs:
+            if nsites:
+                messagebox.showinfo("RadioReference", f"System {sid}: {nsites} site(s), but no P25 WACN / System ID "
+                                    "or control channels to make a trunked system from. Trunked systems > the "
+                                    "system's control channels can take a pasted list.", parent=self)
+            return
+        wacn, sysid = ids[0]
+        cp = self.cp
+        n = next((k for k, s in cp.systems.items() if s.type == M.KIND_P25_TRUNK and s.wacn == wacn and
+                  s.sysid == sysid), None)
+        have = {e.chan_fields()[1] for e in cp.control_channels(n)} if n is not None else set()
+        add = [hz for hz in ccs if hz not in have]
+        more = f" ({len(ids)} System IDs on RadioReference: the first is used)" if len(ids) > 1 else ""
+        if n is not None:
+            q = (f"The codeplug's system '{cp.systems[n].name}' is {name} (WACN {wacn:X}, System ID {sysid:X}){more}. "
+                 f"Add its {len(add)} new control channel(s) from {nsites} site(s)?")
+            if not add:
+                self.status.set(f"RadioReference: system '{cp.systems[n].name}' already has all {len(ccs)} control "
+                                f"channels.")
+                return
+        else:
+            q = (f"Add the trunked system {name} (WACN {wacn:X}, System ID {sysid:X}){more} with {len(ccs)} control "
+                 f"channel(s) from {nsites} site(s)? Channels for it are made in Channels.")
+        if not messagebox.askyesno("RadioReference", q, parent=self):
+            return
+        if n is None:
+            try:
+                n = cp.new_system((name or f"RR {sid}")[:16])
+            except M.CodeplugError as e:
+                messagebox.showerror("RadioReference", str(e), parent=self)
+                return
+            cp.systems[n].wacn, cp.systems[n].sysid = wacn, sysid
+        old = cp.control_channels(n)
+        cp.replace(n, M.CLS_CHANNEL, old + [M.Entry.control(n, hz) for hz in add], True)
+        self.changed()
+        total = len(old) + len(add)
+        self.status.set(f"RadioReference: system '{cp.systems[n].name}', {len(add)} control channels added, {total} in "
+                        f"all" + (" (the radio hunts the first 64)." if total > 64 else "."))
+
+    # ── RX group lists ──
+    def cur_list(self):
+        s = self.rl_tree.selection()
+        return int(s[0]) if s else None
+
+    def show_list(self):
+        self.rm_tree.delete(*self.rm_tree.get_children())
+        n = self.cur_list()
+        if self.cp is None or n is None:
+            return
+        contacts = self.cp.contacts()
+        for k, m in enumerate(self.cp.rx_lists().get(n, ("", []))[1]):
+            name, ident, _ = contacts.get(m, ("(missing contact)", "", 0))
+            self.rm_tree.insert("", "end", iid=str(k), values=(m, name, ident))
+
+    def new_list(self):
+        if not self.need():
+            return
+        name = simpledialog.askstring("New RX group list", "List name (16 characters)", parent=self)
+        if name and name.strip():
+            try:
+                n = self.cp.add_rx_list(name.strip()[:16], [])
+            except M.CodeplugError as e:
+                messagebox.showerror("RX group list", str(e), parent=self)
+                return
+            self.changed()
+            self.rl_tree.selection_set(str(n))
+
+    def rename_list(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        name, members = self.cp.rx_lists()[n]
+        v = simpledialog.askstring("Rename", "List name (16 characters)", initialvalue=name, parent=self)
+        if v and v.strip():
+            self.cp.set_rx_list(n, v.strip()[:16], members)
+            self.changed()
+
+    def delete_list(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        name, _ = self.cp.rx_lists()[n]
+        on = [c.n for c in self.cp.channels() if c.rx_list == n]
+        if messagebox.askyesno("Delete", f"Delete the RX group list {name}?" + (
+                f"\n\nChannels {', '.join(map(str, on))} use it and get no list." if on else ""), parent=self):
+            self.cp.delete_rx_list(n)
+            self.changed()
+
+    def list_add(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        members = self.cp.rx_lists()[n][1]
+        rows = [(i, name, ident) for i, (name, ident, t) in sorted(self.cp.contacts().items())
+                if t == 0 and i not in members]
+        picked = Picker(self, "Add talk groups", ("#", "Name", "ID"), (50, 180, 120), rows).result
+        if picked:
+            try:
+                out = self.add_to_list(n, picked)
+            except M.CodeplugError as e:
+                messagebox.showerror("RX group list", str(e), parent=self)
+                return
+            self.changed()
+            if len(out) > 1:
+                self.status.set(f"The list was full: the rest went into list(s) {', '.join(map(str, out[1:]))}.")
+
+    def list_remove(self):
+        n = self.cur_list()
+        rm = {int(i) for i in self.rm_tree.selection()}
+        if n is None or not rm:
+            return
+        name, members = self.cp.rx_lists()[n]
+        self.cp.set_rx_list(n, name, [m for k, m in enumerate(members) if k not in rm])
+        self.changed()
+
+    def list_move(self, d):
+        n = self.cur_list()
+        sel = self.rm_tree.selection()
+        if n is None or len(sel) != 1:
+            return
+        name, members = self.cp.rx_lists()[n]
+        i, j = int(sel[0]), int(sel[0]) + d
+        if 0 <= j < len(members):
+            members[i], members[j] = members[j], members[i]
+            self.cp.set_rx_list(n, name, members)
+            self.changed()
+            self.rm_tree.selection_set(str(j))
+
+    def list_to_channels(self):
+        n = self.cur_list()
+        if n is None:
+            return
+        rows = [(c.n, c.name, M.KIND_NAMES.get(c.kind, c.mode_text())) for c in self.cp.channels()
+                if c.kind == M.KIND_P25_TRUNK]
+        picked = Picker(self, "Use the list on channels", ("#", "Name", "Mode"), (50, 180, 120), rows,
+                        note="The picked trunked channels hear this list's talk groups (with Follow all off).").result
+        for c in picked or []:
+            self.cp.set_channel_rx_list(c, n)
+        if picked:
+            self.changed()
+
+    def set_channel_list(self):
+        sel = self.sel_channels()
+        if not sel:
+            return
+        n = self.pick_list("RX group list", f"{len(sel)} channel(s) hear this list's talk groups (with Follow all "
+                                            "off).")
+        if n is None:
+            return
+        for c in sel:
+            self.cp.set_channel_rx_list(c, n)
+        self.changed()
+
     # ── files ──
     def open_path(self, path):
         try:
@@ -740,6 +1960,8 @@ class Editor(tk.Tk):
         self.title(f"Open25 codeplug editor - {os.path.basename(path)}")
         self.status.set(f"Opened {path}: {len(self.cp.channels())} channels, {len(self.cp.systems)} systems.")
         self.refresh()
+        if self.on_open:
+            self.on_open()
 
     def open_file(self):
         if not self.discard_ok():
@@ -785,6 +2007,8 @@ class Editor(tk.Tk):
             return
         if self.discard_ok():
             self.destroy()
+            if self._own_root is not None:
+                self._own_root.destroy()
 
     # ── the radio ──
     def scan_ports(self):
@@ -801,32 +2025,44 @@ class Editor(tk.Tk):
         for w in (self.b_read, self.b_write):
             w.state(["disabled"] if b else ["!disabled"])
 
-    def run_cps(self, label, *args):
-        """cps_client.py in a subprocess (this thread waits): (exit code, output)"""
-        cmd = [sys.executable, self.cps, "--port", self.port_name(), "--offset", OFFSET, "--regions", "codeplug",
-               *args]
+    def run_cps(self, label, cmd, path):
+        """cps_client's read, write or verify of the codeplug regions, as its command line does them (this thread
+        waits): (exit code, output)"""
+        cc = self.cps
         self.events.put(("status", label))
         self.events.put(("prog", 0))
-        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        out, buf = [], b""
-        while True:
-            ch = p.stdout.read(1)
-            if not ch:
-                break
-            if ch in b"\r\n":
-                line = buf.decode("utf-8", "replace").strip()
-                buf = b""
-                m = re.fullmatch(r"(\d+)%", line)
-                if m:
-                    self.events.put(("prog", int(m.group(1))))
-                elif line:
-                    out.append(line)
-            else:
-                buf += ch
-        if buf.strip():
-            out.append(buf.decode("utf-8", "replace").strip())
-        return p.wait(), "\n".join(out)
+
+        def prog(done, total):
+            self.events.put(("prog", done * 100 // max(total, 1)))
+        regions = cc.REGIONS["codeplug"]
+        try:
+            cps = cc.open_cps(self.port_name(), None, offset=int(OFFSET, 0))
+        except Exception as e:              # noqa: BLE001 - the port: shown to the user
+            return 2, f"error: {e}"
+        try:
+            if cmd == "read":
+                img = cps.read_image(regions, progress=prog)
+                with open(path, "wb") as f:
+                    f.write(img)
+                return 0, f"read {sum(e - s for s, e in regions)} bytes into {path}"
+            if cmd == "write":
+                img = cc.load_image(path)
+                board = cc.rfoundryboards.from_debuglink_name(cps.info()["model"])
+                cps.write_image(img, regions, reboot=True, progress=prog, protect=board)
+                return 0, f"wrote {path}; the radio restarts"
+            if cmd == "verify":
+                img = cc.load_image(path)
+                back = cps.read_image(regions, progress=prog)
+                lo, hi = cc.SETTINGS_AREA
+                d = cc.compare(img, back, regions,
+                               skip=[cc.SETTINGS_AREA] if cc.area_kept(img[lo:hi], back[lo:hi]) else ())
+                lines = [f"{addr:#08x}: file {x:#04x} radio {y:#04x}" for addr, x, y in d[:20]]
+                return (0 if not d else 1), "\n".join(lines + ["match" if not d else f"{len(d)} bytes differ"])
+            raise ValueError(cmd)
+        except Exception as e:              # noqa: BLE001 - CpsError and the port's: shown to the user
+            return 1, f"error: {e}"
+        finally:
+            cps.close()
 
     def explain(self, out):
         low = out.lower()
@@ -836,11 +2072,13 @@ class Editor(tk.Tk):
 
     def in_thread(self, fn):
         if not self.cps:
-            messagebox.showerror("Radio", "cps_client.py not found: set RFOUNDRY_TOOLS to RadioFoundry's tools folder.",
-                                 parent=self)
+            messagebox.showerror("Radio", "RadioFoundry's cps_client was not found: set RFOUNDRY_TOOLS to its tools "
+                                 "folder.", parent=self)
             return
         if not self.port_name():
             messagebox.showerror("Radio", "Pick the programming cable's COM port.", parent=self)
+            return
+        if self.radio_hooks and not self.radio_hooks[0](self.port_name()):
             return
         self.set_busy(True)
 
@@ -936,6 +2174,8 @@ class Editor(tk.Tk):
                     messagebox.showinfo(ev[1], ev[2], parent=self)
                 elif kind == "done":
                     self.set_busy(False)
+                    if self.radio_hooks:
+                        self.radio_hooks[1](self.port_name())
                     self.prog["value"] = 0
                     self.show_space()
         except queue.Empty:
@@ -948,7 +2188,8 @@ def main():
     ap.add_argument("image", nargs="?")
     ap.add_argument("--port")
     a = ap.parse_args()
-    Editor(a.image, a.port).mainloop()
+    ed = Editor(None, a.image, a.port)
+    ed.master.mainloop()
 
 
 if __name__ == "__main__":

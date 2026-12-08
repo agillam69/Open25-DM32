@@ -7,6 +7,7 @@
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
+#include "codeplug/codeplug_kv.h"
 
 #if CONFIG_P25
 
@@ -240,26 +241,110 @@ void p25_iden_encode(const p25_iden_t *i, uint8_t out[P25_CP_IDEN_LEN])
 static listen_list_t list_gl;
 static contact_t list_c;
 
-__attribute__((noinline)) static void list_groups(const channel_t *ch, p25_trunk_cfg_t *out)
+__attribute__((noinline)) static void list_groups(const channel_t *ch, uint16_t talk_group, uint16_t *groups,
+						   uint8_t *ngroups)
 {
 	if (ch->listen_list == 0u || !codeplug_listen_list(ch->listen_list, &list_gl)) {
 		return;
 	}
-	for (uint8_t i = 0; i < list_gl.count && i < CODEPLUG_LIST_LEN && out->ngroups < P25_CP_GROUPS_MAX; i++) {
+	for (uint8_t i = 0; i < list_gl.count && i < CODEPLUG_LIST_LEN && *ngroups < P25_CP_GROUPS_MAX; i++) {
 		if (list_gl.contacts[i] == 0u || !codeplug_contact(list_gl.contacts[i], &list_c) ||
-		    list_c.type != CONTACT_GROUP || list_c.id < 1u || list_c.id > 0xFFFFu || list_c.id == out->talk_group) {
+		    list_c.type != CONTACT_GROUP || list_c.id < 1u || list_c.id > 0xFFFFu || list_c.id == talk_group) {
 			continue;
 		}
 		bool dup = false;
-		for (uint8_t k = 0; k < out->ngroups; k++) {
-			dup = dup || out->groups[k] == (uint16_t)list_c.id;
+		for (uint8_t k = 0; k < *ngroups; k++) {
+			dup = dup || groups[k] == (uint16_t)list_c.id;
 		}
 		if (!dup) {
-			out->groups[out->ngroups++] = (uint16_t)list_c.id;
+			groups[(*ngroups)++] = (uint16_t)list_c.id;
 		}
 	}
 }
 #endif
+
+// The channel's talk group, follow-all and RX group list (p25_trunk_load's last part)
+static void trunk_groups(uint16_t number, const channel_t *ch, uint16_t *talk_group, bool *follow_all,
+			 uint16_t *groups, uint8_t *ngroups)
+{
+	uint32_t tg;
+	bool unit;
+	talk_target(ch, &tg, &unit);
+	*talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
+	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
+	int n = codeplug_tag_params(number, ch, p, 1);
+	*follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
+	*ngroups = 0;
+#if CONFIG_DMR
+	if (!*follow_all) {
+		list_groups(ch, *talk_group, groups, ngroups);
+	}
+#else
+	(void)groups;
+#endif
+}
+
+bool p25_trunk_groups(uint16_t number, const channel_t *ch, p25_trunk_groups_t *out)
+{
+	codeplug_tag_t t;
+	if (ch->kind != CODEPLUG_KIND_P25_TRUNK || !codeplug_tag_read(number, &t) || t.kind != ch->kind) {
+		return false;
+	}
+	memset(out, 0, sizeof *out);
+	trunk_groups(number, ch, &out->talk_group, &out->follow_all, out->groups, &out->ngroups);
+	return true;
+}
+
+// Open25 (dev30): a system's control channels (in hunt order: by entry number, the lowest P25_CP_CTL_MAX) and plan rows
+// (each identifier's lowest-numbered row), in one walk of the entries. codeplug_sys_entry_next, once per entry, walked
+// them all again each time, every walk re-checking the settings area whole: about 70 000 flash reads and 1.4 s of the
+// radio task for a system of 38 entries (found on air with dev29, p25.begin_ms; counted on the codeplug, PC side). This
+// walk is about 7 000. v: CODEPLUG_SYS_ENTRY_HDR + 24 octets
+static uint8_t ctl_key[P25_CP_CTL_MAX];
+static uint8_t plan_key[P25_CP_IDEN_MAX];
+
+static void sys_entries(uint8_t system, p25_trunk_cfg_t *out, uint8_t *v)
+{
+	codeplug_kv_cursor_t c;
+	uint16_t k;
+	int n;
+
+	codeplug_kv_begin(&c, CODEPLUG_KEY_SYS_CHAN, (uint16_t)(CODEPLUG_KEY_SYS_CHAN + 0xFFu));
+	while ((n = codeplug_kv_next(&c, &k, v, (uint16_t)(CODEPLUG_SYS_ENTRY_HDR + 24u))) >= 0) {
+		if (n < (int)CODEPLUG_SYS_ENTRY_HDR || v[0] != system) {
+			continue;
+		}
+		uint8_t key = (uint8_t)(k - CODEPLUG_KEY_SYS_CHAN);
+		int blen = n - (int)CODEPLUG_SYS_ENTRY_HDR < 24 ? n - (int)CODEPLUG_SYS_ENTRY_HDR : 24;
+		const uint8_t *body = &v[CODEPLUG_SYS_ENTRY_HDR];
+		if (v[1] == CODEPLUG_ENTRY_CHANNEL && (v[3] & CODEPLUG_ENTRY_CONTROL) != 0) {
+			uint8_t i = out->ctl_count;
+			while (i > 0 && ctl_key[i - 1u] > key) {
+				i--;
+			}
+			if (i >= P25_CP_CTL_MAX) {
+				continue;	// past the lowest P25_CP_CTL_MAX
+			}
+			uint8_t last = out->ctl_count < P25_CP_CTL_MAX ? out->ctl_count : (uint8_t)(P25_CP_CTL_MAX - 1u);
+			memmove(&ctl_key[i + 1u], &ctl_key[i], (size_t)(last - i));
+			memmove(&out->ctl_site[i + 1u], &out->ctl_site[i], (size_t)(last - i));
+			memmove(&out->ctl[i + 1u], &out->ctl[i], (size_t)(last - i) * sizeof(out->ctl[0]));
+			ctl_key[i] = key;
+			out->ctl_site[i] = v[2];
+			p25_ctl_decode(body, blen, &out->ctl[i]);
+			if (out->ctl_count < P25_CP_CTL_MAX) {
+				out->ctl_count++;
+			}
+		} else if (v[1] == CODEPLUG_ENTRY_PLAN && v[2] < P25_CP_IDEN_MAX) {
+			uint8_t g = v[2];
+			if ((out->iden_set & (1u << g)) == 0 || key < plan_key[g]) {
+				out->iden_set |= (uint16_t)(1u << g);
+				plan_key[g] = key;
+				p25_iden_decode(body, blen, &out->iden[g]);
+			}
+		}
+	}
+}
 
 bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 {
@@ -278,35 +363,8 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
 	out->listen_only = (sy.flags & CODEPLUG_SYS_TX) == 0;
 	out->unit_id = unit_id(ch, sy.own_id);
 
-	codeplug_sys_entry_t e;
-	int at = -1;
-	while (out->ctl_count < P25_CP_CTL_MAX &&
-	       codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
-			out->ctl_site[out->ctl_count] = e.group;
-			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count++]);
-		}
-	}
-	at = -1;
-	while (codeplug_sys_entry_next(&at, ch->system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {
-		if (e.group < P25_CP_IDEN_MAX && (out->iden_set & (1u << e.group)) == 0) {
-			out->iden_set |= (uint16_t)(1u << e.group);
-			p25_iden_decode(b, e.len, &out->iden[e.group]);
-		}
-	}
-
-	uint32_t tg;
-	bool unit;
-	talk_target(ch, &tg, &unit);
-	out->talk_group = unit ? (uint16_t)P25_CP_TG_DEFAULT : (uint16_t)tg;
-	uint8_t p[1 + CODEPLUG_TAG_HEAD_MAX];
-	int n = codeplug_tag_params(number, ch, p, 1);
-	out->follow_all = n >= 1 && (p[0] & P25_TCH_FOLLOW_ALL) != 0;
-#if CONFIG_DMR
-	if (!out->follow_all) {
-		list_groups(ch, out);
-	}
-#endif
+	sys_entries(ch->system, out, b);
+	trunk_groups(number, ch, &out->talk_group, &out->follow_all, out->groups, &out->ngroups);
 	if ((t.flags & P25_TAG_NO_FALLBACK) == 0) {
 		bool own = (t.flags & CODEPLUG_TAG_FALLBACK) != 0;
 		uint16_t fb = own ? t.fb_chan : sy.fb_chan;

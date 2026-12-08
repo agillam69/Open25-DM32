@@ -4169,14 +4169,21 @@ static void dmr_end(radio_sm_t *sm) { (void)sm; }
 // --- Scan (radio/scan.c decides; this tunes) ---
 #if CONFIG_SCAN
 // A channel scan and dual watch can listen to (number: where it is stored, 0 the VFO): not parked, and one a stop can
-// judge. A P25 trunked channel is left out: it follows its system's control channel, nothing a stop of a few hundred
-// milliseconds decides, and so is a Tier III one. An NXDN channel at a rate the board's air interface can't receive hears nothing
+// judge. A DMR Tier III channel is left out. Open25 (dev25): a P25 trunked channel is scanned as a longer stop: its
+// follower finds the control channel (at once from the second pass: radio_p25 remembers it), the stop waits a while for
+// a grant to one of its talk groups and holds on the call (scan_trunk). An NXDN channel at a rate the board's air
+// interface can't receive hears nothing
 static bool scan_listens(const channel_t *ch, uint16_t number)
 {
 	(void)number;
-	if (parked(ch) || ch->kind == CODEPLUG_KIND_P25_TRUNK || ch->kind == CODEPLUG_KIND_DMR_TRUNK) {
+	if (parked(ch) || ch->kind == CODEPLUG_KIND_DMR_TRUNK) {
 		return false;
 	}
+#if !CONFIG_P25_TRUNK
+	if (ch->kind == CODEPLUG_KIND_P25_TRUNK) {
+		return false;
+	}
+#endif
 #if CONFIG_NXDN
 	if (ch->mode == RADIO_MODE_NXDN && !radio_nxdn_receives(ch, number)) {
 		return false;
@@ -4185,13 +4192,95 @@ static bool scan_listens(const channel_t *ch, uint16_t number)
 	return true;
 }
 
+#if CONFIG_P25_TRUNK
+// Open25 (dev26): a step onto a trunked channel. Its tune starts the follower, which holds the radio task for a second
+// or more (found on air with dev25: the stop's clock, taken before that, had its dwell used up at the first poll, the
+// scan stepped straight on to the next trunked stop, and two of those back to back kept the idle task, which feeds the
+// watchdog, from running for 3 s: a hang reset). The first poll after such a step starts the stop's clock again
+static bool scan_retime;
+
+// Open25 (dev28): one stop per trunked system (radio_p25.h radio_p25_scan_add). At a zone scan's start, a trunked
+// channel after the first of its system in the zone is folded into that one (up to RADIO_P25_SCAN_SYSTEMS systems; a
+// further system's channels stay stops of their own). Its talk groups join the system's stop one channel per poll
+// (scan_collect), so no poll reads more than a channel's groups
+#define SCAN_NO_COLLECT	0xFFFFu
+static uint8_t scan_folded[(CODEPLUG_ZONE_MAX + 7) / 8];
+static bool scan_folds;			// any position folded
+static uint16_t scan_collect_pos = SCAN_NO_COLLECT;
+
+static bool scan_is_folded(uint16_t pos)
+{
+	return pos < CODEPLUG_ZONE_MAX && (scan_folded[pos / 8u] & (1u << (pos % 8u))) != 0;
+}
+#endif
+
+// The listen time per stop with nothing heard (the setting; a trunked stop has its own)
+static uint16_t scan_dwell(const radio_sm_t *sm)
+{
+	return sm->set.scan_dwell_ms < SCAN_SETTLE_MS ? SCAN_SETTLE_MS : sm->set.scan_dwell_ms;
+}
+
 static bool scan_usable(uint16_t pos, void *ctx)
 {
 	const radio_sm_t *sm = ctx;
 	channel_t ch;
+#if CONFIG_P25_TRUNK
+	if (sm->scan.kind == SCAN_ZONE && scan_is_folded(pos)) {
+		return false;	// its system's stop listens for it
+	}
+#endif
 	return pos < sm->zone.count && channel_read(sm->zone.channels[pos], &ch) && !ch.scan_skip &&
 	       scan_listens(&ch, sm->zone.channels[pos]);
 }
+
+#if CONFIG_P25_TRUNK
+// A zone scan's start: which trunked channels fold into their system's stop (scan_folded above)
+static void scan_fold(radio_sm_t *sm)
+{
+	uint16_t sys[RADIO_P25_SCAN_SYSTEMS];
+	uint8_t nsys = 0;
+
+	memset(scan_folded, 0, sizeof(scan_folded));
+	scan_folds = false;
+	radio_p25_scan_reset();
+	scan_collect_pos = 0;
+	for (uint16_t pos = 0; pos < sm->zone.count && pos < CODEPLUG_ZONE_MAX; pos++) {
+		channel_t ch;
+		if (!scan_usable(pos, sm) || !channel_read(sm->zone.channels[pos], &ch) ||
+		    ch.kind != CODEPLUG_KIND_P25_TRUNK) {
+			continue;
+		}
+		bool seen = false;
+		for (uint8_t k = 0; k < nsys; k++) {
+			seen = seen || sys[k] == ch.system;
+		}
+		if (seen) {
+			scan_folded[pos / 8u] |= (uint8_t)(1u << (pos % 8u));
+			scan_folds = true;
+		} else if (nsys < RADIO_P25_SCAN_SYSTEMS) {
+			sys[nsys++] = ch.system;
+		}
+	}
+}
+
+// One zone position's talk groups into its system's stop per poll, until the zone is done
+static void scan_collect(radio_sm_t *sm)
+{
+	if (scan_collect_pos == SCAN_NO_COLLECT) {
+		return;
+	}
+	if (scan_collect_pos >= sm->zone.count) {
+		scan_collect_pos = SCAN_NO_COLLECT;
+		return;
+	}
+	uint16_t pos = scan_collect_pos++;
+	channel_t ch;
+	if (channel_read(sm->zone.channels[pos], &ch) && ch.kind == CODEPLUG_KIND_P25_TRUNK && !ch.scan_skip &&
+	    scan_listens(&ch, sm->zone.channels[pos])) {
+		radio_p25_scan_add(sm->zone.channels[pos], &ch);
+	}
+}
+#endif
 
 // Dual watch (SCAN_DUAL): the receiver alternates between two channels, dual[0] and dual[1], skip flags ignored. With
 // CONFIG_DUAL_WATCH each is a channel of any zone or the VFO, and PTT talks on the selected one without ending the
@@ -4252,8 +4341,9 @@ static const zone_t *dual_read(const radio_sm_t *sm, const radio_dual_ref_t *r, 
 #else
 	(void)buf;
 #endif
+	// Open25 (dev25): a trunked channel is a zone scan's stop only: dual watch's looks would break its follow
 	return z != NULL && r->pos < z->count && channel_read(z->channels[r->pos], ch) &&
-	       scan_listens(ch, z->channels[r->pos]) ? z : NULL;
+	       ch->kind != CODEPLUG_KIND_P25_TRUNK && scan_listens(ch, z->channels[r->pos]) ? z : NULL;
 }
 
 static bool dual_ok(const radio_sm_t *sm, const radio_dual_ref_t *r)
@@ -4548,6 +4638,14 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 	bool hear_all = hear_all_on(sm);	// never in dual watch (hear_all_on)
 #endif
 	scan_end(sc);
+#if CONFIG_P25_TRUNK
+	if (kind == SCAN_ZONE) {
+		memset(scan_folded, 0, sizeof(scan_folded));
+		scan_folds = false;
+		scan_collect_pos = SCAN_NO_COLLECT;
+		radio_p25_scan_reset();	// a follower left running listens for its own channel's groups again
+	}
+#endif
 	if (cancel) {
 		if (kind == SCAN_DUAL) {
 			if (!dual_here(sm, sm->dual_sel)) {
@@ -4598,7 +4696,7 @@ static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 	for (uint16_t pos = from; pos < sm->zone.count; pos++) {
 		channel_t ch;
 		if (pos == fm || scan_pos_skipped(&sm->scan, pos) || !channel_read(sm->zone.channels[pos], &ch) ||
-		    ch.scan_skip || ch.rx_hz != sm->view.ch.rx_hz || !scan_listens(&ch, sm->zone.channels[pos])) {
+		    ch.scan_skip || ch.kind == CODEPLUG_KIND_P25_TRUNK || ch.rx_hz != sm->view.ch.rx_hz || !scan_listens(&ch, sm->zone.channels[pos])) {
 			continue;
 		}
 		if ((CONFIG_DMR && ch.mode == RADIO_MODE_DMR) || air_mode(ch.mode)) {
@@ -4680,8 +4778,19 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 			scan_stop(sm, false, now_ms);
 			return false;
 		}
+#if CONFIG_P25_TRUNK
+		if (pos == sm->view.zone_pos && ch.kind == CODEPLUG_KIND_P25_TRUNK && radio_p25_trunked()) {
+			// Open25 (dev28): the zone's only stop is this system's: the follower keeps its control channel
+			scan_tuned(sc, now_ms);
+			scan_publish(sm);
+			return true;
+		}
+#endif
 		set_channel(sm, (uint16_t)pos, &ch);
 		tune(sm, now_ms);
+#if CONFIG_P25_TRUNK
+		scan_retime = ch.kind == CODEPLUG_KIND_P25_TRUNK;
+#endif
 	}
 	scan_tuned(sc, now_ms);
 	scan_publish(sm);
@@ -4691,7 +4800,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 static void scan_config(const radio_sm_t *sm, uint8_t kind, scan_cfg_t *cfg)
 {
 	memset(cfg, 0, sizeof(*cfg));
-	cfg->dwell_ms = sm->set.scan_dwell_ms < SCAN_SETTLE_MS ? SCAN_SETTLE_MS : sm->set.scan_dwell_ms;
+	cfg->dwell_ms = scan_dwell(sm);
 	cfg->hold_ms = (uint16_t)(sm->set.scan_hold_s * 1000u);
 	cfg->delay_ms = sm->set.scan_delay_ms;
 	cfg->resume = sm->set.scan_resume;
@@ -4751,12 +4860,26 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	sc->lo_hz = lo_hz;
 	sc->hi_hz = hi_hz;
 	scan_begin(sc, kind, &cfg, now_ms);
+#if CONFIG_P25_TRUNK
+	bool folds = false;
+	if (kind == SCAN_ZONE) {
+		scan_fold(sm);
+		folds = scan_folds;
+	}
+#else
+	const bool folds = false;
+#endif
 	if (kind != SCAN_VFO) {
-		// Nothing to scan when no other channel qualifies
+		// Nothing to scan when no other channel qualifies (Open25 dev28: a system's stop for several channels
+		// is worth scanning alone)
 		scan_t probe = *sc;
 		int next = scan_next_pos(&probe, sm->zone.count, scan_usable, sm);
-		if (next < 0 || next == sm->view.zone_pos) {
+		if (next < 0 || (next == sm->view.zone_pos && !folds)) {
 			scan_end(sc);
+#if CONFIG_P25_TRUNK
+			scan_collect_pos = SCAN_NO_COLLECT;
+			radio_p25_scan_reset();
+#endif
 			return;
 		}
 	}
@@ -4971,6 +5094,32 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 }
 #endif
 
+#if CONFIG_P25_TRUNK
+// Open25 (dev25): a trunked stop's times. Listen: the follower's hunt finds the control channel (one dwell when it is
+// remembered). Probe, from the listen's end: up to PROBE while the control channel's identity is waited for, up to SYNC
+// once it is held, for a grant to one of the channel's talk groups. A followed call holds the stop like any signal
+#define RADIO_SCAN_TRUNK_DWELL_MS	1200
+#define RADIO_SCAN_TRUNK_PROBE_MS	3000
+#define RADIO_SCAN_TRUNK_SYNC_MS	3500
+#define RADIO_SCAN_TRUNK_CARRIER_MS	1000
+
+// What a trunked stop hears: active, a followed call (the follower on a voice channel); sync, the control channel held;
+// carrier, either, or the strength reading while the hunt waits on a candidate. False when the stop isn't trunked
+static bool scan_trunk(const radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms, bool *active, bool *carrier,
+		       bool *sync)
+{
+	if (sm->view.ch.kind != CODEPLUG_KIND_P25_TRUNK || !radio_p25_trunked()) {
+		return false;
+	}
+	radio_p25_trunk_view_t tv;
+	radio_p25_trunk_view(&tv);
+	*active = tv.v.state == P25_FOLLOW_VOICE;
+	*sync = tv.v.state == P25_FOLLOW_CONTROL || *active;
+	*carrier = *sync || (now_ms - sm->scan.tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+	return true;
+}
+#endif
+
 // Every poll while scanning: pause on the monitor, what the receiver hears, move on
 static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 {
@@ -4986,10 +5135,29 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	}
 #endif
 	scan_pause(sc, sm->view.monitor, now_ms);
+#if CONFIG_P25_TRUNK
+	if (scan_retime) {
+		scan_retime = false;
+		scan_tuned(sc, now_ms);	// this poll's time: after the tune that started the follower
+		scan_publish(sm);
+		return;
+	}
+	if (sc->kind == SCAN_ZONE) {
+		scan_collect(sm);
+	}
+#endif
 	bool dmr = sm->view.ch.mode == RADIO_MODE_DMR;
 	bool air = air_mode(sm->view.ch.mode);
 	bool carrier = carrier_heard(sm, st->noise);
 	bool active, sync = false, digital = false;	// digital: the stop's own digital mode heard (scan_mixed)
+	bool trunked = false;
+	(void)trunked;
+#if CONFIG_P25_TRUNK
+	trunked = sc->kind == SCAN_ZONE && scan_trunk(sm, st, now_ms, &active, &carrier, &sync);
+	if (trunked) {
+		scan_level(sc, now_ms, st->rssi_dbm);
+	} else
+#endif
 #if CONFIG_DMR
 	if (dmr) {
 		active = sm->view.dmr.state == RDMR_RX;
@@ -5037,6 +5205,17 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 			   tone_needed(sm) ? RADIO_SCAN_FM_PROBE_MS : 0;
 	sc->cfg.sync_ms = dmr ? RADIO_SCAN_DMR_SYNC_MS : air ? RADIO_SCAN_AIR_SYNC_MS : 0;
 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
+	if (sc->kind != SCAN_DUAL) {
+		sc->cfg.dwell_ms = scan_dwell(sm);
+	}
+#if CONFIG_P25_TRUNK
+	if (trunked) {
+		sc->cfg.dwell_ms = RADIO_SCAN_TRUNK_DWELL_MS;
+		sc->cfg.probe_ms = RADIO_SCAN_TRUNK_PROBE_MS;
+		sc->cfg.sync_ms = RADIO_SCAN_TRUNK_SYNC_MS;
+		sc->cfg.carrier_hold_ms = RADIO_SCAN_TRUNK_CARRIER_MS;
+	}
+#endif
 	uint8_t was = sc->phase;
 	scan_act_t act = scan_poll(sc, now_ms, active, carrier, sync);
 	if (scan_mixed(sm, was, act, digital, now_ms)) {
@@ -6491,6 +6670,30 @@ static void __attribute__((noinline)) p25t_tick(radio_sm_t *sm, uint32_t now_ms)
 
 #if CONFIG_AIR
 // Every tick while an air mode's engine runs: its view, the end of a transmission, the receive state
+#if CONFIG_P25 && CONFIG_DMR
+// Open25: names for the P25 call heard, from the codeplug contacts and the ID database (find_name, cached): the talk
+// group's when it changes (the caller's then cleared until it is heard), the caller's when it changes. Kept after the
+// call, so the screen can say what was heard last. Whether they changed
+static bool p25_names(radio_sm_t *sm)
+{
+	radio_p25_view_t *p = &sm->view.p25;
+	bool any = false;
+	if (p->dst != 0 && p->dst != p->named_dst) {
+		p->named_dst = p->dst;
+		find_name(sm, p->dst, (p->flags & RADIO_P25_UNIT) == 0, p->dst_name);
+		p->named_src = 0;
+		p->src_name[0] = '\0';
+		any = true;
+	}
+	if (p->src != 0 && p->src != p->named_src) {
+		p->named_src = p->src;
+		find_name(sm, p->src, false, p->src_name);
+		any = true;
+	}
+	return any;
+}
+#endif
+
 static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 {
 	const radio_air_ops_t *o = air_ops(sm);
@@ -6498,6 +6701,11 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 	if (air_poll(sm)) {
 		changed(sm);
 	}
+#if CONFIG_P25 && CONFIG_DMR
+	if (sm->view.ch.mode == RADIO_MODE_P25 && p25_names(sm)) {
+		changed(sm);
+	}
+#endif
 	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
 		if (sm->air_keyed) {
 			sm->air_keyed = false;
@@ -9079,6 +9287,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
+#if CONFIG_P25
+	radio_p25_level(sm->view.rssi_dbm, sm->set.roam_rssi_dbm);
+#endif
 	sm->view.noise = st.noise;
 #if CONFIG_DMR
 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
