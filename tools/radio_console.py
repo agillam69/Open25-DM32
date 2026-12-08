@@ -32,6 +32,9 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import recordings                                       # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = getattr(sys, "frozen", False)
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
@@ -292,7 +295,7 @@ def tg_name(tg, cc_hz=0):
 SETTINGS = {
     # Recording
     "rec_on": False, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_ch_mode": "all", "rec_chs": "",
-    "rec_join": "both", "rec_min_s": 1.0, "rec_tail_s": 2.5,
+    "rec_join": "both", "rec_min_s": 1.0, "rec_tail_s": 2.5, "rec_name": recordings.PATTERN,
     # Audio
     "audio_device": "", "audio_buffer_ms": 160,
     # Interface
@@ -373,11 +376,6 @@ def parse_chs(text):
     if not nums and not names:
         return None
     return lambda ch: (ch[0] in nums) or (str(ch[1]).strip().lower() in names)
-
-
-def safe(text, n=40):
-    keep = "".join(c if c.isalnum() or c in " -_.+" else " " for c in str(text))
-    return "_".join(keep.split())[:n].strip("_.")
 
 
 class Calls:
@@ -481,8 +479,8 @@ class Calls:
                 import wave
                 day = self.st.rec_dir() / time.strftime("%Y-%m-%d")
                 day.mkdir(parents=True, exist_ok=True)
-                short = safe(name.split(" [")[0], 24)
-                path = day / f"{time.strftime('%H%M%S')}_TG{tg}{'_' + short if short else ''}.wav"
+                short = recordings.safe(name.split(" [")[0], 24)
+                path = recordings.unique(day / f"{time.strftime('%H%M%S')}_TG{tg}{'_' + short if short else ''}.wav")
                 w = wave.open(str(path), "wb")
                 w.setnchannels(1)
                 w.setsampwidth(2)
@@ -518,30 +516,17 @@ class Calls:
                "name": cur["name"], "src": src or "", "who": unit_name(src) if src else "", "secs": round(secs, 1),
                "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"], "enc": cur["enc"]}
         if cur["file"]:
+            try:                             # the name pattern (Settings > Recording): the talker is known by now
+                old = Path(cur["file"])
+                new = old.with_name(recordings.file_stem(self.st["rec_name"], row) + ".wav")
+                if new != old and self.st["rec_name"] != recordings.PATTERN:
+                    new = recordings.unique(new)
+                    old.rename(new)
+                    row["file"] = str(new)
+            except OSError:
+                pass
             try:
-                import csv
-                index = self.st.rec_dir() / "calls.csv"
-                new = not index.exists()
-                fields = list(row)
-                if not new:
-                    with open(index, encoding="utf-8", newline="") as f:
-                        old = list(csv.DictReader(f))
-                        f.seek(0)
-                        have = next(csv.reader(f), []) or []
-                    missing = [k for k in fields if k not in have]
-                    if missing:              # an older index: its rows rewritten with the new columns (empty)
-                        fields = have + missing
-                        with open(index, "w", newline="", encoding="utf-8") as f:
-                            w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
-                            w.writeheader()
-                            w.writerows(old)
-                    else:
-                        fields = have
-                with open(index, "a", newline="", encoding="utf-8") as f:
-                    w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
-                    if new:
-                        w.writeheader()
-                    w.writerow(row)
+                recordings.add_row(self.st.rec_dir(), row)
             except OSError:
                 pass
         self.say(call_end=row, recording=False)
@@ -812,6 +797,7 @@ class Link(threading.Thread):
         self.status = status
         self.keys = queue.Queue()
         self.stop = threading.Event()
+        self.dual_mark = None             # dual watch's other channel: (zone, position, name)
         self.tap = player is not None
         try:
             import numpy as np
@@ -1020,7 +1006,7 @@ class Link(threading.Thread):
             sg = struct.unpack_from("<H", rep, at)[0]
             mem = [g for g in struct.unpack_from("<6H", rep, at + 2) if g]
             if sg and mem:                  # a supergroup with no member talk groups yet is not a patch
-                table[sg] = tuple(mem)
+                table[sg] = table.get(sg, ()) + tuple(mem)      # over six talk groups: several rows (dev36)
             at += 14
         if table != self.patches and self.log:
             cc = (self.log.last or {}).get("p25t.cc_hz", 0)
@@ -1165,8 +1151,53 @@ class Link(threading.Thread):
         v = self.dl.view()
         self.say(scan_opts={k: int(v.get("set." + k, 0) or 0) for k in self.SCAN_OPTS if "set." + k in v})
 
+    # --- dual watch: the marked channel and the one the radio is on ---
+
+    def dual(self, what):
+        d = self.dl
+        v = d.view(["core", "channel", "features"])
+        on = str(v.get("scan")) == "dual"
+        here = (int(v.get("zone_index") or 0), int(v.get("zone_pos") or 0), str(v.get("channel_name") or ""))
+        vfo, trunked = str(v.get("vfo")) != "0", str(v.get("ch.kind", "0")) in ("1", "3")
+        if on and what == "toggle":
+            d.scan("stop")
+            self.say(audio="dual watch off")
+            return
+        m = self.dual_mark
+        why = ("stop it before marking another channel" if on else
+               "pick a programmed channel, not the VFO" if vfo else
+               "trunked channels can't be watched: the radio would lose their control channel" if trunked else None)
+        if why is None and what == "mark":
+            self.dual_mark = here
+            self.say(audio=f"dual watch: {here[2]} marked. Go to the other channel and press Dual on/off")
+            return
+        if why is None:
+            why = ("mark a channel first (Mark for dual), then go to the other one" if m is None else
+                   f"{m[2]} is the marked one: go to the other channel" if m[:2] == here[:2] else
+                   "stop the scan first" if str(v.get("scan")) != "off" else
+                   "both channels must be in the same zone" if m[0] != here[0] else None)
+        if why:
+            self.say(audio=f"dual watch: {why}")
+            return
+        d.scan("dual", m[1])
+        time.sleep(0.6)
+        v = d.view(["features"])
+        started = str(v.get("scan")) == "dual"
+        if started and {str(v.get("dual.a")), str(v.get("dual.b"))} == {f"{z}:{p}" for z, p, _ in (m, here)}:
+            self.say(audio=f"dual watch: {here[2]} (A) and {m[2]} (B)")
+            return
+        if started:
+            d.scan("stop")                  # not the two channels asked for
+        self.say(audio="dual watch did not start")
+
     def command(self, what, arg=None):
         d = self.dl
+        if what == "dual":
+            try:
+                self.dual(arg)
+            except self.rd.DebugLinkError as e:
+                self.say(audio=f"dual watch: {e}")
+            return
         if what == "radio_scan":
             try:
                 d.scan("toggle")
@@ -1388,11 +1419,12 @@ class Console:
         qa.grid(row=8, column=0, columnspan=3, pady=(8, 0), sticky="we")
         quick = [("SK1", lambda: self.send("user1")), ("SK1 long", lambda: self.send("user1", rd.LONG)),
                  ("SK2", lambda: self.send("user2")), ("SK2 long", lambda: self.send("user2", rd.LONG)),
-                 ("Scan on/off", lambda: self.quick("radio_scan")), ("Monitor", lambda: self.send("monitor")),
+                 ("Scan on/off", lambda: self.quick("radio_scan")),
                  ("Lock out TG", lambda: self.tg_op(TG_LOCK, 0)), ("Hold TG", lambda: self.tg_op(TG_HOLD, 0)),
                  ("Release hold", lambda: self.tg_op(TG_RELEASE, 0)), ("Prev zone", lambda: self.quick("zone_step", -1)),
                  ("Next zone", lambda: self.quick("zone_step", 1)), ("Home zone", lambda: self.quick("zone_home")),
-                 ("Name talker…", lambda: self.name_unit())]
+                 ("Name talker…", lambda: self.name_unit()), ("Mark for dual", lambda: self.quick("dual", "mark")),
+                 ("Dual on/off", lambda: self.quick("dual", "toggle"))]
         for i, (label, cmd) in enumerate(quick):
             tk.Button(qa, text=label, width=10, command=cmd).grid(row=i // 3, column=i % 3, padx=1, pady=1)
 
@@ -1464,6 +1496,7 @@ class Console:
         r = tk.Menu(bar, tearoff=0)
         r.add_checkbutton(label="Record calls", variable=self.rec_var,
                           command=lambda: self.flip("rec_on", self.rec_var))
+        r.add_command(label="Recordings: play, name, export...", command=self.recordings_window)
         r.add_command(label="Recording options...", command=lambda: SettingsDialog(self.app, "Recording"))
         r.add_command(label="Open recordings folder", command=lambda: open_path(self.settings.rec_dir()))
         bar.add_cascade(label="Record", menu=r)
@@ -1593,8 +1626,8 @@ class Console:
         btns.pack(fill="x", padx=4, pady=4)
         self.play_btn = tk.Button(btns, text="Play", width=7, command=self.play_selected)
         self.play_btn.pack(side="left", padx=2)
-        tk.Button(btns, text="Recordings", width=10,
-                  command=lambda: open_path(self.settings.rec_dir())).pack(side="left", padx=2)
+        tk.Button(btns, text="Name…", width=7, command=self.name_selected).pack(side="left", padx=2)
+        tk.Button(btns, text="Recordings…", width=11, command=self.recordings_window).pack(side="left", padx=2)
         tk.Button(btns, text="Clear", width=7, command=self.clear_history).pack(side="left", padx=2)
         self.play_name = None
         self.play_prog = tk.Canvas(box, height=6, bg="#333", highlightthickness=0)
@@ -1629,6 +1662,9 @@ class Console:
             if sel:
                 self.playl.configure(text="that call was not recorded", fg=DIM)
             return
+        self.play_file(f)
+
+    def play_file(self, f):
         try:
             import numpy as np
             pcm = load_wav(f, np)
@@ -1641,6 +1677,47 @@ class Console:
         self.player.play_clip(pcm)
         self.play_name = Path(f).stem
         self.play_btn.configure(text="Stop", command=self.stop_play)
+
+    def recordings_window(self):
+        w = getattr(self, "rec_win", None)
+        if w is not None and w.win.winfo_exists():
+            w.reload()
+            w.win.deiconify()
+            w.win.lift()
+            return
+
+        def load(path):
+            import numpy as np
+            return load_wav(path, np)
+        self.rec_win = recordings.Window(self, load)
+
+    def name_selected(self):
+        sel = self.hist.selection()
+        f = self.hist_files.get(sel[0]) if sel else None
+        if not f:
+            self.playl.configure(text="select a recorded call first", fg=DIM)
+            return
+        rows = recordings.read_index(self.settings.rec_dir())[0]
+        old = next((r.get("title") or "" for r in rows if r.get("file") and recordings.same_file(r["file"], f)), "")
+        self.name_recording(f, old, self.win)
+
+    def name_recording(self, f, old, parent):
+        """Ask for a recording's name and give it: the file, calls.csv and every window's call list. True: done"""
+        title = recordings.ask_title(parent, f, old)
+        if title is None:
+            return False
+        try:
+            new = recordings.set_title(self.settings.rec_dir(), f, title)
+        except OSError as e:
+            messagebox.showerror("Name this recording", f"Not renamed: {e}\n\nIs the recording open in another "
+                                 "program, or calls.csv open in Excel?", parent=parent)
+            return False
+        for c in self.app.consoles:
+            for iid, p in c.hist_files.items():
+                if recordings.same_file(p, f):
+                    c.hist_files[iid] = str(new)
+        self.playl.configure(text=f"recording is now {new.name}", fg=DIM)
+        return True
 
     def stop_play(self):
         if self.player:
@@ -1666,6 +1743,8 @@ class Console:
         tg = self.hist.set(iid, "tg")
         m = tk.Menu(self.win, tearoff=0)
         m.add_command(label="Play", command=self.play_selected)
+        if iid in self.hist_files:
+            m.add_command(label="Name this recording…", command=self.name_selected)
         frm = self.hist.set(iid, "from").split()
         if frm and frm[0].isdigit():
             m.add_command(label=f"Name unit {frm[0]}…", command=lambda: self.name_unit(int(frm[0])))
@@ -2208,6 +2287,8 @@ class SettingsDialog:
         row(f, 8, "Call ends after (s)", ttk.Spinbox(f, from_=0.5, to=15, increment=0.5, width=6,
                                                      textvariable=var("rec_tail_s", tk.DoubleVar)),
             "of silence: replies within it stay in the same file")
+        row(f, 9, "File names", ttk.Entry(f, textvariable=var("rec_name"), width=36),
+            "from {" + "} {".join(recordings.TOKENS) + "}")
 
         f = page("Audio")
         devs = ["(system default)"] + output_devices()
@@ -2450,6 +2531,7 @@ def selftest(a):
     check("audio outputs", lambda: len(output_devices()))
     check("talk group names", lambda: f"{sum(len(v) for v in TgNames().tgs.values())} talk groups")
     check("settings", lambda: Settings().path)
+    check("recordings", lambda: f"{len(recordings.listing(Settings().rec_dir()))} found")
 
     def editor():
         import codeplug_editor

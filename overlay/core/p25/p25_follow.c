@@ -256,32 +256,6 @@ static bool any_wacn(const p25_follow_cfg_t *c) { return c->wacn > 0xFFFFFu; }
 static bool any_sysid(const p25_follow_cfg_t *c) { return c->sysid > 0xFFFu; }
 
 // ── Following ──
-// Open25: tg is the channel's own: its talk group, one of its RX group list, or a Motorola patch carrying one of them
-// (not just any group, as Follow all takes)
-static bool group_listed(const p25_follow_t *f, uint16_t tg)
-{
-	const p25_follow_cfg_t *c = f->cfg;
-
-	if (!tg)
-		return false;
-	if (tg == c->talk_group)
-		return true;
-	for (uint8_t i = 0; i < c->ngroups; i++)
-		if (c->groups[i] == tg)
-			return true;
-	uint16_t mem[P25_MOT_MEMBERS];
-	uint8_t n = p25_tsbk_patch_members(tg, mem);
-
-	for (uint8_t k = 0; k < n; k++) {
-		if (c->talk_group && mem[k] == c->talk_group)
-			return true;
-		for (uint8_t i = 0; i < c->ngroups; i++)
-			if (c->groups[i] == mem[k])
-				return true;
-	}
-	return false;
-}
-
 // Open25 (dev25): a talk group locked out by the user
 static bool locked_out(const p25_follow_cfg_t *c, uint16_t tg)
 {
@@ -291,19 +265,42 @@ static bool locked_out(const p25_follow_cfg_t *c, uint16_t tg)
 	return false;
 }
 
-// Open25 (dev25): tg is the held talk group, or a Motorola supergroup carrying it
-static bool is_held(uint16_t tg, uint16_t held)
+static bool in_list(const p25_follow_cfg_t *c, uint16_t tg)
 {
-	uint16_t mem[P25_MOT_MEMBERS];
-	uint8_t n;
-
-	if (tg == held)
+	if (tg == c->talk_group)
 		return true;
-	n = p25_tsbk_patch_members(tg, mem);
-	for (uint8_t k = 0; k < n; k++)
-		if (mem[k] == held)
+	for (uint8_t i = 0; i < c->ngroups; i++)
+		if (c->groups[i] == tg)
 			return true;
 	return false;
+}
+
+// Open25: what a Motorola supergroup carries (a patch: the grant names the supergroup). dev36: a member locked out
+// doesn't count, so a patch is followed for the others it carries, and not at all when every one is locked out
+enum { PATCH_LISTED = 1, PATCH_HELD = 2, PATCH_ALL_LOCKED = 4 };
+static uint8_t patch_has(const p25_follow_cfg_t *c, uint16_t sg, uint16_t held)
+{
+	uint16_t mem[P25_MOT_MEMBERS];
+	uint8_t n = p25_tsbk_patch_members(sg, mem);
+	uint8_t r = n ? PATCH_ALL_LOCKED : 0;
+
+	for (uint8_t k = 0; k < n; k++) {
+		if (locked_out(c, mem[k]))
+			continue;
+		r &= (uint8_t)~PATCH_ALL_LOCKED;
+		if (in_list(c, mem[k]))
+			r |= PATCH_LISTED;
+		if (mem[k] == held)
+			r |= PATCH_HELD;
+	}
+	return r;
+}
+
+// Open25: tg is the channel's own: its talk group, one of its RX group list, or a Motorola patch carrying one of them
+// (not just any group, as Follow all takes)
+static bool group_listed(const p25_follow_t *f, uint16_t tg)
+{
+	return tg && (in_list(f->cfg, tg) || (patch_has(f->cfg, tg, 0) & PATCH_LISTED));
 }
 
 static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
@@ -314,27 +311,20 @@ static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
 		return false;
 	if (locked_out(c, tg))
 		return false;
-	if (c->hold_only && *c->hold_only)
-		return is_held(tg, *c->hold_only);
+	// Open25 (dev25): the held talk group, or a Motorola supergroup carrying it
+	uint16_t held = c->hold_only ? *c->hold_only : 0;
+
+	if (held)
+		return tg == held || (patch_has(c, tg, held) & PATCH_HELD);
 	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
 		return tg == f->hold_tg;
-	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == c->talk_group)
+	if (in_list(c, tg))
 		return true;
-	for (uint8_t i = 0; i < c->ngroups; i++)
-		if (c->groups[i] == tg)
-			return true;
-	// Open25: a Motorola supergroup that carries one of ours (a patch: the grant names the supergroup)
-	uint16_t mem[P25_MOT_MEMBERS];
-	uint8_t n = p25_tsbk_patch_members(tg, mem);
+	uint8_t has = patch_has(c, tg, 0);
 
-	for (uint8_t k = 0; k < n; k++) {
-		if (mem[k] == c->talk_group)
-			return true;
-		for (uint8_t i = 0; i < c->ngroups; i++)
-			if (c->groups[i] == mem[k])
-				return true;
-	}
-	return false;
+	if (c->flags & P25_FOLLOW_ALL_GROUPS)
+		return !(has & PATCH_ALL_LOCKED);
+	return (has & PATCH_LISTED) != 0;
 }
 
 // The voice-lost time: the cfg's (or the default); Open25 (dev22): on a two-slot channel not yet heard, at least
@@ -802,6 +792,9 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
 	const p25_follow_cfg_t *c = f->cfg;
 	uint8_t st = f->view.state;
 	p25_tsbk_t m;
+
+	if (st == P25_FOLLOW_CONTROL)
+		p25_tsbk_patch_heard(now);
 	bool known = p25_tsbk_parse(blk, &m);
 
 	if (st != P25_FOLLOW_HUNT && st != P25_FOLLOW_CONTROL)

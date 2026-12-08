@@ -2024,6 +2024,103 @@ static void testMotorolaRegroup(void)
 	p25_tsbk_motorola(false);
 }
 
+// dev36: the regroup table's size, what makes room in it, its members' expiry, and lockout of a patch's talk groups
+static void testMotorolaPatchLimits(void)
+{
+	static const uint16_t groups[] = { 30581, 30514 };
+	static volatile uint16_t lock[2], hold;
+	static p25_follow_iden_t idens[P25_FOLLOW_IDENS];
+	static const p25_follow_cc_t cc[] = { { .hz = 851012500 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = P25_FOLLOW_SYSID_ANY, .nac = P25_NAC_ANY,
+				 .talk_group = 30584, .ngroups = 2, .groups = groups, .ncc = 1, .cc = cc,
+				 .lockout = lock, .nlockout = 2, .hold_only = &hold,
+				 .iden_set = 0x0002, .iden = idens };
+	uint8_t b[P25_TSBK_BYTES];
+	uint16_t mem[P25_MOT_MEMBERS];
+	p25_tsbk_t m;
+	uint32_t t = 5000000;
+
+	p25_tsbk_motorola(true);
+	p25_tsbk_patch_heard(t);
+	for (uint16_t i = 0; i < P25_MOT_MEMBERS + 1; i++) {
+		mot_regroup(b, P25_MOT_GRG_ADD, 11000, (uint16_t)(100 + i), 0, 0);
+		p25_tsbk_parse(b, &m);
+	}
+	CHECK(p25_tsbk_patch_members(11000, mem) == P25_MOT_MEMBERS && mem[P25_MOT_MEMBERS - 1] == 100 + P25_MOT_MEMBERS - 1, "a full patch");
+	mot_regroup(b, P25_MOT_GRG_ADD, 11500, 0, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(11500, mem) == 0, "an add of nothing");
+	// A full table: one second apart, 11001 named again last; the next supergroup takes the one not named longest
+	for (uint16_t i = 1; i < P25_MOT_PATCHES; i++) {
+		for (int k = 0; k < 10; k++)
+			p25_tsbk_patch_heard(t += 100);
+		mot_regroup(b, P25_MOT_GRG_ADD, (uint16_t)(11000 + i), 200, 0, 0);
+		p25_tsbk_parse(b, &m);
+	}
+	CHECK(p25_tsbk_patch_members(11000, mem) == P25_MOT_MEMBERS, "every supergroup kept");
+	mot_regroup(b, P25_MOT_GRG_ADD, 11000, 100, 0, 0);
+	p25_tsbk_parse(b, &m);
+	mot_regroup(b, P25_MOT_GRG_ADD, 12000, 200, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(12000, mem) == 1 && p25_tsbk_patch_members(11001, mem) == 0 &&
+	      p25_tsbk_patch_members(11000, mem) == P25_MOT_MEMBERS && p25_tsbk_patch_members(11002, mem) == 1, "the oldest makes room");
+	// A deleted one's place is used first
+	mot_regroup(b, P25_MOT_GRG_DEL, 11010, 200, 0, 0);
+	p25_tsbk_parse(b, &m);
+	mot_regroup(b, P25_MOT_GRG_ADD, 12001, 200, 0, 0);
+	p25_tsbk_parse(b, &m);
+	CHECK(p25_tsbk_patch_members(12001, mem) == 1 && p25_tsbk_patch_members(11002, mem) == 1, "a free place first");
+	// Time off the control channel ages nothing; heard time does, member by member
+	p25_tsbk_patch_heard(t += 3600000);
+	CHECK(p25_tsbk_patch_members(12000, mem) == 1, "an hour away: kept");
+	for (uint32_t k = 0; k < (P25_MOT_EXPIRE_S + 1u) * 10u; k++) {
+		if (k % 100u == 0) {
+			mot_regroup(b, P25_MOT_GRG_ADD, 11000, 100, 0, 0);
+			p25_tsbk_parse(b, &m);
+		}
+		p25_tsbk_patch_heard(t += 100);
+	}
+	CHECK(p25_tsbk_patch_members(12000, mem) == 0 && p25_tsbk_patch_members(11002, mem) == 0, "not named: expired");
+	CHECK(p25_tsbk_patch_members(11000, mem) == 1 && mem[0] == 100, "named on: kept, its old members gone");
+	mot_regroup(b, P25_MOT_GRG_DEL, 11000, 100, 0, 0);
+	p25_tsbk_parse(b, &m);
+
+	// Lockout: case by case, a grant to the patch of 30514 and 30519. Follow all, held, locked, followed?
+	static const struct {
+		bool all;
+		uint16_t held, l0, l1;
+		bool want;
+	} cases[] = {
+		{ false, 0, 0, 0, true },	 { false, 0, 30514, 0, false },	  { false, 0, 30519, 0, true },
+		{ true, 0, 30514, 0, true },	 { true, 0, 30514, 30519, false }, { true, 0, 10001, 0, false },
+		{ false, 30519, 0, 0, true },	 { false, 30519, 30514, 0, true }, { false, 30519, 30519, 0, false },
+		{ false, 30581, 0, 0, false },
+	};
+	idens[1] = (p25_follow_iden_t){ .base_hz = 851006250, .spacing_hz = 6250 };
+	for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		cfg.flags = cases[i].all ? P25_FOLLOW_ALL_GROUPS : 0;
+		hold = cases[i].held;
+		lock[0] = cases[i].l0;
+		lock[1] = cases[i].l1;
+		ntunes = 0;
+		now_ms = 0;
+		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+		retune(&f);
+		mk_net(b, WACN, SYSID);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mot_regroup(b, P25_MOT_GRG_ADD, 10001, 30514, 30519, 0);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 10001, 1);
+		p25_follow_tsbk(&f, b, NAC, now_ms);
+		CHECK((view(&f).state == P25_FOLLOW_VOICE) == cases[i].want, "patch lockout");
+		p25_follow_end(&f);
+	}
+	mot_regroup(b, P25_MOT_GRG_DEL, 10001, 30514, 30519, 0);
+	p25_tsbk_parse(b, &m);
+	p25_tsbk_motorola(false);
+}
+
 // Open25: the linger: after a group call's terminator the follower stays on the voice channel for linger_ms; the next
 // transmission there keeps it; silence ends it on the terminator's terms; off (0) leaves at once
 static void testLinger(void)
@@ -2967,6 +3064,7 @@ int main(void)
 	testSiteScanRoamLevel();
 	testMotorolaPatch();
 	testMotorolaRegroup();
+	testMotorolaPatchLimits();
 	testLinger();
 	testDeadChannel();
 	testFollowPhase2();

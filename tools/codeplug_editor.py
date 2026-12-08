@@ -282,8 +282,10 @@ class Editor(tk.Toplevel):
         self.radio_hooks = radio_hooks
         self.on_open = None             # called after a codeplug is opened (or read from the radio)
         self.title("Open25 codeplug editor")
-        self.geometry("1180x760")
-        self.minsize(900, 600)
+        # every button of the top row and the tabs fits at this size; a smaller screen gets what it has
+        w, h = min(1345, self.winfo_screenwidth() - 20), min(792, self.winfo_screenheight() - 90)
+        self.geometry(f"{w}x{h}")
+        self.minsize(min(1325, w), min(740, h))
         self.cp = None
         self.path = None
         self.busy = False
@@ -461,8 +463,8 @@ class Editor(tk.Toplevel):
                             ("Follow all: off", lambda: self.follow(False)),
                             ("Follow all on every trunked channel", self.follow_everything),
                             ("Make trunked…", self.make_trunked), ("Talk group…", self.set_tg),
-                            ("RX group list…", self.set_channel_list),
-                            ("Edit…", self.edit_channel),
+                            ("RX group list…", self.set_channel_list)]).pack(anchor="w")
+        self._buttons(tab, [("Edit…", self.edit_channel),
                             ("New FM…", lambda: self.new_conv("FM")),
                             ("New P25…", lambda: self.new_conv("P25")),
                             ("New DMR…", lambda: self.new_conv("DMR")),
@@ -507,25 +509,99 @@ class Editor(tk.Toplevel):
                               ("Use on channels…", self.list_to_channels)]).pack(anchor="w")
 
     def _zones_tab(self):
+        """Zones: the zone picked on the left is edited in two boxes, every channel and the zone's own, with the
+        buttons between them (or drag, or double click)"""
         tab = ttk.Frame(self.nb, padding=6)
         self.nb.add(tab, text="Zones")
-        top = ttk.Frame(tab)
-        top.pack(fill="both", expand=True)
-        left = ttk.Frame(top)
-        left.pack(side="left", fill="both", expand=True)
-        f, self.zone_tree = self._tree(left, ("Slot", "Name", "Channels"), (50, 160, 420), height=20)
+        tab.rowconfigure(0, weight=1)
+        tab.columnconfigure(1, weight=1, uniform="box")
+        tab.columnconfigure(3, weight=1, uniform="box")
+        left = ttk.LabelFrame(tab, text="Zone to edit", padding=6)
+        left.grid(row=0, column=0, sticky="ns")
+        b = ttk.Frame(left)
+        b.pack(side="bottom", anchor="w")
+        for text, cmd in (("New…", self.new_zone), ("Rename…", self.rename_zone), ("Delete", self.delete_zone)):
+            ttk.Button(b, text=text, width=9, command=cmd).pack(side="left", padx=1, pady=(4, 0))
+        f, self.zone_tree = self._tree(left, ("Slot", "Name", "Ch"), (40, 140, 40), height=12)
         self.zone_tree.configure(selectmode="browse")
         self.zone_tree.bind("<<TreeviewSelect>>", lambda e: self.show_zone())
         f.pack(fill="both", expand=True)
-        self._buttons(left, [("New zone…", self.new_zone), ("Rename…", self.rename_zone),
-                             ("Delete zone", self.delete_zone)]).pack(anchor="w")
-        right = ttk.LabelFrame(top, text="Channels in the zone (in order; 80 at most)", padding=6)
-        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
-        f, self.zm_tree = self._tree(right, ("#", "Channel", "Name", "Mode", "MHz"), (40, 60, 150, 90, 90), height=20)
+
+        box = ttk.LabelFrame(tab, text="All channels", padding=6)
+        box.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        find = ttk.Frame(box)
+        find.pack(fill="x", pady=(0, 4))
+        ttk.Label(find, text="Find").pack(side="left")
+        self.za_find = tk.StringVar()
+        ttk.Entry(find, textvariable=self.za_find).pack(side="left", fill="x", expand=True, padx=4)
+        self.za_find.trace_add("write", lambda *_: self.show_all_channels())
+        cols, widths = ("#", "Name", "Mode", "MHz", "TX"), (45, 140, 80, 80, 30)
+        f, self.za_tree = self._tree(box, cols, widths, height=12)
         f.pack(fill="both", expand=True)
-        self._buttons(right, [("Add channels…", self.zone_add_channels), ("Remove", self.zone_remove),
-                              ("Move up", lambda: self.zone_move(-1)), ("Move down", lambda: self.zone_move(1))]
-                      ).pack(anchor="w")
+
+        mid = ttk.Frame(tab, padding=6)
+        mid.grid(row=0, column=2)
+        for text, cmd in (("Add  →", self.zone_add_sel), ("←  Remove", self.zone_remove), (None, None),
+                          ("Move up", lambda: self.zone_move(-1)), ("Move down", lambda: self.zone_move(1))):
+            if text:
+                ttk.Button(mid, text=text, width=12, command=cmd).pack(pady=3)
+            else:
+                ttk.Separator(mid).pack(fill="x", pady=8)
+
+        self.zm_box = ttk.LabelFrame(tab, text="Zone", padding=6)
+        self.zm_box.grid(row=0, column=3, sticky="nsew")
+        f, self.zm_tree = self._tree(self.zm_box, cols, widths, height=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(tab, foreground="#666", text="Drag channels between the boxes, double click them, or use the buttons. "
+                  "Drag inside the zone to change the order. A zone holds 80 channels; removing one from a zone doesn't "
+                  "delete it.").grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.za_tree.bind("<Double-1>", lambda e: self.za_tree.identify_row(e.y) and self.zone_add_sel())
+        self.zm_tree.bind("<Double-1>", lambda e: self.zm_tree.identify_row(e.y) and self.zone_remove())
+        self._drag = None
+        for t in (self.za_tree, self.zm_tree):
+            t.bind("<ButtonPress-1>", self._drag_press)
+            t.bind("<B1-Motion>", self._drag_move)
+            t.bind("<ButtonRelease-1>", self._drag_drop)
+
+    def _drag_press(self, e):
+        t, row = e.widget, e.widget.identify_row(e.y)
+        self._drag = {"from": t, "row": row, "x": e.x, "y": e.y, "on": False} if row and \
+            t.identify_region(e.x, e.y) == "cell" else None
+        # a press on one of several selected rows keeps them all, so they can be dragged together
+        if self._drag and row in t.selection() and len(t.selection()) > 1 and not e.state & 0x0005:
+            t.focus_set()
+            return "break"
+        return None
+
+    def _drag_move(self, e):
+        d = self._drag
+        if d and not d["on"] and abs(e.x - d["x"]) + abs(e.y - d["y"]) > 8:
+            d["on"] = True
+            if d["row"] not in d["from"].selection():
+                d["from"].selection_set(d["row"])
+            d["from"].configure(cursor="hand2")
+        return "break" if d and d["on"] else None
+
+    def _drag_drop(self, e):
+        d, self._drag = self._drag, None
+        if not d:
+            return
+        t = d["from"]
+        t.configure(cursor="")
+        if not d["on"]:
+            if len(t.selection()) > 1 and not e.state & 0x0005:
+                t.selection_set(d["row"])           # a plain click after all
+            return
+        over = self.winfo_containing(e.x_root, e.y_root)
+        if over is self.zm_tree:
+            row = over.identify_row(e.y_root - over.winfo_rooty())
+            at = int(row) if row else None
+            if t is self.za_tree:
+                self.zone_add_sel(at)
+            else:
+                self.zone_reorder(at)
+        elif over is self.za_tree and t is self.zm_tree:
+            self.zone_remove()
 
     def _uids_tab(self):
         """Unit IDs: names for radio IDs (P25 / DMR callers), kept in data/radio_ids.csv (the console's list, which its
@@ -731,6 +807,7 @@ class Editor(tk.Toplevel):
     def refresh(self):
         cp = self.cp
         self.show_keys()
+        self.show_all_channels()
         self._zone_keep = self.zone_tree.selection()
         for t in (self.ch_tree, self.zone_tree):
             t.delete(*t.get_children())
@@ -773,7 +850,7 @@ class Editor(tk.Toplevel):
                 tg, rl[0] if rl else "", ", ".join(zmap.get(c.n, []))))
         sel_z = getattr(self, "_zone_keep", ())
         for z, name, members in zones:
-            self.zone_tree.insert("", "end", iid=str(z), values=(z, name, ", ".join(map(str, members))))
+            self.zone_tree.insert("", "end", iid=str(z), values=(z, name, len(members)))
         if sel_z and self.zone_tree.exists(sel_z[0]):
             self.zone_tree.selection_set(sel_z[0])
         self.show_zone()
@@ -1372,14 +1449,60 @@ class Editor(tk.Toplevel):
     def zone_members(self, slot):
         return next((mem for z, _, mem in self.cp.zones() if z == slot), [])
 
+    def _ch_row(self, c):
+        return c.name, c.mode_text(), M.mhz(c.rx_hz), "" if c.rx_only else "TX"
+
+    def show_all_channels(self):
+        """The left box: every channel the Find text matches"""
+        t = self.za_tree
+        keep, top = t.selection(), t.yview()[0]
+        t.delete(*t.get_children())
+        if self.cp is None:
+            return
+        words = self.za_find.get().lower().split()
+        for c in self.cp.channels():
+            if not c.used:
+                continue
+            vals = (c.n, *self._ch_row(c))
+            text = " ".join(map(str, vals)).lower()
+            if all(w in text for w in words):
+                t.insert("", "end", iid=str(c.n), values=vals)
+        t.selection_set([i for i in keep if t.exists(i)])
+        t.yview_moveto(top)
+
     def show_zone(self):
+        top = self.zm_tree.yview()[0]
         self.zm_tree.delete(*self.zm_tree.get_children())
         z = self.cur_zone()
         if z is None:
+            self.zm_box.configure(text="Zone (pick one on the left)")
             return
-        for i, n in enumerate(self.zone_members(z)):
-            c = self.cp.channel(n)
-            self.zm_tree.insert("", "end", iid=str(i), values=(i + 1, n, c.name, c.mode_text(), M.mhz(c.rx_hz)))
+        mem = self.zone_members(z)
+        for i, n in enumerate(mem):
+            self.zm_tree.insert("", "end", iid=str(i), values=(n, *self._ch_row(self.cp.channel(n))))
+        self.zm_tree.yview_moveto(top)
+        name = next((n for s, n, _ in self.cp.zones() if s == z), "")
+        self.zm_box.configure(text=f"{name}: {len(mem)} of 80 channels")
+
+    def _zone_put(self, z, mem, select=()):
+        """The zone's channels, then select (channel numbers) in the right box"""
+        try:
+            self.cp.zone_set(z, mem)
+        except M.CodeplugError as e:
+            messagebox.showerror("Zone", str(e), parent=self)
+            return
+        self.changed()
+        self.show_zone()                # now, not at the zone list's select event
+        rows = [str(i) for i, n in enumerate(self.zone_members(z)) if n in select]
+        self._zm_want = rows
+        self.after_idle(self._zm_select)
+
+    def _zm_select(self):
+        rows = [i for i in self._zm_want if self.zm_tree.exists(i)]
+        self.zm_tree.selection_set(rows)
+        if rows:
+            self.zm_tree.see(rows[-1])
+            self.zm_tree.see(rows[0])
 
     def rename_zone(self):
         z = self.cur_zone()
@@ -1403,50 +1526,54 @@ class Editor(tk.Toplevel):
                 messagebox.showerror("Zone", str(e), parent=self)
             self.changed()
 
-    def zone_add_channels(self):
+    def zone_add_sel(self, at=None):
+        """The left box's selected channels into the zone, before row at (None: at the end)"""
+        if not self.need():
+            return
         z = self.cur_zone()
         if z is None:
+            messagebox.showinfo("Zone", "Pick the zone to edit on the left first.", parent=self)
             return
-        picked = self.sel_channels()
-        init = ", ".join(map(str, picked))
-        r = Form(self, "Add channels to the zone", [("chs", "Channel numbers (e.g. 12, 15-20)", init, "str")],
-                 note="Tip: select channels on the Channels tab first and they are filled in here.").result
-        if not r:
+        mem = self.zone_members(z)
+        sel = set(self.za_tree.selection())
+        add = [int(i) for i in self.za_tree.get_children() if i in sel and int(i) not in mem]
+        if not add:
             return
-        try:
-            add = []
-            for part in r["chs"].replace(" ", "").split(","):
-                if "-" in part:
-                    a, b = part.split("-")
-                    add += list(range(int(a), int(b) + 1))
-                elif part:
-                    add.append(int(part))
-            self.cp.zone_set(z, self.zone_members(z) + add)
-        except (ValueError, M.CodeplugError) as e:
-            messagebox.showerror("Zone", str(e), parent=self)
-        self.changed()
+        at = len(mem) if at is None else at
+        self._zone_put(z, mem[:at] + add + mem[at:], add)
+
+    def _zone_rows(self):
+        z = self.cur_zone()
+        return z, sorted(int(i) for i in self.zm_tree.selection()) if z is not None else []
 
     def zone_remove(self):
-        z = self.cur_zone()
-        rows = sorted(int(i) for i in self.zm_tree.selection())
-        if z is None or not rows:
-            return
-        mem = self.zone_members(z)
-        self.cp.zone_set(z, [n for i, n in enumerate(mem) if i not in rows])
-        self.changed()
+        z, rows = self._zone_rows()
+        if rows:
+            self._zone_put(z, [n for i, n in enumerate(self.zone_members(z)) if i not in rows])
 
     def zone_move(self, d):
-        z = self.cur_zone()
-        rows = sorted(int(i) for i in self.zm_tree.selection())
-        if z is None or len(rows) != 1:
+        z, rows = self._zone_rows()
+        if not rows:
             return
         mem = self.zone_members(z)
-        i, j = rows[0], rows[0] + d
-        if 0 <= j < len(mem):
-            mem[i], mem[j] = mem[j], mem[i]
-            self.cp.zone_set(z, mem)
-            self.changed()
-            self.zm_tree.selection_set(str(j))
+        if not 0 <= (rows[0] if d < 0 else rows[-1]) + d < len(mem):
+            return
+        moved = [mem[i] for i in rows]
+        for i in rows if d < 0 else reversed(rows):
+            mem[i], mem[i + d] = mem[i + d], mem[i]
+        self._zone_put(z, mem, moved)
+
+    def zone_reorder(self, at):
+        """The right box's selected channels dropped on row at (None: the end)"""
+        z, rows = self._zone_rows()
+        if not rows or at in rows:
+            return
+        mem = self.zone_members(z)
+        moved = [mem[i] for i in rows]
+        at = len(mem) if at is None else at + (1 if at > rows[0] else 0)
+        before = [n for i, n in enumerate(mem) if i < at and i not in rows]
+        after = [n for i, n in enumerate(mem) if i >= at and i not in rows]
+        self._zone_put(z, before + moved + after, moved)
 
     # ── talk groups ──
     def sel_talkgroups(self):
