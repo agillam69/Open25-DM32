@@ -118,9 +118,15 @@ class Player:
         self.level = 0.0
         self.clip = None                     # a recording played back (int16 at RATE), over the live audio
         self.clip_pos = 0
-        self.stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=160, callback=self._cb,
-                                      device=device)
-        self.stream.start()
+        self.stream = None
+        self.move(sd, device)
+
+    def move(self, sd, device):
+        """Play on this device from now on; on an error it stays on the one before"""
+        s = sd.OutputStream(samplerate=RATE, channels=1, dtype="int16", blocksize=160, callback=self._cb, device=device)
+        self.close()
+        self.stream, self.device = s, device
+        s.start()
 
     def push(self, samples):
         with self.lock:
@@ -184,8 +190,12 @@ class Player:
         out[:, 0] = np.clip(mix, -32768, 32767).astype(np.int16)
 
     def close(self):
-        self.stream.stop()
-        self.stream.close()
+        s, self.stream = self.stream, None
+        if s:
+            try:
+                s.close()
+            except Exception:               # noqa: BLE001  the device was unplugged
+                pass
 
 
 REFUSE = {"1": "encrypted", "2": "TDMA (Phase 2)", "3": "no channel plan yet", "4": "voice channel dead here (skipped 15 s)"}
@@ -1584,6 +1594,7 @@ class Console:
             self.hist_box.grid_remove()
         self.win.attributes("-topmost", bool(st["on_top"]))
         self.scale = self.fit_scale()
+        self.move_audio()
         self.show_rec()
         if not st["p2_on"]:
             self.p2l.configure(text="")
@@ -1654,6 +1665,18 @@ class Console:
         except Exception as e:              # noqa: BLE001
             self.audiol.configure(text=f"no audio on this PC: {e}")
             return False
+
+    def move_audio(self):
+        """Put the sound on the speakers the settings name"""
+        if self.player is None:
+            return
+        try:
+            import sounddevice as sd
+            dev = audio_device(sd, self.settings["audio_device"])
+            if dev != self.player.device or not self.player.stream:
+                self.player.move(sd, dev)
+        except Exception as e:              # noqa: BLE001
+            self.audiol.configure(text=f"can't play on those speakers: {e}")
 
     def play_selected(self):
         sel = self.hist.selection()
