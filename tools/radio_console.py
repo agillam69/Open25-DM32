@@ -11,7 +11,7 @@ with the speaker tap (CONFIG_SPK_TAP, r15-trunk-dev4 and later): P25 and DMR voi
 RF chip routes itself. Receive only: the console has no PTT.
 
 Needs pyserial, numpy and sounddevice, and RadioFoundry's tools/rfoundry_debug.py (found in build/upstream/tools,
-C:/o25/upstream/tools, or --rfoundry-tools).
+C:/o25/upstream-rw/tools, or --rfoundry-tools).
 
 Console features (none of them change the radio or its codeplug):
   * Calls: a history of the calls heard (talk group, name, talker, length); each can be recorded to its own WAV
@@ -50,9 +50,9 @@ def home():
         return Path("C:/o25") if Path("C:/o25").is_dir() else Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
 
-CMD_SPK_TAP = 0x25
-CMD_P25_MOT = 0x27     # Motorola grants switch (r15-trunk-dev13+): op 0 status, 1 on, 2 off
-CMD_TG = 0x28          # talk group lockout and hold (r15-trunk-dev25+, tg_ctl.h): op, tg u16 ->
+CMD_SPK_TAP = 0x60    # 0x25 (before dev53) is RadioWorks' SUPPORT
+CMD_P25_MOT = 0x62     # Motorola grants switch (r15-trunk-dev13+): op 0 status, 1 on, 2 off
+CMD_TG = 0x63          # talk group lockout and hold (r15-trunk-dev25+, tg_ctl.h): op, tg u16 ->
                        # status, held u16, last u16, n u8, n x tg u16
 TG_LIST, TG_LOCK, TG_UNLOCK, TG_CLEAR, TG_HOLD, TG_RELEASE = range(6)
 TAP_START, TAP_READ, TAP_STOP = 1, 2, 3
@@ -94,7 +94,7 @@ def find_debuglink(extra):
             return rfoundry_debug
         except ImportError:
             pass
-    for d in ([Path(extra)] if extra else []) + [ROOT / "build/upstream/tools", Path("C:/o25/upstream/tools"),
+    for d in ([Path(extra)] if extra else []) + [ROOT / "build/upstream/tools", Path("C:/o25/upstream-rw/tools"),
                                                  home() / "upstream/tools"]:
         if (d / "rfoundry_debug.py").is_file():
             sys.path.insert(0, str(d))
@@ -415,7 +415,12 @@ class Calls:
     def active(self):
         if "p2" in self.meta:
             return self.meta["p2"]
-        return self.meta.get("p1")
+        if "p1" in self.meta:
+            return self.meta["p1"]
+        return self.meta.get("dmr")             # a DMR call the radio plays (conventional or Tier III trunked)
+
+    def kind(self):
+        return "P2" if "p2" in self.meta else "P1" if "p1" in self.meta else "DMR" if "dmr" in self.meta else "P1"
 
     def set_meta(self, kind, active, tg=0, src=0, cc_hz=0):
         def num(x):
@@ -482,7 +487,7 @@ class Calls:
         tg, src, cc = meta
         name = tg_name(tg, cc) if tg else ""
         cur = {"tg": tg, "src": src, "cc": cc, "name": name, "start": time.time(), "t_meta": now, "samples": 0,
-               "wav": None, "file": "", "kind": "P2" if "p2" in self.meta else "P1", "ch": self.channel[1],
+               "wav": None, "file": "", "kind": self.kind(), "ch": self.channel[1],
                "enc": False}
         if self.st["rec_on"] and self.wanted(tg):
             try:
@@ -566,7 +571,7 @@ def load_p2():
 
 
 class Phase2:
-    """The radio's Phase 2 slot tap (debug command 0x26, the Phase 2 firmware) through p2pc's decoder: speech out
+    """The radio's Phase 2 slot tap (debug command 0x61, the Phase 2 firmware) through p2pc's decoder: speech out
     through push(), calls through Calls.set_meta("p2", ...), events into the trunk log"""
 
     def __init__(self, link, p2pc):
@@ -859,7 +864,7 @@ class Link(threading.Thread):
                 self.say(audio="speaker tap on")
             except rd.DebugLinkError:
                 self.tap = False
-                self.say(audio="no audio: this firmware has no speaker tap (needs r15-trunk-dev4)")
+                self.say(audio="no audio: the radio needs firmware dev53 (Console > Install or update firmware)")
         expect = None
         self.scan = None
         self.audio_at = 0.0
@@ -906,8 +911,14 @@ class Link(threading.Thread):
             elif now >= self.next_patch and now - self.audio_at >= 1.5:
                 self.next_patch = now + 10.0
                 self.patch_poll()
+                self.probe_poll()
+                self.scan_act_poll()
+                self.cand_poll()
             elif now >= next_view:
-                v = self.dl.view(["core", "channel", "p25", "p25_trunk"])
+                # DMR call state only while on a DMR channel (two more sections each read)
+                v = self.dl.view(["core", "channel", "p25", "p25_trunk"] +
+                                 (["dmr", "dmr_call"] if getattr(self, "dmr_ch", False) else []))
+                self.dmr_ch = str(v.get("ch.mode")) == "dmr"
                 if self.log:
                     self.log.feed(v)
                 self.call_meta(v)
@@ -933,6 +944,108 @@ class Link(threading.Thread):
         if loud:
             self.audio_at = time.monotonic()    # audio flowing: the screen waits (see loop)
         self.calls.audio(pcm, loud)
+
+    PROBE_SECTION = 39      # the t3_probe view section (after nxdn)
+    SCAN_ACT_SECTION = 40   # the scan's activity log and birdie skips
+    CAND_SECTION = 41       # the LCN probe's per-candidate diagnostics, a page each read
+
+    def cand_poll(self):
+        """What each candidate frequency carried while the LCN probe tried it, into
+        data/t3_candidates.csv (rewritten each time; the counts run from the radio's start or channel change)"""
+        if getattr(self, "cand_off", False):
+            return
+        rows, pages, page = {}, 1, 0
+        try:
+            while page < pages and page < 12:
+                _, _, kv = self.dl.view_section(self.CAND_SECTION)
+                if kv.get("section") != "t3_cand":
+                    self.cand_off = True
+                    return
+                pages = int(kv.get("t3c.pages", 1) or 1)
+                for k, v in kv.items():
+                    if k.startswith("t3c.") and k[4:].isdigit():
+                        rows[int(k[4:])] = str(v).split(":")
+                page += 1
+        except Exception:                   # noqa: BLE001
+            self.cand_off = True
+            return
+        if not any(len(r) == 10 and r[1].isdigit() and int(r[1]) for r in rows.values()):
+            return
+        import csv
+        d = home() / "data"
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(d / "t3_candidates.csv", "w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["row", "MHz", "tries", "quiet", "bursts on slot", "voice", "other slot",
+                            "other colour code", "LCs (not the call's)", "last FLCO", "last LC destination", "read at"])
+                at = time.strftime("%Y-%m-%d %H:%M:%S")
+                for i in sorted(rows):
+                    r = rows[i]
+                    if len(r) == 10:
+                        w.writerow([i, f"{int(r[0]) / 10000:.4f}"] + r[1:] + [at])
+        except OSError:
+            pass
+
+    def scan_act_poll(self):
+        """The radio's scan activity log, for Radio > Scan activity. An older firmware: asked once"""
+        if getattr(self, "scan_act_off", False):
+            return
+        try:
+            _, _, kv = self.dl.view_section(self.SCAN_ACT_SECTION)
+        except Exception:                   # noqa: BLE001
+            self.scan_act_off = True
+            return
+        if kv.get("section") != "scan_act":
+            self.scan_act_off = True
+            return
+        rows = []
+        for i in range(int(kv.get("scan_act.n", 0) or 0)):
+            parts = str(kv.get(f"scan_act.{i}", "")).split(":", 4)
+            if len(parts) == 5 and all(x.isdigit() for x in parts[:4]):
+                ch, hits, ago, held = (int(x) for x in parts[:4])
+                rows.append((ch, parts[4], hits, held, ago))
+        self.say(scan_act={"rows": rows, "birdies": int(kv.get("scan_act.birdies", 0) or 0),
+                           "birdie_total": int(kv.get("scan_act.birdie_total", 0) or 0), "at": time.time()})
+
+    def probe_poll(self):
+        """The channels the radio's LCN probe found on a DMR trunked system, added to
+        data/t3_probe_found.json ({lcn: hz}) for the codeplug editor's "Add found channels". An older firmware has no
+        such section: asked once"""
+        if getattr(self, "probe_off", False):
+            return
+        try:
+            _, _, kv = self.dl.view_section(self.PROBE_SECTION)
+        except Exception:                   # noqa: BLE001
+            self.probe_off = True
+            return
+        if kv.get("section") != "t3_probe":
+            self.probe_off = True
+            return
+        found = {}
+        for item in str(kv.get("t3.probe_map", "")).split(","):
+            lcn, _, f = item.partition(":")
+            if lcn.strip().isdigit() and f.strip().isdigit():
+                found[int(lcn)] = int(f) * 100
+        if not found:
+            return
+        import json
+        import os
+        d = home() / "data"
+        d.mkdir(parents=True, exist_ok=True)
+        path = str(d / "t3_probe_found.json")
+        try:
+            have = {int(k): v for k, v in json.load(open(path, encoding="utf-8")).items()}
+        except (OSError, ValueError):
+            have = {}
+        if all(have.get(k) == v for k, v in found.items()):
+            return
+        have.update(found)
+        try:
+            json.dump({str(k): v for k, v in sorted(have.items())}, open(path, "w", encoding="utf-8"), indent=1)
+        except OSError:
+            return
+        self.say(probe=len(have))
 
     def call_meta(self, v):
         """A call in the radio's view: trunked (the follower on a voice channel) or conventional (P25 received)"""
@@ -968,6 +1081,12 @@ class Link(threading.Thread):
                 except (TypeError, ValueError):
                     pass
             self._enc_skip = str(skips)
+        # DMR: a call the radio plays (dmr.state rx; rx_other is a call it doesn't listen to). Tier III follows too
+        if "dmr.state" in v or "dmr" in self.calls.meta:
+            playing = str(v.get("dmr.state")) == "rx"
+            self.calls.set_meta("dmr", playing, v.get("call.dst"), v.get("call.src"))
+            if playing and str(v.get("call.encrypted")) == "1":
+                self.calls.mark_enc(v.get("call.dst"))
 
     def phase2_step(self):
         """Phase 2 decode on the PC while the settings say so and the firmware has the slot tap"""
@@ -1005,7 +1124,7 @@ class Link(threading.Thread):
             self.say(p2=f"tap error: {e}")
 
     def patch_poll(self):
-        """The radio's Motorola regroup table (command 0x27): each change into the log, with talk group names"""
+        """The radio's Motorola regroup table (command 0x62): each change into the log, with talk group names"""
         try:
             _, rep = self.dl.request(CMD_P25_MOT, bytes([0]))
         except Exception:                   # noqa: BLE001 - older firmware: no table
@@ -1065,7 +1184,7 @@ class Link(threading.Thread):
             return
         cap["t"] = now
         try:
-            _, r = self.dl.request(0x26, bytes([5]) + struct.pack("<I", 0))
+            _, r = self.dl.request(0x61, bytes([5]) + struct.pack("<I", 0))
         except self.rd.DebugLinkError:
             self.p2raw = None
             self.say(p2="raw capture: this firmware has none (needs r15-trunk-dev24)")
@@ -1081,7 +1200,7 @@ class Link(threading.Thread):
             return
         samples = []
         while len(samples) < n:
-            _, r = self.dl.request(0x26, bytes([5]) + struct.pack("<I", len(samples)))
+            _, r = self.dl.request(0x61, bytes([5]) + struct.pack("<I", len(samples)))
             count = r[22]
             if not count:
                 break
@@ -1089,7 +1208,7 @@ class Link(threading.Thread):
         self.p2raw = None
         if self.settings.get("p2raw_auto"):         # keep capturing: armed again for the next Phase 2 call
             try:
-                self.dl.request(0x26, bytes([4]))
+                self.dl.request(0x61, bytes([4]))
                 self.p2raw = {"t": 0.0, "state": None}
             except self.rd.DebugLinkError:
                 pass
@@ -1169,12 +1288,22 @@ class Link(threading.Thread):
         on = str(v.get("scan")) == "dual"
         here = (int(v.get("zone_index") or 0), int(v.get("zone_pos") or 0), str(v.get("channel_name") or ""))
         vfo, trunked = str(v.get("vfo")) != "0", str(v.get("ch.kind", "0")) in ("1", "3")
+        full = str(v.get("dual.built")) == "1"      # dev53: two zones, A/B
+        if on and what == "swap" and not full:
+            self.say(audio="dual watch: A/B needs firmware dev53")
+            return
+        if on and what == "swap":
+            b = str(v.get("dual.sel")) != "b"
+            d.scan("select", 1 if b else 0)
+            self.say(audio=f"dual watch: {'B' if b else 'A'} selected")
+            return
         if on and what == "toggle":
             d.scan("stop")
             self.say(audio="dual watch off")
             return
         m = self.dual_mark
         why = ("stop it before marking another channel" if on else
+               "it is off" if what == "swap" else
                "pick a programmed channel, not the VFO" if vfo else
                "trunked channels can't be watched: the radio would lose their control channel" if trunked else None)
         if why is None and what == "mark":
@@ -1185,11 +1314,14 @@ class Link(threading.Thread):
             why = ("mark a channel first (Mark for dual), then go to the other one" if m is None else
                    f"{m[2]} is the marked one: go to the other channel" if m[:2] == here[:2] else
                    "stop the scan first" if str(v.get("scan")) != "off" else
-                   "both channels must be in the same zone" if m[0] != here[0] else None)
+                   "channels from two zones need firmware dev53" if m[0] != here[0] and not full else None)
         if why:
             self.say(audio=f"dual watch: {why}")
             return
-        d.scan("dual", m[1])
+        if m[0] == here[0]:
+            d.scan("dual", m[1])
+        else:                               # two zones: dev53 takes both channels
+            d.radio(self.rd.OP_SCAN, struct.pack("<BHHHH", 3, m[1], m[0], here[1], here[0]))
         time.sleep(0.6)
         v = d.view(["features"])
         started = str(v.get("scan")) == "dual"
@@ -1232,7 +1364,7 @@ class Link(threading.Thread):
             return
         if what == "p2raw_arm":
             try:
-                d.request(0x26, bytes([4]))
+                d.request(0x61, bytes([4]))
                 self.p2raw = {"t": 0.0, "state": None}
             except self.rd.DebugLinkError:
                 self.say(p2="raw capture: this firmware has none (needs r15-trunk-dev24)")
@@ -1434,7 +1566,7 @@ class Console:
                  ("Release hold", lambda: self.tg_op(TG_RELEASE, 0)), ("Prev zone", lambda: self.quick("zone_step", -1)),
                  ("Next zone", lambda: self.quick("zone_step", 1)), ("Home zone", lambda: self.quick("zone_home")),
                  ("Name talker…", lambda: self.name_unit()), ("Mark for dual", lambda: self.quick("dual", "mark")),
-                 ("Dual on/off", lambda: self.quick("dual", "toggle"))]
+                 ("Dual on/off", lambda: self.quick("dual", "toggle")), ("Dual A/B", lambda: self.quick("dual", "swap"))]
         for i, (label, cmd) in enumerate(quick):
             tk.Button(qa, text=label, width=10, command=cmd).grid(row=i // 3, column=i % 3, padx=1, pady=1)
 
@@ -1513,6 +1645,7 @@ class Console:
         rm = tk.Menu(bar, tearoff=0)
         rm.add_command(label="Scan options (on the radio)...", command=self.scan_options)
         rm.add_command(label="Locked-out talk groups...", command=self.lockout_list)
+        rm.add_command(label="Scan activity...", command=self.scan_activity)
         bar.add_cascade(label="Radio", menu=rm)
         p = tk.Menu(bar, tearoff=0)
         p.add_checkbutton(label="Decode Phase 2 on the PC", variable=self.p2_var,
@@ -1538,6 +1671,46 @@ class Console:
             return
         self.scan_dlg = ScanOptions(self)
         self.link.keys.put(("cmd", "scan_opts", None))
+
+    def scan_activity(self):
+        """The channels the radio's scan stopped on for calls (most recent first), how often, for how
+        long, and the stops it leaves out as birdies (a steady carrier with nothing to stop for, three sweeps running:
+        out for 5 minutes). Read from the radio every 10 s"""
+        win = tk.Toplevel(self.win)
+        win.title("Scan activity")
+        head = tk.Label(win, justify="left", anchor="w")
+        head.pack(fill="x", padx=8, pady=6)
+        cols = ("Channel", "Name", "Calls", "Time on calls", "Last heard")
+        tv = ttk.Treeview(win, columns=cols, show="headings", height=16)
+        for c, w in zip(cols, (70, 170, 60, 100, 110)):
+            tv.heading(c, text=c)
+            tv.column(c, width=w, anchor="w")
+        tv.pack(fill="both", expand=True, padx=8)
+
+        def ago(sec):
+            return f"{sec} s ago" if sec < 120 else f"{sec // 60} min ago" if sec < 7200 else f"{sec // 3600} h ago"
+
+        def fill():
+            if not win.winfo_exists():
+                return
+            a = getattr(self, "scan_act", None)
+            tv.delete(*tv.get_children())
+            if a is None:
+                head.configure(text="Nothing from the radio yet (needs dev53 firmware and a connected radio; read "
+                                    "every 10 s).")
+            else:
+                late = int(time.time() - a["at"])
+                for ch, name, hits, held, sec in a["rows"]:
+                    tv.insert("", "end", values=("VFO" if ch == 0 else ch, name, hits,
+                                                 f"{held // 60} min {held % 60} s" if held >= 60 else f"{held} s",
+                                                 ago(sec + late)))
+                head.configure(text=f"Calls the scan stopped on since the radio started (most recent first). "
+                                    f"Birdies left out now: {a['birdies']} ({a['birdie_total']} since power on): a "
+                                    "channel with a steady carrier and nothing to stop for, three sweeps running, "
+                                    "is skipped for 5 minutes.")
+            win.after(5000, fill)
+        fill()
+        tk.Button(win, text="Close", command=win.destroy).pack(side="right", padx=8, pady=8)
 
     def lockout_list(self):
         tgs = self.tg_locked()
@@ -1871,15 +2044,16 @@ class Console:
             self.playl.configure(text="select a call with a talk group first", fg=DIM)
             return
         name = self.hist.set(sel[0], "name")
-        if name.startswith("P2 "):
-            name = name[3:]
+        for k in ("P2 ", "DMR "):
+            if name.startswith(k):
+                name = name[len(k):]
         self.app.codeplug_add(self, int(self.hist.set(sel[0], "tg")), name)
 
     def history_add(self, row):
         who = (str(row["src"]) + (" " + row["who"] if row["who"] else "")) if row["src"] else ""
         name = row["name"].split(" [")[0] if row["name"] else ""
-        if row["kind"] == "P2":
-            name = "P2 " + name
+        if row["kind"] in ("P2", "DMR"):
+            name = row["kind"] + " " + name
         iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, row.get("channel", ""), who,
                                              f"{row['secs']:.0f}", "yes" if row["file"] else ("enc" if row.get("enc") else "")))
         if row["file"]:
@@ -2126,7 +2300,7 @@ class Console:
         if "call_start" in kv:
             c = kv["call_start"]
             who = f"  from {c['src']} {unit_name(c['src'])}" if c["src"] else ""
-            self.nowl.configure(text=f"{'P2 ' if c['kind'] == 'P2' else ''}TG {c['tg']} {c['name']}{who}")
+            self.nowl.configure(text=f"{c['kind'] + ' ' if c['kind'] in ('P2', 'DMR') else ''}TG {c['tg']} {c['name']}{who}")
         if "call_end" in kv:
             self.nowl.configure(text="")
             self.history_add(kv["call_end"])
@@ -2152,6 +2326,11 @@ class Console:
             else:
                 self.linkl.configure(text="no radio answered on " + ", ".join(kv["searched"]) +
                                      " (is it on, with Open25 firmware, and the port not open elsewhere?)", fg=BAD)
+        if "scan_act" in kv:
+            self.scan_act = kv["scan_act"]
+        if "probe" in kv:
+            self.playl.configure(text=f"The radio has found {kv['probe']} DMR trunked channel(s): Codeplug > Trunked "
+                                      "systems > Add found channels saves them", fg=FG)
         if "view" in kv:
             v = kv["view"]
             state = {"0": "off", "1": "finding system", "2": "control channel", "3": "voice"}.get(

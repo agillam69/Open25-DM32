@@ -111,8 +111,11 @@ typedef struct {
 	bool locked;		// keys locked (long QUICK)
 	bool scanning;
 	uint8_t usb_net;	// UI_USB_NET_*: the status strip's USB network word and link arrows
+	uint8_t gps;		// UI_GPS_*: the status strip's GPS icon
 	bool hints;		// the hint row is shown (Settings > Display)
 	bool large_text;	// Home shows only the channel and the talk target (Settings > Display)
+	bool w2_home;
+	uint8_t w2_tg;		// W2WFP: simple mode's talkgroups: 0 number and name, 1 number, 2 name		// W2WFP: the simple Home (docs/spec/w2wfp.md 4): the zone and the channel's name, nothing else
 	bool privacy;		// the next DMR transmission is encrypted
 	bool hear_all;		// hear all latched (quick tile 5 on DMR); follows the radio view where the radio has it
 	// Here, in the byte before auto_lock_s that was padding: the radio with the least RAM has none to spare in its
@@ -129,6 +132,11 @@ typedef struct {
 	uint8_t volume;		// speaker volume step 0..RADIO_VOLUME_MAX of a radio without a knob (the volume screen, Settings > Sound)
 	int8_t volbar;		// the knob was turned: its step in the bar over the screen (ui_draw_volume_bar), -1 = none
 	bool knob_lock;		// the volume knob does nothing while the keys are locked (Knob when locked Off)
+	bool night;		// W2WFP night mode on (w2wfp.md 15): RAM only, off at power up
+#if CONFIG_W2_STYLES
+	uint8_t w2_style;	// W2WFP display style (w2wfp.md 30): UI_W2_STYLE_*, the codeplug's key 0x8029
+	int8_t w2_utc_off;	// W2WFP: the clock's hours from UTC, -12..14 (key 0x802B)
+#endif
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
 	const char *home_hint;	// the hint for Home's idle state, built from the board's keys ("OK Menu *Quick #Joe")
@@ -169,18 +177,29 @@ extern ui_layout_t ui_layout;
 // the computer has brought up, so IP over DMR can flow ("IP" and the up and down arrows, usb-network.md 1)
 enum { UI_USB_NET_OFF, UI_USB_NET_WAIT, UI_USB_NET_UP };
 
+// ui_state_t.gps: the status strip's GPS icon, a satellite dish. None on a radio without a GPS (board_has_gps: a module
+// detected after start-up gets it then); hollow while Settings > Location > GPS is off; solid while it is on without a
+// fix, silent included; with a fix, solid with its feed arm and two waves
+enum { UI_GPS_NONE, UI_GPS_OFF, UI_GPS_SEARCH, UI_GPS_FIX };
+
 // Colors carry meaning only (P5); every color cue also has a word. On 1 bpp panels everything is ink on paper and
 // pills are inverse video
 typedef struct {
 	color_t bg, fg, dim, line, tx, rx, warn, idle, pill_fg, pill_dark_fg, focus, hint_bg, priv;
+	color_t idle_fg;		// the idle pill's word (pill_fg is the word on the TX color)
 	color_t focus_fg;		// text on the focus highlight
 	color_t chnum;			// Home's channel number
 	color_t strip_bg;		// the filled status strip's background (its text is pill_dark_fg)
 	color_t strip_warn;		// warnings on it
 } ui_colors_t;
 extern ui_colors_t ui_col;
-// Color theme on color displays (Settings > Display): 0 dark, 1 light, 2 high contrast. After ui_layout_init
+// Color theme on color displays (Settings > Display), the values of settings_t.theme. Night is shades of pure red
+// on black, for eyes adapted to the dark: it has no highlight color of its own choosing
+// The theme setting's values (UI_SET_THEME): stored, so never reordered; W2WFP's mode key writes 0 and 1 (ui_svc_storage.c)
+enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_COUNT };
+// After ui_layout_init; a value out of range is the dark theme
 void ui_theme_set(uint8_t theme);
+uint8_t ui_theme_get(void);
 // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
 // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
 void ui_accent_set(uint8_t accent);
@@ -257,8 +276,67 @@ void ui_draw_quick(const radio_view_t *v, const ui_state_t *s);
 // Hotspot mode (hostlink in MMDVM mode): frequencies, color code, TX / RX, last call, how to leave
 void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
 #endif
+#if CONFIG_DMR_TRUNK
+// Incoming private call: the caller and how to answer.
+void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const char *name);
+#endif
 // Received emergency: full screen, the caller, how to acknowledge
 void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
+// W2WFP (w2wfp.md 32): the channel's title as Home shows it: in a trunked talk group scan, the scan's channel of the
+// group heard while it is heard, else the channel's name
+const char *ui_title(const radio_view_t *v);
+#if CONFIG_W2_STYLES
+// W2WFP display styles (docs/spec/w2wfp.md 30): Home drawn as a one-channel radio of another kind, in the light
+// (Bright mode) or dark (Dark mode) theme. Standard is the Home above, untouched
+enum { UI_W2_STYLE_STANDARD, UI_W2_STYLE_TACTICAL, UI_W2_STYLE_MODERN, UI_W2_STYLE_COUNT };
+// What a style's Home shows, gathered from the view the way the standard screens read it (ui_screens.c)
+typedef struct {
+	const char *proto;		// "FM", "DMR", "P25", "NXDN"
+	char info_l[16], info_r[16];	// idle: "NAC 293" / "TG 101", "RAN 1" / "GRP 101", "CC 1  TS 1" / "TG 91", "PL 100.0"
+	char power[4];			// the power: "D" for the channel's default level, else "L", "M", "H"
+	uint8_t bars;			// 0..4 from the RSSI
+	bool rx, tx, emergency, waiting;
+	char who[24];			// the caller: a name, else "ID n" (RX, emergency), our ID (TX)
+	char target[24];		// what the call is to ("TG 101"); empty when hidden or none
+	char last[24];			// the last caller heard: a name or "ID n", empty when none
+	bool scan;
+	const char *scan_name;		// the scan list's name, or NULL (the zone's own channels)
+	bool clock;			// hh, mm valid (GPS time and the offset)
+	bool zulu;			// the clock is UTC (style extras bit 3): shown with Z
+	uint8_t hh, mm;
+	uint8_t color;			// RX: the caller's contact color, else its talkgroup's (1-15), 0 none (w2wfp.md 38)
+	bool gps_fix;
+} ui_w2_facts_t;
+// A style's power word: D while the channel takes the radio's own power (its record asks for the default level and no
+// temporary power change is in force), else L, M or H for the part of the range the level sits in, the lowest L and the
+// highest H. Five levels read L, L, M, M, H (tests/host/w2PowerTest.c)
+static inline const char *ui_w2_power_word(uint8_t level, uint8_t levels, uint8_t ch_power, uint8_t temp)
+{
+	static const char *const word[4] = { "D", "L", "M", "H" };
+	if (ch_power == CODEPLUG_POWER_DEFAULT && (temp & RADIO_TEMP_POWER) == 0)
+		return word[0];
+	if (levels < 2)
+		return word[3];	// one level, or none to choose: the radio transmits at its top and only there
+	if (level >= levels)
+		level = (uint8_t)(levels - 1u);
+	return word[1 + (uint8_t)(((uint16_t)level * 2u) / (levels - 1u))];
+}
+void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f);
+// W2WFP (w2wfp.md 33): the menus follow the style. ui_style_set takes the style (the theme is set again); the theme
+// calls ui_w2_style_colors, which recolors c for the style in Bright mode (bright) or Dark mode and returns true when
+// the text is to be drawn in capitals (Tactical); a style with no palette (Standard) leaves c as it is
+void ui_style_set(uint8_t style);
+bool ui_w2_style_colors(uint8_t style, bool bright, ui_colors_t *c);
+// Home in the style s->w2_style. false: nothing drawn (Standard, or a theme a style doesn't take: high contrast,
+// night red), the standard Home is drawn instead
+bool ui_w2_style_home(const radio_view_t *v, const ui_state_t *s);
+// W2WFP (w2wfp.md 33): every other screen's status strip and title row in the style, the same height as the standard
+// ones so lists keep their rows; the y under them, or -1 when the standard top is drawn (Standard, a theme the style
+// doesn't take, a short or 1 bpp display)
+int ui_w2_style_top(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *prefix, const char *name);
+// The received emergency screen in the style; false as above
+bool ui_w2_style_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name);
+#endif
 // Volume (the VOL key, a radio without a knob): the step 0 (mute) .. RADIO_VOLUME_MAX as a bar and a number
 void ui_draw_volume(const radio_view_t *v, const ui_state_t *s);
 #if CONFIG_VOLUME_BAR
@@ -290,5 +368,8 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // A call from a dialing gateway on the trunked system in use (CONFIG_DMR_TRUNK_GW): the caller's number it gave
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
+
+// W2WFP (docs/spec/w2wfp.md 5): ui_draw_splash draws the owner's start screen (the boot text large, no logo) when set
+extern uint8_t ui_w2_splash;
 
 #endif

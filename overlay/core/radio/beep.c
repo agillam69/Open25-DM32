@@ -4,6 +4,7 @@
 // Beeps and alert tones (beep.h)
 #include <string.h>
 #include "radio/beep.h"
+#include "radio/beep_style.h"
 #include "config.h"
 
 #if CONFIG_BEEP
@@ -42,6 +43,18 @@ static const beep_seg_t p_system_back[] = { { 1000, 60 }, { 0, 60 }, { 1400, 60 
 // The speaker test (tests/hil/test_speaker.py): silence with the route up (a pop or a click there is the route's, not
 // the sweep's), the sweep, a short tail
 static const beep_seg_t p_sweep[] = { { 0, 400 }, { BEEP_HZ_SWEEP, 4000 }, { 0, 200 } };
+
+// Open25 (dev45rw): Motorola-style tones (beep_style.h): short high chirps for a key and talk permit, a low bonk for
+// an error or a refused PTT. Patterns are this firmware's own, in the manner of those radios, not recordings
+static const beep_seg_t m_key[] = { { 1400, 30 } };
+static const beep_seg_t m_error[] = { { 450, 260 } };
+static const beep_seg_t m_permit[] = { { 2000, 35 }, { 0, 25 }, { 2000, 35 }, { 0, 25 }, { 2000, 35 } };
+static const beep_seg_t m_permit_short[] = { { 2000, 35 }, { 0, 25 }, { 2000, 35 } };
+static const beep_seg_t m_deny[] = { { 330, 500 } };
+static const beep_seg_t m_call_end[] = { { 1000, 40 } };
+static const beep_seg_t m_scan_hold[] = { { 1800, 30 } };
+static const beep_seg_t m_system_back[] = { { 900, 50 }, { 0, 30 }, { 1800, 50 } };
+static uint8_t style;
 
 #define PAT(p)	{ p, sizeof(p) / sizeof(p[0]) }
 static const struct {
@@ -149,8 +162,44 @@ bool beep_warm_on(void)
 	return warm_on;
 }
 
+// The style's pattern for b: true (and segs, count) when it has its own
+static bool style_pattern(uint8_t b, const beep_seg_t **segs, uint8_t *count)
+{
+	if (style != BEEP_STYLE_MOTOROLA)
+		return false;
+	const beep_seg_t *p = NULL;
+	uint8_t n = 0;
+	switch (b) {
+	case BEEP_KEY: p = m_key; n = sizeof m_key / sizeof m_key[0]; break;
+	case BEEP_ERROR: p = m_error; n = sizeof m_error / sizeof m_error[0]; break;
+	case BEEP_TX_PERMIT: p = m_permit; n = sizeof m_permit / sizeof m_permit[0]; break;
+	case BEEP_TX_PERMIT_SHORT: p = m_permit_short; n = sizeof m_permit_short / sizeof m_permit_short[0]; break;
+	case BEEP_TX_DENY: p = m_deny; n = sizeof m_deny / sizeof m_deny[0]; break;
+	case BEEP_CALL_END: p = m_call_end; n = sizeof m_call_end / sizeof m_call_end[0]; break;
+	case BEEP_SCAN_HOLD: p = m_scan_hold; n = sizeof m_scan_hold / sizeof m_scan_hold[0]; break;
+	case BEEP_SYSTEM_BACK: p = m_system_back; n = sizeof m_system_back / sizeof m_system_back[0]; break;
+	default: return false;
+	}
+	*segs = p;
+	*count = n;
+	return true;
+}
+
+void beep_style_set(uint8_t s)
+{
+	style = s < BEEP_STYLES ? s : BEEP_STYLE_STANDARD;
+}
+
+uint8_t beep_style(void)
+{
+	return style;
+}
+
 uint8_t beep_pattern(beep_t b, const beep_seg_t **segs)
 {
+	uint8_t n;
+	if (b > BEEP_NONE && b < BEEP_COUNT && style_pattern((uint8_t)b, segs, &n))
+		return n;
 	if (b <= BEEP_NONE || b >= BEEP_COUNT) {
 		*segs = NULL;
 		return 0;
@@ -371,7 +420,7 @@ static bool tone_mix(int16_t *spk)
 			count = cust_n[req_slot];
 		} else
 #endif
-		{
+		if (!style_pattern(cb_pattern, &segs, &count)) {
 			segs = patterns[cb_pattern].segs;
 			count = patterns[cb_pattern].count;
 		}

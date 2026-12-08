@@ -7,7 +7,7 @@ Where the work stands, how it fits together, and how to carry on. **Kept up to d
 
 Last updated: 2026-12-08.
 
-**State:** newest firmware source is dev36 (commit 89ecdfd, CI green), not released and never run on a radio. Latest release:
+**State:** newest firmware source is dev53 (on RadioWorks v1.4.0, 273bde6), not released and not run on a radio in this exact build. Latest release:
 `open25-dm32-trunk-dev35-r3` (current console, dev35 firmware; its tag is a commit off `main` with the dev35 overlay).
 `main` has the same files as `feature/p25-trunking`. The console is receive only. Version history is in section 3, open work in section 6.
 
@@ -116,6 +116,7 @@ the system.
 | dev35 | Phase 2 caller follows each PTT (p25TrunkTest case), `p25t.slot`, console and editor work above. Full release 2026-12-08. |
 | dev36 | Source only, no release yet. Firmware: Motorola patches 24 of 16 talk groups (was 8 of 6), the one named longest ago makes room, a member expires after 90 s of heard control channel, lockout looks inside a patch. Console: recordings named, found and exported (tools/recordings.py), file name pattern, dual watch buttons (two channels of one zone, not trunked). Editor: 1345x792, two-box zone editor. The console is still receive only. |
 | console after dev36 | Released in dev35-r3. A change of speakers in Settings > Audio applies at once, no restart (Player.move) |
+| dev53 | Source only, no release yet. The base is now RadioWorks v1.4.0 (a RadioFoundry edition, MIT) instead of RadioFoundry. Debug link commands moved to 0x60-0x63, so it needs this console, and this console needs dev53 (an older radio gets no sound, only the hint to update). Firmware: screen styles, scan lists, GPS, air band AM receive, dual watch across zones with A/B, DMR Tier III table of 64 channels, LCN probe (view sections 39, 41, 42), birdie skip and scan activity log (40), quick jumps (settings key 0x8100), boot picture (0x8101), Motorola-style tones, faster menus. Editor: LCN table, Add found channels, boot screen, quick jumps, air band import. Console: Scan activity, Dual A/B, DMR calls listed. RAM 89.9%, UI task stack 4 bytes free: anything deeper in the UI needs a stack change first. Build the console with RadioWorks' tools folder (`--rfoundry-tools`) |
 | dev29 | Found on air with dev28: the MMR scan stop (one stop, no resets, no follower restarts) followed no call in 8 min: its group set filled at 64 of the zone's 117 listed groups, and the system's voice is Phase 2, which is followed only for listed groups (not through Follow all), so 170 two-slot grants in 4 min were refused. The set holds 128 |
 | dev28 | Found on air with dev27: every trunked stop locked, but six channels of one system each restarted the follower (~1.9 s) and listened ~4.7 s for their own talk groups only; no call followed in 8 min. A zone scan now folds a system's later channels into the first one's stop (up to 2 systems), whose follower listens for all their talk groups (collected one channel per poll); as the zone's only stop it keeps its control channel between listens. `p25.scan_groups` in the view |
 | dev27 | Found on air with dev26: a zone scan's trunked stops each hunted the control channel list from the top and rarely locked within a stop. The control channel memory is kept per system (any channel's visit serves the others) and an unanswered hunt keeps where it got to (unverified, NAC 0) |
@@ -151,7 +152,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 |---|---|
 | Phase 2 voice on the radio | Fixed in dev34 and checked on air (1480 of 1480 frames played). The cause was the follower's clock, not the tap (section 8). Open: patched Phase 2 calls on air |
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
-| Public release | `open25-dm32-trunk-dev35-r3` (2026-12-08) is the latest. The README has a short RadioReference section; keep it in step with `tools/release/RADIO-REFERENCE.md`. dev36 is source only: run it on a radio before releasing it |
+| Public release | `open25-dm32-trunk-dev35-r3` (2026-12-08) is the latest. The README has a short RadioReference section; keep it in step with `tools/release/RADIO-REFERENCE.md`. dev53 is source only: run it on a radio before releasing it |
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | Done (dev25, on the radio since 2026-12-03): right click a call, Radio > Locked-out talk groups; resent on connect |
 | RadioReference download | Done: checked against the live service 2026-12-08 |

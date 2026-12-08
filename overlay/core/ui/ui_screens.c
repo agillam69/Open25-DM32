@@ -4,11 +4,14 @@
 // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
 // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
 #include <string.h>
+#include <stdlib.h>
 #include "board.h"
 #include "ui_screens.h"
 #include "fmt.h"
+#include "clock_local.h"	// W2WFP: the clock's local time (w2wfp.md 42)
 #include "i18n.h"
 #include "ui_svc.h"
+#include "codeplug/codeplug_kv.h"	// Open25 (dev47rw): the boot picture
 #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
 #include "config.h"
 #include "hostlink/build_info.h"
@@ -36,13 +39,25 @@ static bool ui_strip_fill;
 // match; also Home's channel number. All are light shades: black on each is at least 7.5:1 after RGB565 rounding.
 // The red is lighter and pinker than TX's (the TX pill also says TX); there is no green, which would hide the RX
 // pill. Default keeps the theme's blue focus; its filled strip is light gray (white in high contrast). Built without CONFIG_UI_COLOR (radios
-// with only a monochrome screen) the theme's own colors stay
+// with only a monochrome screen) the theme's own colors stay. Night keeps its brightest red for all of them whatever the
+// highlight color, so nothing but red reaches the eye
+#if CONFIG_W2_STYLES
+static uint8_t ui_menu_style;	// W2WFP: UI_W2_STYLE_*, the menus' look (ui_style_set)
+static bool ui_modern_lists;	// ... Modern's lists: taller rows, rules between them, no numbers (w2wfp.md 33)
+static int8_t ui_row_extra;	// the pixels Modern adds to ui_layout.row_h (kept over ui_layout_init)
+#endif
+
 static void accent_apply(void)
 {
 	ui_col.focus_fg = ui_col.fg;
 	ui_col.chnum = ui_col.dim;
 	if (!CONFIG_UI_COLOR)
 		return;
+	if (ui_theme == UI_THEME_NIGHT) {
+		ui_col.strip_bg = ui_col.focus = ui_col.chnum = ui_col.fg;
+		ui_col.strip_warn = ui_col.focus_fg = ui_col.bg;
+		return;
+	}
 	static const color_t acc[UI_ACCENT_COUNT] = {
 		[UI_ACCENT_DEFAULT] = RGB565(216, 216, 216),
 		[UI_ACCENT_RED] = RGB565(240, 112, 112),
@@ -67,25 +82,55 @@ static void accent_apply(void)
 	};
 	uint8_t a = ui_accent < UI_ACCENT_COUNT ? ui_accent : UI_ACCENT_DEFAULT;
 	color_t c = acc[a];
-	if (a == UI_ACCENT_DEFAULT && ui_theme == 2)
+	if (a == UI_ACCENT_DEFAULT && ui_theme == UI_THEME_HIGH_CONTRAST)
 		c = RGB565(255, 255, 255);	// high contrast has no gray: its default strip is white
 	ui_col.strip_bg = c;
 	ui_col.strip_warn = warn[a];
 	if (a != UI_ACCENT_DEFAULT) {
 		ui_col.focus = c;
 		ui_col.focus_fg = RGB565(0, 0, 0);
-		ui_col.chnum = ui_theme == 1 ? ui_col.fg : c;	// light shades don't read as digits on white
+		ui_col.chnum = ui_theme == UI_THEME_LIGHT ? ui_col.fg : c;	// light shades don't read as digits on white
 	}
 }
 
+// Night's four reds, brightest first (red only: green and blue are 0, black is the background). Text is only ever the
+// two brightest; the darkest is a background under the brightest (the idle pill, the hint row), never a text color.
+// Pure red on black reaches 5.2:1 at most, so what must be read at a glance is the brightest on black or black on it
+#define NIGHT_R4	RGB565(255, 0, 0)
+#define NIGHT_R3	RGB565(176, 0, 0)
+#define NIGHT_R2	RGB565(112, 0, 0)
+#define NIGHT_R1	RGB565(56, 0, 0)
+
 void ui_theme_set(uint8_t theme)
 {
-	if (!CONFIG_UI_COLOR)
-		theme = 0;	// the dark theme only
+	if (!CONFIG_UI_COLOR || theme >= UI_THEME_COUNT)
+		theme = UI_THEME_DARK;	// without color settings: the dark theme only
 	ui_theme = theme;
+#if CONFIG_W2_STYLES
+	gfx_text_upper(false);	// (a style's capitals and rounded bars: only where its colors are set, below)
+	ui_modern_lists = false;
+	ui_layout.row_h -= ui_row_extra;	// Modern's taller rows only where its lists are drawn (below)
+	ui_row_extra = 0;
+#endif
 	if (gfx_bpp() == 1)
 		return;		// ink on paper whatever the theme
-	if (theme == 1) {
+	ui_col.pill_fg = RGB565(255, 255, 255);
+	ui_col.pill_dark_fg = RGB565(0, 0, 0);
+	if (theme == UI_THEME_NIGHT) {
+		// Night: the meanings that were hues become brightness and the word (P5): TX and warnings brightest, RX
+		// and privacy one step down, the idle pill dark with a bright word. The highlight is its brightest red too
+		// (accent_apply)
+		ui_col.bg = RGB565(0, 0, 0);
+		ui_col.fg = ui_col.tx = ui_col.warn = NIGHT_R4;
+		ui_col.dim = ui_col.rx = ui_col.priv = NIGHT_R3;
+		ui_col.line = NIGHT_R2;
+		ui_col.idle = ui_col.hint_bg = NIGHT_R1;
+		ui_col.pill_fg = RGB565(0, 0, 0);	// on the brightest red
+		ui_col.idle_fg = NIGHT_R4;
+		accent_apply();
+		return;
+	}
+	if (theme == UI_THEME_LIGHT) {
 		// Light: dark text on white; the meaning colors darker so they read on white
 		ui_col.bg = RGB565(255, 255, 255);
 		ui_col.fg = RGB565(0, 0, 0);
@@ -98,7 +143,7 @@ void ui_theme_set(uint8_t theme)
 		ui_col.focus = RGB565(64, 128, 232);
 		ui_col.hint_bg = RGB565(224, 224, 224);
 		ui_col.priv = RGB565(0, 72, 200);
-	} else if (theme == 2) {
+	} else if (theme == UI_THEME_HIGH_CONTRAST) {
 		// High contrast: pure black and white, saturated meaning colors, nothing gray
 		ui_col.bg = RGB565(0, 0, 0);
 		ui_col.fg = ui_col.dim = RGB565(255, 255, 255);
@@ -123,9 +168,29 @@ void ui_theme_set(uint8_t theme)
 		ui_col.hint_bg = RGB565(32, 32, 32);
 		ui_col.priv = RGB565(64, 140, 255);
 	}
-	ui_col.pill_fg = RGB565(255, 255, 255);
-	ui_col.pill_dark_fg = RGB565(0, 0, 0);
+	ui_col.idle_fg = ui_col.pill_fg;
 	accent_apply();
+#if CONFIG_W2_STYLES
+	// W2WFP (w2wfp.md 33): a display style recolors every screen, not only Home (Bright mode and Dark mode only)
+	gfx_text_upper(ui_w2_style_colors(ui_menu_style, theme == UI_THEME_LIGHT, &ui_col));
+	ui_modern_lists = ui_menu_style == UI_W2_STYLE_MODERN && (theme == UI_THEME_LIGHT || theme == UI_THEME_DARK) &&
+		gfx_height() >= UI_TALL_PX;
+	ui_row_extra = ui_modern_lists ? 8 : 0;
+	ui_layout.row_h += ui_row_extra;
+#endif
+}
+
+#if CONFIG_W2_STYLES
+void ui_style_set(uint8_t style)
+{
+	ui_menu_style = style;
+	ui_theme_set(ui_theme);
+}
+#endif
+
+uint8_t ui_theme_get(void)
+{
+	return ui_theme;
 }
 
 void ui_accent_set(uint8_t accent)
@@ -156,7 +221,7 @@ void ui_layout_init(void)
 
 	if (gfx_bpp() == 1) {
 		ui_col.bg = 0; ui_col.fg = ui_col.dim = ui_col.line = ui_col.tx = ui_col.rx = ui_col.warn = ui_col.idle = ui_col.focus = ui_col.priv = 1;
-		ui_col.pill_fg = ui_col.pill_dark_fg = 0;
+		ui_col.pill_fg = ui_col.pill_dark_fg = ui_col.idle_fg = 0;
 		ui_col.hint_bg = 0;
 	}
 
@@ -194,14 +259,22 @@ void ui_layout_init(void)
 	}
 
 #if CONFIG_LANG_ZH
-	// A CJK character is 16 px tall (core/ui/cjk_font.h), so a line that may hold Chinese needs a 16 px font. Where the
+	// A CJK character is 16 px tall (core/ui/cjk_font.h), so a line that may hold Chinese needs a 16 px font, and only
+	// while the language in use is a wide one: English and Spanish keep the tighter layout in the same build. Where the
 	// layout already draws its words in one (the 240 px class), only the smallest font, which text pages use, moves up to
-	// it - and only while the language in use is a wide one, so English and Spanish keep their layout in the same build.
-	// Where the layout draws its words in the 5x8 or 6x12 font (the 128x64 and 160x128 classes) Chinese cannot be shown
-	// at all: there is no room for 16 px lines, so the layout stays as it is and the board must not build the language
-	// in (BOARD_UNSUPPORTED, docs/build-config.md)
-	if (L->small->h >= CJK_FONT_H && L->tiny->h < CJK_FONT_H && lang_wide(lang_current()))
-		L->tiny = L->small;
+	// it. Where it draws them in the 6x12 font (the 160 px class), those words move up to the 8x16 one, which costs Home
+	// its zone line and a list two rows on a 160x120 panel (docs/spec/ui.md 2.5). A 128x64 panel has no room for a 16 px
+	// line at all: its layout stays as it is and the board must not build the language in (BOARD_UNSUPPORTED,
+	// docs/build-config.md)
+	if (lang_wide(lang_current())) {
+		if (L->small->h >= CJK_FONT_H) {
+			if (L->tiny->h < CJK_FONT_H)
+				L->tiny = L->small;
+		} else if (w >= 150) {		// the 160 px class: 8x16 for lists, labels, the strip and the hints
+			L->small = f8;
+			L->tiny = f8;
+		}
+	}
 #endif
 
 	// A pixel between the status strip and what is below it, and a pixel between list rows on displays 100 px and
@@ -231,6 +304,9 @@ void ui_layout_init(void)
 	L->activity_y = y;
 	L->activity_h = L->hint_y - y;
 	L->row_h = L->small->h + (w >= 220 ? 6 : tall ? 3 : h >= 100 ? 1 : 0);
+#if CONFIG_W2_STYLES
+	L->row_h += ui_row_extra;	// W2WFP Modern's taller rows, kept over a new layout
+#endif
 }
 
 // --- shared pieces ---
@@ -296,6 +372,72 @@ static const char *dual_mode_word(const ui_dual_pane_t *p)
 uint32_t ui_strip_draws;
 uint32_t ui_hint_draws;
 
+// The GPS icon: a satellite dish, its rim up and to the right. Hollow while the GPS is off, solid while it searches;
+// with a fix the feed arm and two waves join it. The shape, not a color, tells them apart on every panel. Drawn by
+// hand at the heights of the strip's signal bars, since a dish drawn from lines muddies below 13 pixels. The width
+// keeps the waves' room, so the strip doesn't move when a fix comes
+#if CONFIG_GPS
+// The rows, bit x of a row is pixel x: each dish's bowl (h rows), then its feed arm and waves from the top row down,
+// only as many rows as they reach
+static const uint32_t gps_rows[] = {
+	// 6 px: bowl, feed, waves
+	0x0, 0x1, 0x3, 0x7, 0xf, 0x1e,
+	0x20, 0x10, 0x8,
+	0x280, 0x500, 0x500, 0x280,
+	// 8 px: bowl, feed, waves
+	0x0, 0x3, 0x7, 0xf, 0x1f, 0x3f, 0x7e, 0x3c,
+	0xc0, 0x20, 0x10,
+	0xa00, 0x500, 0xa00, 0xa00, 0x500,
+	// 11 px: bowl, feed, waves
+	0x0, 0x0, 0x2, 0x7, 0xf, 0x1f, 0x3f, 0x7f, 0xfe, 0xfc, 0x30,
+	0x600, 0x300, 0x80, 0x40, 0x20,
+	0x9000, 0x12000, 0x12000, 0x12000, 0x9000,
+	// 13 px: bowl, feed, waves
+	0x0, 0x0, 0x0, 0x2, 0x7, 0xf, 0x1f, 0x3f, 0x7f, 0xff, 0x1ff, 0x3fe, 0x1fc,
+	0x0, 0xc00, 0xe00, 0x300, 0x80, 0x40, 0x20,
+	0x0, 0x12000, 0x24000, 0x24000, 0x48000, 0x24000, 0x24000, 0x12000,
+};
+typedef struct {
+	uint8_t h, w;		// height; width, the waves' room kept
+	uint8_t feed, waves;	// rows of each in gps_rows after the bowl
+	uint8_t at;		// the bowl's first row in gps_rows
+} gps_glyph_t;
+static const gps_glyph_t gps_glyphs[] = {
+	{ 6, 11, 3, 4, 0 },
+	{ 8, 12, 3, 5, 13 },
+	{ 11, 17, 5, 5, 29 },
+	{ 13, 19, 7, 8, 50 },
+};
+
+// The tallest dish no taller than h, the bars' height, so it keeps the strip's top margin (the smallest below that)
+static const gps_glyph_t *gps_glyph(int h)
+{
+	const gps_glyph_t *g = &gps_glyphs[0];
+	for (size_t i = 1; i < sizeof gps_glyphs / sizeof gps_glyphs[0]; i++)
+		if (gps_glyphs[i].h <= h)
+			g = &gps_glyphs[i];
+	return g;
+}
+
+// Hollow: only the bowl's edge, the pixels with a side open
+static void gps_icon(int x, int y, const gps_glyph_t *g, uint8_t state, color_t fg)
+{
+	const uint32_t *bowl = &gps_rows[g->at], *feed = bowl + g->h, *waves = feed + g->feed;
+	for (int r = 0; r < g->h; r++) {
+		uint32_t row = bowl[r];
+		if (state == UI_GPS_OFF) {
+			uint32_t up = r > 0 ? bowl[r - 1] : 0, down = r + 1 < g->h ? bowl[r + 1] : 0;
+			row &= ~(up & down & (row << 1) & (row >> 1));
+		}
+		if (state == UI_GPS_FIX)
+			row |= (r < g->feed ? feed[r] : 0) | (r < g->waves ? waves[r] : 0);
+		for (int c = 0; c < g->w; c++)
+			if (row & (1u << c))
+				gfx_pixel(x + c, y + r, fg);
+	}
+}
+#endif
+
 // A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
 // be longer than the English
 static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
@@ -308,6 +450,13 @@ static bool strip_fits(const font_t *f, int lx, int rx, const char *word)
 static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s, const char *prefix, const char *name)
 {
 	ui_strip_draws++;
+#if CONFIG_W2_STYLES
+	{
+		int sy = ui_w2_style_top(v, s, st, prefix, name);
+		if (sy >= 0)
+			return sy;
+	}
+#endif
 	const ui_layout_t *L = &ui_layout;
 	const font_t *f = L->small;
 	int w = gfx_width();
@@ -315,7 +464,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 	bool titled = prefix != NULL || name != NULL;
 	bool merged = titled && gfx_height() < UI_TALL_PX;
 	const char *word = TR(TOP_STATE_IDLE, "IDLE");
-	color_t pbg = ui_col.idle, pfg = ui_col.pill_fg;
+	color_t pbg = ui_col.idle, pfg = ui_col.idle_fg;
 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
 	// beside the mode
 	if (st == RS_IDLE && v->monitor && v->ch.mode != RADIO_MODE_DMR)
@@ -396,6 +545,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		int sw = bh + 4;
 		rx -= sw + f->w / 2;
 		gfx_icon_bars(rx, ty + f->ascent - bh - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
+#if CONFIG_GPS
+		if (s->gps != UI_GPS_NONE) {
+			const gps_glyph_t *g = gps_glyph(bh + 1);
+			rx -= g->w + f->w / 2;
+			gps_icon(rx, ty + f->ascent - g->h, g, s->gps, sfg);
+		}
+#endif
 	}
 	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
 	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
@@ -443,8 +599,18 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_DUAL, "DUAL"), swarn);
 	else
 #endif
-	if (s->scanning && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
-		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_SCAN, "SCAN"), swarn);
+	// W2WFP (docs/spec/w2wfp.md 18.6): a scan that follows a list names it here, P on a priority stop. A name without
+	// room for it goes back to SCAN
+	if (s->scanning && v->scan_pri && strip_fits(f, lx, rx, "P"))
+		lx = gfx_text(f, lx + f->w, ty, "P", swarn);
+	// The list's name comes from the codeplug, not the view: the view is copied for the UI, the host link and the
+	// debug link, and a name in it would cost RAM in every copy (w2wfp.md 18.6). 0 with no scan clears what was read
+	const char *list_name = ui_svc_scan_list_name(s->scanning ? v->scan_list : 0);
+	const char *sw = list_name[0] != '\0' ? list_name : TR(TOP_CHIP_SCAN, "SCAN");
+	if (s->scanning && !strip_fits(f, lx, rx, sw))
+		sw = TR(TOP_CHIP_SCAN, "SCAN");
+	if (s->scanning && strip_fits(f, lx, rx, sw))
+		lx = gfx_text(f, lx + f->w, ty, sw, swarn);
 #if CONFIG_DMR_ROAMING
 	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
 		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ROAM, "ROAM"), swarn);	// searching the zone's sites
@@ -681,6 +847,17 @@ void ui_draw_hint(const char *text, bool toast)
 		}
 		return;
 	}
+	bool bar = false;
+#if CONFIG_W2_STYLES
+	// W2WFP (w2wfp.md 33): the hints as the style's soft-key bar: Tactical inverted, Modern in its blue, the Back group
+	// apart from the rest by a rule
+	if (gfx_bpp() != 1 && ui_menu_style != UI_W2_STYLE_STANDARD &&
+	    (ui_theme == UI_THEME_LIGHT || ui_theme == UI_THEME_DARK)) {
+		bar = true;
+		bg = ui_menu_style == UI_W2_STYLE_TACTICAL ? ui_col.fg : RGB565(47, 111, 208);
+		fg = ui_menu_style == UI_W2_STYLE_TACTICAL ? ui_col.bg : RGB565(255, 255, 255);
+	}
+#endif
 	gfx_fill(0, L->hint_y, w, gfx_height() - L->hint_y, bg);
 	if (gfx_bpp() == 1)
 		gfx_hline(0, L->hint_y, w, ui_col.line);
@@ -709,9 +886,21 @@ void ui_draw_hint(const char *text, bool toast)
 	int margin = lw + (rw && lw ? f->w : 0) + rw <= w - 2 ? 1 : 0;
 	if (rw > w - 2 * margin)
 		rw = w - 2 * margin;
+#if CONFIG_W2_STYLES
+	// Modern: two soft keys, each word centered in its half of the bar (Back on the right), when both fit
+	if (bar && ui_menu_style == UI_W2_STYLE_MODERN && left[0] && right[0] && lw <= w / 2 - 4 && rw <= w / 2 - 4) {
+		gfx_text(f, (w / 2 - lw) / 2, L->hint_y, left, fg);
+		gfx_text(f, w / 2 + (w / 2 - rw) / 2, L->hint_y, right, fg);
+		gfx_vline(w / 2, L->hint_y + 2, gfx_height() - L->hint_y - 4, fg);
+		return;
+	}
+#endif
 	if (right[0]) {
 		gfx_text_fit(f, right, rw, fit, sizeof fit);
-		gfx_text(f, w - margin - gfx_text_width(f, fit), L->hint_y, fit, fg);
+		int bx = w - margin - gfx_text_width(f, fit);
+		gfx_text(f, bx, L->hint_y, fit, fg);
+		if (bar && left[0])
+			gfx_vline(bx - f->w / 2 - 1, L->hint_y + 2, gfx_height() - L->hint_y - 4, fg);
 	}
 	if (left[0]) {
 		gfx_text_fit(f, left, w - 2 * margin - (right[0] ? rw + f->w : 0), fit, sizeof fit);
@@ -726,9 +915,11 @@ void ui_draw_hint(const char *text, bool toast)
 // with no bitmap. Six flat colors fit the 16-entry palette of a 4 bpp panel. On a 1 bpp panel the hexagon is solid ink
 // with the radio and arcs cut out of it, and a small mark has one arc a side, so the strokes stay a pixel or more
 
+// ORANGE and AMBER also color W2WFP's text start screen (draw_w2_splash), drawn in every build
+static const color_t ORANGE = RGB565(242, 96, 31), AMBER = RGB565(255, 179, 71);
 #ifndef BUILD_PRODUCT_UI_EDITION
-static const color_t ORANGE = RGB565(242, 96, 31), SKY = RGB565(203, 74, 24), CREAM = RGB565(255, 243, 220),
-	BROWN = RGB565(59, 23, 9), AMBER = RGB565(255, 179, 71), PEACH = RGB565(255, 217, 168);
+static const color_t SKY = RGB565(203, 74, 24), CREAM = RGB565(255, 243, 220), BROWN = RGB565(59, 23, 9),
+	PEACH = RGB565(255, 217, 168);
 #endif
 
 static bool in_rrect(int px, int py, int x, int y, int w, int h, int r)
@@ -830,11 +1021,180 @@ static int draw_wordmark(const font_t *f, int y)
 	return f->h;
 }
 
+uint8_t ui_w2_splash;
+
+// W2WFP (docs/spec/w2wfp.md 5): the owner's start screen. The boot text alone, centered: line 1 in the largest font it
+// fits (the accent color), a rule, line 2 under it; the board and version small at the foot, as RadioFoundry's has them
+static void draw_w2_splash(const char *board_name, const char *version, const char *l1, const char *l2)
+{
+	int w = gfx_width(), h = gfx_height();
+	const ui_layout_t *L = &ui_layout;
+	const font_t *order[] = { L->large, L->medium, L->small };
+	const font_t *f1 = L->small, *f2 = L->small;
+	for (unsigned k = 0; k < 3; k++)
+		if (gfx_text_width(order[k], l1) <= w - 4) {
+			f1 = order[k];
+			break;
+		}
+	for (unsigned k = 1; k < 3; k++)
+		if (gfx_text_width(order[k], l2) <= w - 4) {
+			f2 = order[k];
+			break;
+		}
+	int gap = h >= 200 ? 10 : 4;
+	int total = f1->h + (l2[0] ? 2 * gap + f2->h : 0);
+	int y = (h - L->tiny->h - total) / 2;
+	gfx_text(f1, (w - gfx_text_width(f1, l1)) / 2, y, l1, gfx_bpp() == 1 ? ui_col.fg : AMBER);
+	y += f1->h + gap;
+	if (l2[0]) {
+		gfx_hline(w / 2 - w / 6, y - gap / 2, w / 3, gfx_bpp() == 1 ? ui_col.fg : ORANGE);
+		gfx_text(f2, (w - gfx_text_width(f2, l2)) / 2, y + gap / 2, l2, ui_col.fg);
+	}
+	char foot[48];
+	sbuf_t b;
+	sb_init(&b, foot, sizeof foot);
+	sb_str(&b, board_name);
+	sb_str(&b, " ");
+	sb_str(&b, version);
+	gfx_text(L->tiny, (w - gfx_text_width(L->tiny, foot)) / 2, h - L->tiny->h, foot, ui_col.dim);
+}
+
+#if W2WFP_LOGO
+#include "w2wfp_logo.h"
+
+// W2WFP (docs/spec/w2wfp.md 16): the RadioWorks start screen. The mark (w2wfp_logo.h, run-length coded), "W2WFP" and
+// "RadioWorks" under it, the owner's boot lines small below them, and the board, version and the firmware it is
+// built on along the foot. A panel too small for the mark gets RadioFoundry's screen
+static bool draw_w2_logo(const char *board_name, const char *version, const char *l1, const char *l2)
+{
+	int w = gfx_width(), h = gfx_height();
+	const ui_layout_t *L = &ui_layout;
+	if (gfx_bpp() == 1 || w < W2WFP_LOGO_SIZE + 8 || h < W2WFP_LOGO_SIZE + 80)
+		return false;
+	static const color_t cols[4] = { 0, RGB565(0x13, 0x20, 0x3A), RGB565(0xD4, 0xA5, 0x36), RGB565(0xFF, 0xFF, 0xFF) };
+	const char *lines[2] = { l1 != NULL ? l1 : "", l2 != NULL ? l2 : "" };
+	const font_t *nf = gfx_text_width(L->large, "W2WFP") <= w - 4 ? L->large : L->medium;
+	const font_t *rf = L->medium;
+	int gap = h >= 200 ? 6 : 3;
+	int n = (lines[0][0] != '\0') + (lines[1][0] != '\0');
+	int total = W2WFP_LOGO_SIZE + 2 * gap + nf->h + rf->h + (n ? gap + n * L->small->h : 0);
+	int y = (h - L->tiny->h - total) / 2;
+	if (y < 0)
+		y = 0;
+	int x0 = (w - W2WFP_LOGO_SIZE) / 2, x = 0, row = 0;
+	for (unsigned i = 0; i < sizeof w2wfp_logo_rle && row < W2WFP_LOGO_SIZE; i++) {
+		uint8_t c = w2wfp_logo_rle[i] >> 6;
+		int run = (w2wfp_logo_rle[i] & 0x3F) + 1;
+		if (c != 0)
+			gfx_hline(x0 + x, y + row, run, cols[c]);
+		x += run;
+		if (x >= W2WFP_LOGO_SIZE) {
+			x = 0;
+			row++;
+		}
+	}
+	y += W2WFP_LOGO_SIZE + 2 * gap;
+	gfx_text(nf, (w - gfx_text_width(nf, "W2WFP")) / 2, y, "W2WFP", ui_col.fg);
+	y += nf->h;
+	gfx_text(rf, (w - gfx_text_width(rf, "RadioWorks")) / 2, y, "RadioWorks", cols[2]);
+	y += rf->h + gap;
+	for (int i = 0; i < 2; i++) {
+		if (lines[i][0] == '\0')
+			continue;
+		char fit[24];
+		gfx_text_fit(L->small, lines[i], w - 4, fit, sizeof fit);
+		gfx_text(L->small, (w - gfx_text_width(L->small, fit)) / 2, y, fit, ui_col.dim);
+		y += L->small->h;
+	}
+	char foot[64];
+	sbuf_t b;
+	static const char *const tails[] = { " - " W2_PRODUCT_SHORT, "" };
+	for (int i = 0; i < 2; i++) {
+		sb_init(&b, foot, sizeof foot);
+		sb_str(&b, board_name);
+		sb_str(&b, " ");
+		sb_str(&b, version);
+		sb_str(&b, tails[i]);
+		if (gfx_text_width(L->tiny, foot) <= w)
+			break;
+	}
+	gfx_text(L->tiny, (w - gfx_text_width(L->tiny, foot)) / 2, h - L->tiny->h, foot, ui_col.dim);
+	return true;
+}
+#endif
+
+// Open25 (dev47rw): the codeplug's boot picture (CODEPLUG_KEY_O25_BOOT, set in the codeplug editor) in place of the
+// built-in mark, with the owner's boot lines and the version under it. False: none, or not one this reads. A run that
+// would leave its row ends the drawing
+__attribute__((weak)) int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
+{
+	(void)key;	// the host UI tests have no settings store
+	(void)offset;
+	(void)buf;
+	(void)max;
+	return -1;
+}
+
+static __attribute__((noinline)) bool draw_boot_picture(const char *board_name, const char *version, const char *l1,
+							const char *l2)
+{
+	static uint8_t b[64];	// not on the UI task's stack
+	int w = gfx_width(), h = gfx_height();
+	const ui_layout_t *L = &ui_layout;
+	if (gfx_bpp() == 1 || codeplug_kv_get_at(CODEPLUG_KEY_O25_BOOT, 0, b, 9) < 9 || b[0] != 1)
+		return false;
+	int pw = b[1], ph = b[2];
+	if (pw < 8 || ph < 8 || pw > w || ph > h - 60)
+		return false;
+	color_t cols[3];
+	for (int i = 0; i < 3; i++)
+		cols[i] = (color_t)(b[3 + 2 * i] | b[4 + 2 * i] << 8);
+	int x0 = (w - pw) / 2, y0 = (h - ph - 40) / 2, x = 0, row = 0;
+	for (uint16_t at = 9; row < ph; at += sizeof b) {
+		memset(b, 0xFF, sizeof b);
+		if (codeplug_kv_get_at(CODEPLUG_KEY_O25_BOOT, at, b, sizeof b) <= 0)
+			break;
+		for (unsigned i = 0; i < sizeof b && row < ph; i++) {
+			int run = (b[i] & 0x3F) + 1;
+			if (x + run > pw) {
+				row = ph;
+				break;
+			}
+			if (b[i] >> 6)
+				gfx_hline(x0 + x, y0 + row, run, cols[(b[i] >> 6) - 1]);
+			x += run;
+			if (x == pw) {
+				x = 0;
+				row++;
+			}
+		}
+	}
+	int y = y0 + ph + 6;
+	if (l1 != NULL && l1[0] != '\0')
+		gfx_text(L->small, (w - gfx_text_width(L->small, l1)) / 2, y, l1, ui_col.fg);
+	if (l2 != NULL && l2[0] != '\0')
+		gfx_text(L->small, (w - gfx_text_width(L->small, l2)) / 2, y + L->small->h, l2, ui_col.dim);
+	gfx_text(L->tiny, 0, h - L->tiny->h, board_name, ui_col.dim);
+	gfx_text(L->tiny, w - gfx_text_width(L->tiny, W2_PRODUCT_SHORT), h - L->tiny->h, W2_PRODUCT_SHORT, ui_col.dim);
+	(void)version;
+	return true;
+}
+
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
 {
 	int w = gfx_width(), h = gfx_height();
 	const ui_layout_t *L = &ui_layout;
 	gfx_clear(ui_col.bg);
+	if (ui_w2_splash == 1 && line1 != NULL && line1[0] != '\0') {
+		draw_w2_splash(board_name, version, line1, line2 != NULL ? line2 : "");
+		return;
+	}
+	if (draw_boot_picture(board_name, version, line1, line2))
+		return;
+#if W2WFP_LOGO
+	if (ui_w2_splash == 0 && draw_w2_logo(board_name, version, line1, line2))
+		return;
+#endif
 
 	const char *word = BUILD_PRODUCT_NAME;
 	const font_t *wf = gfx_text_width(L->large, word) <= w - 4 ? L->large :
@@ -961,12 +1321,31 @@ int ui_draw_product_brand(int y)
 	return y;
 }
 
+#ifdef BUILD_PRODUCT_UI_EDITION
+// Open25 (dev45rw): a scan turns the brand bar (y0 .. y) the warning colour and says SCANNING, and the list's name.
+// Its own function, not inlined, so its frame is never under ui_draw_top's (the UI task's stack has no room)
+static __attribute__((noinline)) void draw_scan_bar(const radio_view_t *v, int y0, int y)
+{
+	const font_t *bf = ui_layout.tiny;
+	const char *ln = ui_svc_scan_list_name(v->scan_list);
+	int w = gfx_width(), tw = gfx_text_width(bf, "SCANNING");
+	int lw = ln[0] != '\0' ? 2 * bf->w + gfx_text_width(bf, ln) : 0;
+	int tx = (w - tw - lw) / 2;
+	gfx_fill(0, y0, w, y - y0, ui_col.warn);
+	gfx_text(bf, tx < 2 ? 2 : tx, y0 + 2, "SCANNING", ui_col.pill_dark_fg);
+	if (lw && tx + tw + lw <= w)
+		gfx_text(bf, tx + tw + 2 * bf->w, y0 + 2, ln, ui_col.pill_dark_fg);
+}
+#endif
+
 static int draw_home_top(const radio_view_t *v, const ui_state_t *s, const char *title)
 {
 #ifdef BUILD_PRODUCT_UI_EDITION
 	if (home_brand_h()) {
 		const ui_layout_t *L = &ui_layout;
 		int w = gfx_width(), y = ui_draw_product_brand(ui_draw_top(v, s, NULL, NULL));
+		if (s->scanning)
+			draw_scan_bar(v, y - home_brand_h(), y);	// the bar is home_brand_h() high (no local for its top)
 		if (title != NULL) {
 			ui_draw_title(L->small, 0, y + 1, w, NULL, title, ui_col.fg);
 			gfx_hline(0, y + L->small->h + 1, w, ui_col.line);
@@ -976,6 +1355,18 @@ static int draw_home_top(const radio_view_t *v, const ui_state_t *s, const char 
 	}
 #endif
 	return ui_draw_top(v, s, NULL, title);
+}
+
+// W2WFP (w2wfp.md 32): the channel's title. In a trunked talk group scan, while another of the scan's groups is heard,
+// that group's channel, so the title says what is heard (the scan runs on one channel)
+const char *ui_title(const radio_view_t *v)
+{
+#if CONFIG_P25
+	if (v->state == RS_RX && v->air_dst_chan[0] != '\0' && v->ch.mode == RADIO_MODE_P25 &&
+	    (v->p25.flags & RADIO_P25_RX) != 0 && (v->p25.flags & RADIO_P25_UNIT) == 0 && v->p25.dst == v->air_dst_id)
+		return v->air_dst_chan;
+#endif
+	return v->ch.name;
 }
 
 // The frequency being typed on Home: MHz digits, then decimals, with blanks for the next digits.
@@ -1073,11 +1464,12 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
 	if (v->temporary)
 		avail -= L->medium->w;
 	const font_t *nf = L->large;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	const char *title = ui_title(v);
+	if (gfx_text_width(nf, title) > avail)
 		nf = L->medium;
-	if (gfx_text_width(nf, v->ch.name) > avail)
+	if (gfx_text_width(nf, title) > avail)
 		nf = L->small;
-	gfx_text_fit(nf, v->ch.name, avail, fit, sizeof fit);
+	gfx_text_fit(nf, title, avail, fit, sizeof fit);
 	x = gfx_text(nf, x, nf == L->large ? y : base - nf->ascent, fit, ui_col.fg);
 	if (v->temporary)
 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
@@ -1405,6 +1797,7 @@ static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
 		case RADIO_TRUNK_WHY_NO_CHAN: sb_str(&b, TR(DENY_WHY_P25T_NO_CHAN, "Voice channel unusable")); break;
 		case RADIO_TRUNK_WHY_BLOCKED: sb_str(&b, TR(DENY_WHY_P25T_WACN_BLOCKED, "Blocked system: no TX")); break;
 		case RADIO_TRUNK_WHY_OTHER_SYS: sb_str(&b, TR(DENY_WHY_TRUNK_OTHER_SYS, "Another system heard")); break;
+		case RADIO_TRUNK_WHY_OTHER_KIND: sb_str(&b, TR(DENY_WHY_TRUNK_OTHER_KIND, "Incompatible system")); break;
 		case RADIO_TRUNK_WHY_REG_REFUSED: sb_str(&b, TR(DENY_WHY_TRUNK_REG_REFUSED, "Registration refused")); break;
 #if CONFIG_DMR_TRUNK
 		case RADIO_TRUNK_WHY_UNMAPPED:
@@ -1449,6 +1842,8 @@ static const char *deny_action(const radio_view_t *v)
 			return TR(DENY_FIX_CHECK_SYSTEM, "Check system settings");
 		if (trunk_why(v) == RADIO_TRUNK_WHY_REG_REFUSED)
 			return TR(DENY_FIX_ASK_TO_ADD_ID, "Ask to add your ID");	// the system doesn't know it
+		if (trunk_why(v) == RADIO_TRUNK_WHY_OTHER_KIND)
+			return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");	// no setting helps
 		return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
 #endif
 	default: return TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
@@ -1581,7 +1976,7 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 	sbuf_t nb;
 	sb_init(&nb, num, sizeof num);
 	sb_target(&nb, id, false, "");
-	size_t len = strlen(name);
+	size_t cells = ui_text_cells(name);
 	sb_str(b, TEXT_ALT_OPEN);
 	if (label_first) {
 		// "Main Ops TG 201 (9s)", "Main Ops TG 201", "Main Ops", "Main O…": the name is what the user reads
@@ -1597,10 +1992,9 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 		sb_str(b, num);
 		sb_str(b, TEXT_ALT_NEXT);
 		sb_str(b, name);
-		if (room >= 2 && room < len) {
+		if (room >= 2 && cells > room - 1) {
 			sb_str(b, TEXT_ALT_NEXT);
-			for (size_t i = 0; i < room - 1; i++)
-				sb_chr(b, name[i]);
+			sb_cut_text(b, name, room - 1);
 			sb_str(b, GLYPH_ELLIPSIS);
 		}
 		sb_str(b, TEXT_ALT_CLOSE);
@@ -1613,12 +2007,11 @@ static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *
 		sb_str(b, TEXT_ALT_NEXT);
 	}
 	sb_target(b, id, false, name);
-	if (room >= lead + 3 && room < lead + len) {
+	if (room >= lead + 3 && cells > room - lead - 1) {
 		sb_str(b, TEXT_ALT_NEXT);
 		sb_str(b, num);
 		sb_chr(b, ' ');
-		for (size_t i = 0; i < room - lead - 1; i++)
-			sb_chr(b, name[i]);
+		sb_cut_text(b, name, room - lead - 1);
 		sb_str(b, GLYPH_ELLIPSIS);
 	}
 	sb_str(b, TEXT_ALT_NEXT);
@@ -1717,6 +2110,42 @@ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
 }
 
 #if CONFIG_DMR_TRUNK
+void ui_draw_incoming_call(const radio_view_t *v, const ui_state_t *s, const char *name)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	char id[12], prompt[2][64];
+	static char fit[CODEPLUG_NAME_LEN + 1];
+	bool named = name[0] != 0;
+	sbuf_t b;
+	sb_init(&b, id, sizeof id);
+	sb_u32(&b, v->t3.ring_src, 1);
+	const char *title = TR(TRUNK_TITLE_INCOMING_CALL, "Incoming private call");
+	const font_t *title_font = gfx_text_width(L->medium, title) <= w - 4 ? L->medium : L->small;
+	int lines = wrap_lines(L->small, TR(TRUNK_HINT_PTT_ANSWER, "Press PTT to answer"),
+			       w - 4, 2, prompt, false);
+
+	gfx_clear(ui_col.bg);
+	int top = ui_draw_top(v, s, NULL, NULL);
+	int labels = (lines + named) * L->small->h;
+	int height = title_font->h + L->large->h + labels;
+	const font_t *id_font = height + 4 <= gfx_height() - top ? L->large : L->medium;
+	height = title_font->h + id_font->h + labels;
+	int gap = (gfx_height() - top - height) / 4;
+	int y = top + gap;
+	ui_draw_title(title_font, 2, y, w - 4, title, NULL, ui_col.fg);
+	y += title_font->h + gap;
+	if (named) {
+		gfx_text_fit(L->small, name, w - 4, fit, sizeof fit);
+		gfx_text(L->small, (w - gfx_text_width(L->small, fit)) / 2, y, fit, ui_col.fg);
+		y += L->small->h;
+	}
+	gfx_text(id_font, (w - gfx_text_width(id_font, id)) / 2, y, id, ui_col.fg);
+	y += id_font->h + gap;
+	for (int i = 0; i < lines; i++, y += L->small->h)
+		gfx_text(L->small, (w - gfx_text_width(L->small, prompt[i])) / 2, y, prompt[i], ui_col.fg);
+}
+
 // What the radio is doing on the trunked channel's system (dmr-trunking.md 12.4); *warn: something the user should see
 static const char *t3_state_word(const radio_view_t *v, bool *warn)
 {
@@ -1725,15 +2154,21 @@ static const char *t3_state_word(const radio_view_t *v, bool *warn)
 		return TR(TRUNK_WHY_SYSTEM_NOT_SET_UP, "System not set up");
 	if (v->t3.fallback != 0)	// on the system's fallback channel, or looking for the system from it
 		return TR(TRUNK_STATE_FALLBACK, "Fallback");
-	if (v->t3.on && v->t3.state == T3_HUNT && v->t3.other != 0)
+	if (v->t3.on && v->t3.state == T3_HUNT && (v->t3.other != 0 || v->t3.other_fid != 0))
 		return TR(TRUNK_STATE_OTHER_SYSTEM, "Other system");	// Home's activity says which (draw_t3_other)
 	if (v->t3.on && v->t3.refused)	// hunting for another TSCC, or registering again where it was refused
 		return TR(TRUNK_STATE_REG_REFUSED, "Reg. refused");
 	if (!v->t3.on || v->t3.state == T3_HUNT)
 		return TR(TRUNK_STATE_SEARCHING, "Searching");
+	if (v->t3.ringing)
+		return TR(ACT_ROW_PRIVATE_CALL, "Private call");
 	if (v->t3.state == T3_FOLLOW) {
 		*warn = false;
 		return TR(TRUNK_STATE_IN_CALL, "In call");
+	}
+	if (v->t3.alerting) {
+		*warn = false;
+		return TR(TRUNK_STATE_CALLING, "Calling");
 	}
 	if (v->t3.reg == T3_REG_DENIED)
 		return TR(TRUNK_STATE_REFUSED, "Refused");
@@ -1823,7 +2258,8 @@ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s)
 #if CONFIG_DMR_TRUNK
 // Activity on Home while the radio searches a trunked system and hears only another one: what it heard, to compare
 // with the system's settings (dmr-trunking.md 12.4): "Heard: Huge, net 0" / "site 83" (and the category when the
-// site takes one only), or the first line alone where there is room for one
+// site takes one only), or the first line alone where there is room for one. A system of another kind (no C_SYScode):
+// "Incompatible system" / "Cannot join"
 static void draw_t3_other(const radio_view_t *v, int y)
 {
 	const font_t *sm = ui_layout.small;
@@ -1831,6 +2267,18 @@ static void draw_t3_other(const radio_view_t *v, int y)
 	char a[48], c[40], fit[48];
 	sbuf_t b;
 	t3_syscode_t sc;
+	if (v->t3.other == 0) {
+		// Only a trunking system of another kind heard (its own FID, no ETSI Aloha): no setting helps
+		gfx_text_fit(sm, TR(TRUNK_OTHER_KIND, "Incompatible system"), w, fit, sizeof fit);
+		if (ui_layout.activity_h >= 2 * sm->h) {
+			gfx_text(sm, 0, y, fit, ui_col.warn);
+			gfx_text_fit(sm, TR(TRUNK_OTHER_KIND_NOTE, "Cannot join"), w, fit, sizeof fit);
+			gfx_text(sm, 0, y + sm->h, fit, ui_col.fg);
+		} else {
+			gfx_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, fit, ui_col.warn);
+		}
+		return;
+	}
 	t3_syscode_split(v->t3.other, &sc);
 	static const tr_id_t model[4] = {	// the editor's network model names
 		TRN(TRUNK_MODEL_TINY, "Tiny"), TRN(TRUNK_MODEL_SMALL, "Small"), TRN(TRUNK_MODEL_LARGE, "Large"),
@@ -2282,7 +2730,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #if CONFIG_DMR_TRUNK
-		if (v->t3.on && v->t3.state == T3_HUNT && v->t3.other != 0) {
+		if (v->t3.on && v->t3.state == T3_HUNT && (v->t3.other != 0 || v->t3.other_fid != 0)) {
 			draw_t3_other(v, y);
 			break;
 		}
@@ -2417,7 +2865,7 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	if (v->vfo)
 		sb_freq(&b, tx ? v->ch.tx_hz : v->ch.rx_hz);
 	else
-		sb_str(&b, v->ch.name);
+		sb_str(&b, ui_title(v));
 	const font_t *f = large_font(buf, room, form, sizeof form);
 	gfx_text_fit(f, form, w, fit, sizeof fit);
 	gfx_text(f, 0, y, fit, tx ? ui_col.tx : ui_col.fg);
@@ -2448,6 +2896,310 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
 	gfx_text(f, 0, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
 }
 
+// W2WFP (docs/spec/w2wfp.md 4): the simple Home, as a Kenwood shows a channel. The zone's name small on the zone line
+// with the position in it right; the channel's name alone in the band down to the separator, in the largest font it
+// fits whole, in the transmit color while the radio transmits. No channel number, talk line or chips
+static void draw_w2_home(const radio_view_t *v)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	char fit[40], right[16];
+	sbuf_t b;
+
+	int top = L->channel_y;
+	if (L->zone_y >= 0) {
+		sb_init(&b, right, sizeof right);
+		if (v->zone_size) {
+			sb_u32(&b, v->zone_pos + 1u, 1);
+			sb_chr(&b, '/');
+			sb_u32(&b, v->zone_size, 1);
+		}
+		int rw = gfx_text_width(L->small, right);
+		if (rw)
+			gfx_text(L->small, w - rw, L->zone_y, right, ui_col.dim);
+		gfx_text_fit(L->small, v->zone_name, w - rw - L->small->w, fit, sizeof fit);
+		gfx_text(L->small, 0, L->zone_y, fit, ui_col.fg);
+		top = L->zone_y + L->small->h;
+	}
+	int bottom = L->sep_y >= 0 ? L->sep_y : L->channel_y + 2 * L->large->h;
+	const font_t *order[] = { L->large, L->medium, L->small };
+	const font_t *f = L->small;
+	const char *title = ui_title(v);
+	for (unsigned k = 0; k < 3; k++) {
+		if (gfx_text_width(order[k], title) <= w) {
+			f = order[k];
+			break;
+		}
+	}
+	gfx_text_fit(f, title, w, fit, sizeof fit);
+	int y = top + (bottom - top - f->h) / 2;
+	gfx_text(f, 0, y < top ? top : y, fit, v->state == RS_TX ? ui_col.tx : ui_col.fg);
+}
+
+// W2WFP (w2wfp.md 4): a talk target as simple mode shows it. A group: "TG 20000 Fire Ops", "TG 20000" or "Fire Ops" as
+// the setting says (show 0 both, 1 the number, 2 the name; no name: the number). A unit: "Private" and the same
+static void w2_target(char *buf, size_t len, uint32_t id, const char *name, bool group, uint8_t show)
+{
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	bool named = name != NULL && name[0] != '\0';
+	if (!group)
+		sb_str(&b, "Private ");
+	if (show != 2 || !named) {
+		sb_str(&b, group ? "TG " : "ID ");
+		sb_u32(&b, id, 1);
+		if (named && show == 0)
+			sb_chr(&b, ' ');
+	}
+	if (named && show != 1)
+		sb_str(&b, name);
+}
+
+// W2WFP (w2wfp.md 4): simple mode's transmit area. TALKING and the time (a DMR transmission waiting for the channel or
+// the repeater: WAITING), where PTT goes as the talkgroup setting says (a channel can hide it), the time left
+static void draw_w2_tx(const radio_view_t *v, const ui_state_t *s)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	char line[64], fit[48];
+	sbuf_t b;
+	int y = (L->sep_y >= 0 ? L->sep_y : L->activity_y) + L->small->h / 2;
+	bool waiting = false;
+	uint32_t id = 0;
+	bool group = true, have = false;
+	const char *name = "";
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR) {
+		waiting = v->dmr.state == RDMR_TX_WAIT;
+		id = v->dmr.target_id;
+		group = !v->dmr.target_private;
+		name = v->dmr.target_name;
+		have = id != 0;
+	}
+#endif
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25) {
+		id = v->p25.talk;
+		group = (v->p25.flags & RADIO_P25_TALK_UNIT) == 0;
+		have = true;
+	}
+#endif
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN) {
+		id = v->nxdn.talk;
+		group = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) == 0;
+		have = true;
+	}
+#endif
+	if (v->ch.mode != RADIO_MODE_DMR && id == v->air_talk_id)
+		name = v->air_talk_name;
+	const font_t *f = L->large;
+	const char *word = waiting ? TR(CALL_STATE_WAITING, "WAITING") : TR(STATE_TALKING, "TALKING");
+	gfx_text(f, 0, y, word, waiting ? ui_col.warn : ui_col.tx);
+	sb_init(&b, line, sizeof line);
+	sb_mmss(&b, v->tx_elapsed_ms / 1000u);
+	gfx_text(L->medium, w - gfx_text_width(L->medium, line), y + f->h - L->medium->h, line, ui_col.fg);
+	y += f->h + 4;
+	if (have && (!group || !ui_svc_w2_hide_tg(v->channel_number))) {
+		w2_target(line, sizeof line, id, name, group, s->w2_tg);
+		gfx_text_fit(L->medium, line, w, fit, sizeof fit);
+		gfx_text(L->medium, 0, y, fit, ui_col.fg);
+		y += L->medium->h + 2;
+	}
+	sb_init(&b, line, sizeof line);
+	if (v->tot_s) {
+		uint32_t el = v->tx_elapsed_ms / 1000u;
+		sb_mmss(&b, el < v->tot_s ? v->tot_s - el : 0);
+		sb_str(&b, TR(ACTIVITY_BODY_LEFT_OF, " left of "));
+		sb_mmss(&b, v->tot_s);
+	} else {
+		sb_str(&b, TR(ACTIVITY_BODY_NO_TIME_LIMIT, "No time limit"));
+	}
+	gfx_text(L->small, 0, y, line, ui_col.dim);
+}
+
+// W2WFP (docs/spec/w2wfp.md 4): simple mode's call area, under the separator, while a digital call is heard (DMR, P25,
+// NXDN). Who calls, large: the DMR talker alias, else the caller's name (a contact; DMR also the ID database), else the
+// ID. Then the ID (when a name took the large line), what was called, why it isn't played, and the signal. False: no
+// digital call heard now (the activity area as before)
+static bool draw_w2_call(const radio_view_t *v, const ui_state_t *s)
+{
+	const ui_layout_t *L = &ui_layout;
+	int w = gfx_width();
+	char name[RADIO_ALIAS_MAX + 1], line[48], fit[48];
+	sbuf_t b;
+	uint32_t src = 0, dst = 0;
+	bool group = true, rx = false;
+	const char *why = NULL, *dst_name = "";
+
+	name[0] = '\0';
+	if (v->state != RS_RX)
+		return false;
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active &&
+	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER)) {
+		rx = true;
+		src = v->dmr.call.src;
+		dst = v->dmr.call.dst;
+		group = v->dmr.call.group;
+		dst_name = v->dmr.call.dst_name;
+		sb_init(&b, name, sizeof name);
+		sb_str(&b, v->dmr.alias[0] ? v->dmr.alias : v->dmr.call.src_name);
+		if (v->dmr.state == RDMR_RX_OTHER)
+			why = v->dmr.call.encrypted ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+				TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+	}
+#endif
+#if CONFIG_AIR
+	air_call_t ac;
+	if (!rx && air_call(v, &ac)) {
+		rx = true;
+		src = ac.src;
+		dst = ac.dst;
+		group = !ac.unit;
+		if (dst == v->air_dst_id)
+			dst_name = v->air_dst_name;
+		sb_init(&b, name, sizeof name);
+		if (src != 0 && src == v->air_src_id)
+			sb_str(&b, v->air_src_name);
+		if (!ac.played)
+			why = ac.enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") : TR(CALL_WHY_OTHER_TG, "Other TG: not played");
+	}
+#endif
+	if (!rx)
+		return false;
+
+	int y = (L->sep_y >= 0 ? L->sep_y : L->activity_y) + L->small->h / 2;
+	// The large line: the name, else the ID; the largest font it fits whole, else the medium one cut
+	sb_init(&b, line, sizeof line);
+	if (name[0] == '\0') {
+		if (src != 0) {
+			sb_str(&b, "ID ");
+			sb_u32(&b, src, 1);
+		} else {
+			sb_str(&b, TR(STATE_RECEIVING, "Receiving"));
+		}
+	}
+	const char *big = name[0] ? name : line;
+	const font_t *f = gfx_text_width(L->large, big) <= w ? L->large : L->medium;
+	if (gfx_text_width(f, big) > w && strchr(big, ' ') != NULL) {
+		// Too long for one medium line (a talker alias, "W2WFP Base - Station One"): two lines, broken at the
+		// space nearest the middle, the second cut if it must be
+		const char *mid = big + strlen(big) / 2, *cut = NULL;
+		for (const char *p = big; *p; p++)
+			if (*p == ' ' && (cut == NULL || abs((int)(p - mid)) < abs((int)(cut - mid))))
+				cut = p;
+		char first[RADIO_ALIAS_MAX + 1];
+		size_t n = (size_t)(cut - big) < sizeof first - 1 ? (size_t)(cut - big) : sizeof first - 1;
+		memcpy(first, big, n);
+		first[n] = '\0';
+		gfx_text_fit(f, first, w, fit, sizeof fit);
+		gfx_text(f, 0, y, fit, ui_col.rx);
+		y += f->h;
+		gfx_text_fit(f, cut + 1, w, fit, sizeof fit);
+		gfx_text(f, 0, y, fit, ui_col.rx);
+	} else {
+		gfx_text_fit(f, big, w, fit, sizeof fit);
+		gfx_text(f, 0, y, fit, ui_col.rx);
+	}
+	y += f->h + 2;
+	if (name[0] != '\0' && src != 0) {
+		sb_init(&b, line, sizeof line);
+		sb_str(&b, "ID ");
+		sb_u32(&b, src, 1);
+		gfx_text(L->medium, 0, y, line, ui_col.fg);
+		y += L->medium->h + 2;
+	}
+	// a channel can hide its talkgroup (w2wfp.md 4); group 0 (an NXDN radio's call with no group set) is never shown
+	if (!group || (dst != 0 && !ui_svc_w2_hide_tg(v->channel_number))) {
+		w2_target(line, sizeof line, dst, dst_name, group, s->w2_tg);
+#if CONFIG_NXDN
+		if (v->ch.mode == RADIO_MODE_NXDN && dst == 0xFFFFu && dst_name[0] == '\0')
+			strcpy(line, "All Call");	// NXDN's all call group (w2wfp.md 12)
+#endif
+		gfx_text_fit(L->small, line, w, fit, sizeof fit);
+		gfx_text(L->small, 0, y, fit, ui_col.dim);
+		y += L->small->h + 2;
+	}
+	if (why != NULL) {
+		gfx_text_fit(L->small, why, w, fit, sizeof fit);
+		gfx_text(L->small, 0, y, fit, ui_col.warn);
+		y += L->small->h + 2;
+	}
+	// The signal: the meter and its reading, at the foot of the area
+	sb_init(&b, line, sizeof line);
+	sb_i32(&b, v->rssi_dbm);
+	sb_str(&b, " dBm");
+	int tw = gfx_text_width(L->small, line);
+	int my = L->activity_y + L->activity_h - L->small->h;
+	if (my < y)
+		my = y;
+	gfx_text(L->small, w - tw, my, line, ui_col.dim);
+	draw_meter(0, my + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, v->rssi_dbm);
+	return true;
+}
+
+#if CONFIG_NXDN
+// W2WFP (w2wfp.md 10): on an NXDN channel, what the receiver drops: frames of another RAN, or of another channel type
+// (a repeater or trunked site that isn't a conventional channel). Shown for a few seconds after the last one
+#define W2_DIAG_MS	4000u
+static void draw_w2_nxdn_diag(const radio_view_t *v, const ui_state_t *s)
+{
+	static uint16_t rej_seen, odd_seen;
+	static uint32_t rej_ms, odd_ms;
+	static bool primed;
+	const ui_layout_t *L = &ui_layout;
+	char line[48], fit[48];
+	sbuf_t b;
+
+	if (v->ch.mode != RADIO_MODE_NXDN || (v->nxdn.flags & RADIO_NXDN_ON) == 0)
+		return;
+	if (!primed) {
+		primed = true;
+		rej_seen = v->nxdn.rejects;
+		odd_seen = v->nxdn.odd;
+	}
+	if (v->nxdn.rejects != rej_seen) {
+		rej_seen = v->nxdn.rejects;
+		rej_ms = s->now_ms;
+	}
+	if (v->nxdn.odd != odd_seen) {
+		odd_seen = v->nxdn.odd;
+		odd_ms = s->now_ms;
+	}
+	int y = L->activity_y + L->activity_h - 2 * L->small->h;
+	if (rej_ms && s->now_ms - rej_ms < W2_DIAG_MS) {
+		sb_init(&b, line, sizeof line);
+		sb_str(&b, "Heard RAN ");
+		sb_u32(&b, v->nxdn.rej_ran, 1);
+		sb_str(&b, ", RX RAN is ");
+		sb_u32(&b, v->nxdn.rx_ran, 1);
+		gfx_text_fit(L->small, line, gfx_width(), fit, sizeof fit);
+		gfx_text(L->small, 0, y, fit, ui_col.warn);
+		y += L->small->h;
+	}
+	if (odd_ms && s->now_ms - odd_ms < W2_DIAG_MS && v->nxdn.odd_lich != 0xFFu) {
+		static const char *const rf[] = { "RCCH", "RTCH", "RDCH", "RTCH-C" };
+		uint8_t l = v->nxdn.odd_lich;
+		sb_init(&b, line, sizeof line);
+		sb_str(&b, ((l >> 5) & 3) == 1 ? "Heard " : "Skipped ");	// RTCH is taken (w2wfp.md 12)
+		sb_str(&b, rf[(l >> 5) & 3]);
+		sb_str(&b, (l & 1) ? " out" : " in");
+		sb_str(&b, " use ");
+		sb_u32(&b, (l >> 3) & 3u, 1);
+		if (v->nxdn.rtch_mask) {
+			sb_str(&b, " [");
+			for (uint8_t k = 0; k < 4; k++)
+				if (v->nxdn.rtch_mask & (1u << k))
+					sb_u32(&b, k, 1);
+			sb_chr(&b, ']');
+		}
+		gfx_text_fit(L->small, line, gfx_width(), fit, sizeof fit);
+		gfx_text(L->small, 0, y, fit, ui_col.warn);
+	}
+}
+#endif
+
 void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 {
 #if CONFIG_DUAL_WATCH
@@ -2456,6 +3208,31 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 		return;
 	}
 #endif
+#if CONFIG_W2_STYLES
+	// W2WFP display styles (w2wfp.md 30): a channel's Home only; the VFO, typed entry, APRS and hotspot keep this one
+	if (!v->vfo && !s->entry && !v->aprs_tx && !v->hotspot && ui_w2_style_home(v, s))
+		return;
+#endif
+	if (s->w2_home && !v->vfo && !s->entry && !v->aprs_tx && !v->hotspot) {
+		// W2WFP simple mode (w2wfp.md 4): the zone and the channel's name; under them who calls, our transmission
+		// (DMR's too: its waiting for the channel or the repeater says WAITING), else the activity
+		gfx_clear(ui_col.bg);
+		ui_draw_top(v, s, NULL, NULL);
+		draw_w2_home(v);
+		if (ui_layout.sep_y >= 0)
+			gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
+		if (v->state == RS_TX && !sending_data(v))
+			draw_w2_tx(v, s);
+		else if (!draw_w2_call(v, s)) {
+			draw_activity(v, s);
+#if CONFIG_NXDN
+			draw_w2_nxdn_diag(v, s);
+#endif
+		}
+		ui_draw_banner(s);
+		ui_draw_bottom(s, home_hint(v, s));
+		return;
+	}
 #if CONFIG_DMR
 	ui_st_dmr_off = s->dmr_off;
 	if (dmr_call_screen(v)) {
@@ -2578,6 +3355,31 @@ static const font_t *dual_name_font(const ui_state_t *s, int i, const font_t *nf
 	return L->small;
 }
 
+// Row 3's text: a DMR channel's frequency then its chips, else the chips. At their widest (440.6125, CC12) they
+// overflow the narrowest row they share (240 px less a bezel inset, the big font), so the shorter forms give up the
+// gap, then the unit, never a digit: the end was cut there before ("CC1", #837)
+static char dual_r3[80];	// its three forms: static, the ui task's stack is tight
+
+static void dual_row3(const ui_dual_pane_t *p, char *buf, size_t len)
+{
+	sbuf_t b;
+	sb_init(&b, buf, len);
+	if (p->mode != RADIO_MODE_DMR || p->vfo) {
+		sb_str(&b, p->detail);
+		return;
+	}
+	static const char *const sep[] = { " MHz  ", " MHz ", " " };
+	sb_str(&b, TEXT_ALT_OPEN);
+	for (unsigned k = 0; k < sizeof sep / sizeof sep[0]; k++) {
+		if (k)
+			sb_str(&b, TEXT_ALT_NEXT);
+		sb_freq(&b, p->rx_hz);
+		sb_str(&b, sep[k]);
+		sb_str(&b, p->detail);
+	}
+	sb_str(&b, TEXT_ALT_CLOSE);
+}
+
 // A right-pointing triangle ah high (odd) and aw wide at x, y: the selected channel's mark
 static void dual_arrow(int x, int y, int ah, int aw, color_t c)
 {
@@ -2661,13 +3463,8 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 			need += gfx_text_width(dual_num_font(f), fit) + dual_num_font(f)->w / 2;
 		}
 		// Row 3 has room for it after the frequency and chips
-		sb_init(&b, fit, sizeof fit);
-		if (p->mode == RADIO_MODE_DMR && !p->vfo) {
-			sb_freq(&b, p->rx_hz);
-			sb_str(&b, " MHz  ");
-		}
-		sb_str(&b, p->detail);
-		int room3 = w - x0 - gfx_text_width(ft->detail, fit) - 2 * ft->detail->w;
+		dual_row3(p, dual_r3, sizeof dual_r3);
+		int room3 = w - x0 - gfx_text_width(ft->detail, dual_r3) - 2 * ft->detail->w;
 		pill3 = x0 + need > w - dual_pill_w(word) - sm->w / 2 - 1 && room3 >= dual_pill_w(word);
 	}
 	if ((tx || sel) && !pill3) {
@@ -2781,13 +3578,6 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 	if (ft->detail != NULL) {
 		const font_t *df = ft->detail;
 		int y3 = y2 + tf->h;
-		sb_init(&b, buf, sizeof buf);
-		if (p->mode == RADIO_MODE_DMR && !p->vfo) {
-			sb_freq(&b, p->rx_hz);
-			sb_str(&b, " MHz  ");
-		}
-		sb_str(&b, p->detail);
-		int lx = gfx_text(df, x0, y3, buf, ui_col.dim);
 		int r3 = w;
 		if (pill3) {
 			r3 -= dual_pill_w(word);
@@ -2795,6 +3585,9 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 				 tx ? ui_col.tx : ui_col.fg);
 			r3 -= sm->w / 2 + 1;
 		}
+		dual_row3(p, dual_r3, sizeof dual_r3);
+		gfx_text_fit(df, dual_r3, r3 - x0, buf, sizeof buf);
+		int lx = gfx_text(df, x0, y3, buf, ui_col.dim);
 		if (ft->zone)
 			gfx_text(df, x0, y3 + df->h, p->zone, ui_col.dim);
 		else
@@ -3434,7 +4227,25 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		int x = 1;
 		if (gfx_bpp() == 1 && !focus)
 			x = gfx_text(f, 0, ry + pad, " ", fg);
-		if (it.num) {
+		bool num = it.num != 0;
+#if CONFIG_W2_STYLES
+		if (ui_modern_lists) {
+			// W2WFP Modern (w2wfp.md 33): a rule under each row, the text inset, no shortcut digit (the digit keys
+			// still open the row), and a chevron on a row that opens more (no value, not information)
+			if (!focus && r + 1 < rows && top + r + 1 < l->count)
+				gfx_hline(6, ry + L->row_h - 1, w - 12, ui_col.line);
+			x = 6;
+			num = false;
+			if (it.value[0] == 0 && !(it.flags & (UI_ITEM_INFO | UI_ITEM_DIM))) {
+				int cx = w - 12, cy = ry + L->row_h / 2;
+				for (int k = 0; k < 4; k++) {
+					gfx_fill(cx + k, cy - 4 + k, 2, 1, focus ? fg : ui_col.dim);
+					gfx_fill(cx + k, cy + 4 - k, 2, 1, focus ? fg : ui_col.dim);
+				}
+			}
+		}
+#endif
+		if (num) {
 			char n[3] = { it.num, ' ', 0 };
 			x = gfx_text(f, x, ry + pad, n, focus ? fg : (gfx_bpp() == 1 ? fg : ui_col.dim));
 		}
@@ -3448,7 +4259,12 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 		} else {
 			str_copy(val, sizeof val, it.value);
 		}
-		row_text(f, x, ry + pad, w, it.label, val, fg, vfg, (it.flags & UI_ITEM_PREVIEW) != 0);
+		int rw = w;
+#if CONFIG_W2_STYLES
+		if (ui_modern_lists)
+			rw = w - (it.value[0] ? 6 : 20);	// the value inset as the label is; room for the chevron
+#endif
+		row_text(f, x, ry + pad, rw, it.label, val, fg, vfg, (it.flags & UI_ITEM_PREVIEW) != 0);
 	}
 	// Scroll marks: more above / below
 	if (top > 0)
@@ -3466,7 +4282,12 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 	int w = gfx_width();
 	char buf[32];
 	sbuf_t b;
+#if CONFIG_W2_STYLES
+	if (ui_w2_style_emergency(v, s, id, name))
+		return;
+#endif
 	gfx_clear(gfx_bpp() == 1 ? ui_col.bg : ui_col.tx);
+	color_t fg = gfx_bpp() == 1 ? ui_col.fg : ui_col.pill_fg;	// the words on the TX color, as on the TX pill
 	int y = ui_draw_top(v, s, TR(TITLE_EMERGENCY, "Emergency"), NULL) + 2;
 	const char *word = TR(EMERG_STATE_EMERGENCY, "EMERGENCY");
 	const font_t *big = gfx_text_width(L->large, word) <= w ? L->large : L->medium;
@@ -3474,7 +4295,7 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 		gfx_fill(0, y, w, big->h, ui_col.fg);
 		gfx_text(big, (w - gfx_text_width(big, word)) / 2, y, word, ui_col.bg);
 	} else {
-		gfx_text(big, (w - gfx_text_width(big, word)) / 2, y, word, ui_col.fg);
+		gfx_text(big, (w - gfx_text_width(big, word)) / 2, y, word, fg);
 	}
 	y += big->h + 2;
 	sb_init(&b, buf, sizeof buf);
@@ -3484,13 +4305,13 @@ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, 
 		sb_u32(&b, id, 1);
 	char fit[40];
 	gfx_text_fit(L->medium, buf, w, fit, sizeof fit);
-	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, ui_col.fg);
+	gfx_text(L->medium, (w - gfx_text_width(L->medium, fit)) / 2, y, fit, fg);
 	y += L->medium->h;
 	if (name != NULL && name[0] && y + L->small->h <= L->hint_y) {
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "ID ");
 		sb_u32(&b, id, 1);
-		gfx_text(L->small, (w - gfx_text_width(L->small, buf)) / 2, y, buf, ui_col.fg);
+		gfx_text(L->small, (w - gfx_text_width(L->small, buf)) / 2, y, buf, fg);
 	}
 	ui_draw_hint(s->toast != NULL ? s->toast : TR(EMERG_HINT, "OK acknowledge  Back hide"), s->toast != NULL);
 }
@@ -3937,6 +4758,10 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	gfx_clear(ui_col.bg);
 	gfx_text(f, 0, y, TR(TITLE_DIAGNOSTICS, "Diagnostics"), ui_col.warn);
 	y += f->h;
+	// On every page, at most two lines: a translation may be longer than one
+	if (board_variant_mismatch())
+		y = wrap_text(f, TR(DIAG_VARIANT_MISMATCH, "This firmware may be for another version of this radio"), y,
+			y + 2 * f->h, true, ui_col.warn);
 
 	sb_init(&b, buf, sizeof buf);
 	sb_str(&b, "keys ");
@@ -3978,5 +4803,171 @@ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8
 	char named[32];
 	gfx_text(f, 0, gfx_height() - f->h, key_names(TR(DIAG_HINT, "* more  Back"), named, sizeof named, true),
 		ui_col.idle);
+}
+#endif
+
+#if CONFIG_W2_STYLES
+// W2WFP display styles (docs/spec/w2wfp.md 30): what a style's Home shows, read from the view as the standard screens
+// read it, so a style shows nothing the standard Home doesn't know
+static void w2_who(char *out, size_t len, const char *name, uint32_t id)
+{
+	sbuf_t b;
+	sb_init(&b, out, len);
+	if (name != NULL && name[0] != '\0') {
+		sb_str(&b, name);
+	} else if (id != 0) {
+		sb_str(&b, "ID ");
+		sb_u32(&b, id, 1);
+	}
+}
+
+void ui_w2_facts(const radio_view_t *v, const ui_state_t *s, ui_w2_facts_t *f)
+{
+	sbuf_t b;
+	memset(f, 0, sizeof *f);
+	f->proto = v->ch.mode == RADIO_MODE_P25 ? "P25" : v->ch.mode == RADIO_MODE_NXDN ? "NXDN" :
+		v->ch.mode == RADIO_MODE_DMR ? "DMR" : "FM";
+	sb_init(&b, f->power, sizeof f->power);
+	sb_str(&b, ui_w2_power_word(v->power, board.power_count, v->ch.power, v->temp));
+	f->bars = rssi_bars(v->rssi_dbm);
+	f->tx = v->state == RS_TX && !v->tx_auto;
+	bool hide_tg = s->w2_home && ui_svc_w2_hide_tg(v->channel_number);
+	uint32_t talk = 0;
+	bool talk_group = true;
+	const char *talk_name = "";
+
+	// Idle: the channel's identity on air, short labels (simple mode shows none of it)
+	char *l = f->info_l, *r = f->info_r;
+#if CONFIG_P25
+	if (v->ch.mode == RADIO_MODE_P25) {
+		sb_init(&b, l, sizeof f->info_l);
+		sb_str(&b, "NAC ");
+		sb_hex(&b, v->p25.rx_nac, 3);	// as the standard Home's chip (F7E: any)
+		talk = v->p25.talk;
+		talk_group = (v->p25.flags & RADIO_P25_TALK_UNIT) == 0;
+	}
+#endif
+#if CONFIG_NXDN
+	if (v->ch.mode == RADIO_MODE_NXDN) {
+		sb_init(&b, l, sizeof f->info_l);
+		sb_str(&b, "RAN ");
+		sb_u32(&b, v->nxdn.tx_ran, 1);
+		talk = v->nxdn.talk;
+		talk_group = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) == 0;
+	}
+#endif
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR) {
+		sb_init(&b, l, sizeof f->info_l);
+		sb_str(&b, "CC ");
+		sb_u32(&b, v->ch.color_code, 1);
+		sb_str(&b, "  TS ");
+		sb_u32(&b, v->ch.timeslot, 1);
+		talk = v->dmr.target_id;
+		talk_group = !v->dmr.target_private;
+		talk_name = v->dmr.target_name;
+	}
+#endif
+	if (v->ch.mode != RADIO_MODE_DMR && talk == v->air_talk_id)
+		talk_name = v->air_talk_name;
+	if (v->ch.mode == RADIO_MODE_FM) {
+		sb_init(&b, l, sizeof f->info_l);
+		const subtone_t *t = v->ch.tx_tone.type != TONE_NONE ? &v->ch.tx_tone : &v->ch.rx_tone;
+		if (t->type == TONE_NONE) {
+			sb_str(&b, "CSQ");
+		} else {
+			sb_str(&b, t->type == TONE_CTCSS ? "PL " : "DPL ");
+			sb_tone(&b, t);
+		}
+	} else if (talk != 0 && !hide_tg) {
+		sb_init(&b, r, sizeof f->info_r);
+		sb_str(&b, !talk_group ? "ID " : v->ch.mode == RADIO_MODE_NXDN ? "GRP " : "TG ");
+		sb_u32(&b, talk, 1);
+	}
+
+	// A call heard: who, and to what
+	uint32_t src = 0, dst = 0;
+	bool group = true;
+	const char *dst_name = "";
+	char name[sizeof f->who] = "";	// a talker alias longer than the line is cut anyway (RADIO_ALIAS_MAX is DMR's)
+#if CONFIG_DMR
+	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.active && v->state == RS_RX &&
+	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER)) {
+		f->rx = true;
+		src = v->dmr.call.src;
+		dst = v->dmr.call.dst;
+		group = v->dmr.call.group;
+		dst_name = v->dmr.call.dst_name;
+		f->emergency = v->dmr.call.emergency;
+		sb_init(&b, name, sizeof name);
+		sb_str(&b, v->dmr.alias[0] ? v->dmr.alias : v->dmr.call.src_name);
+	}
+	if (v->ch.mode == RADIO_MODE_DMR && v->dmr.last_ms != 0)
+		w2_who(f->last, sizeof f->last, v->dmr.last.src_name, v->dmr.last.src);
+	f->waiting = f->tx && v->ch.mode == RADIO_MODE_DMR && v->dmr.state == RDMR_TX_WAIT;
+#endif
+#if CONFIG_AIR
+	air_call_t ac;
+	if (!f->rx && v->state == RS_RX && air_call(v, &ac)) {
+		f->rx = true;
+		src = ac.src;
+		dst = ac.dst;
+		group = !ac.unit;
+		if (dst == v->air_dst_id)
+			dst_name = v->air_dst_name;
+		if (src != 0 && src == v->air_src_id) {
+			sb_init(&b, name, sizeof name);
+			sb_str(&b, v->air_src_name);
+		}
+#if CONFIG_NXDN
+		f->emergency = v->ch.mode == RADIO_MODE_NXDN && v->nxdn.emergency;
+#endif
+	}
+	if (v->ch.mode != RADIO_MODE_DMR && v->air_src_id != 0)
+		w2_who(f->last, sizeof f->last, v->air_src_name, v->air_src_id);
+#endif
+	if (f->rx) {
+		// W2WFP (w2wfp.md 38): the caller's color, else the talkgroup's (or the radio called's)
+		f->color = ui_svc_w2_color(src, false);
+		if (f->color == 0)
+			f->color = ui_svc_w2_color(dst, group);
+		w2_who(f->who, sizeof f->who, name, src);
+		if (!group || (dst != 0 && !hide_tg))
+			w2_target(f->target, sizeof f->target, dst, dst_name, group, s->w2_tg);
+	} else if (f->tx) {
+		// Our own ID: the NXDN unit's, else the radio's DMR ID (the ID P25 sends too unless its channel has one)
+		uint32_t own = 0;
+#if CONFIG_NXDN
+		if (v->ch.mode == RADIO_MODE_NXDN)
+			own = v->nxdn.unit_id;
+#endif
+		if (own == 0)
+			own = v->ch.dmr_id != 0 ? v->ch.dmr_id : codeplug_dmr_id();
+		w2_who(f->who, sizeof f->who, NULL, own);
+		if (talk != 0 && (!talk_group || !hide_tg))
+			w2_target(f->target, sizeof f->target, talk, talk_name, talk_group, s->w2_tg);
+	}
+
+	f->scan = s->scanning || v->scan != 0;
+	if (f->scan && v->scan_list != 0) {
+		const char *n = ui_svc_scan_list_name(v->scan_list);
+		f->scan_name = n != NULL && n[0] != '\0' ? n : NULL;
+	}
+	// The clock is GPS time: only while the GPS runs and has given one (the radio keeps no other clock), never 00:00
+	ui_position_t p;
+	f->gps_fix = s->gps == UI_GPS_FIX;
+	if ((s->gps == UI_GPS_SEARCH || s->gps == UI_GPS_FIX) && ui_svc_position(&p)) {
+		if (p.utc_hms != 0xFFFFFFFFu) {
+			f->zulu = (ui_svc_w2_style_extras() & 8u) != 0;	// UTC, shown with Z (w2wfp.md 38)
+			// Local: the hours from UTC and the daylight saving rule, bits 4-5 (w2wfp.md 42)
+			uint8_t x = ui_svc_w2_style_extras();
+			clock_dst_t rule = (x & 16u) ? CLOCK_DST_US : (x & 32u) ? CLOCK_DST_EU : CLOCK_DST_NONE;
+			uint16_t mins = f->zulu ? (uint16_t)(p.utc_hms / 10000u * 60u + p.utc_hms / 100u % 100u) :
+					clock_local_minutes(p.date, p.utc_hms, s->w2_utc_off, rule);
+			f->hh = (uint8_t)(mins / 60u % 24u);
+			f->mm = (uint8_t)(mins % 60u);
+			f->clock = true;
+		}
+	}
 }
 #endif

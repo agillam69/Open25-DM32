@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include "hal_audio.h"
 
-#define DL_CMD_SPK_TAP	0x25
+#define DL_CMD_SPK_TAP	0x60
 
 // Operations (first payload byte). Little endian
 enum {
@@ -30,9 +30,9 @@ size_t spk_tap_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 
 // Open25: command 0x27, the Motorola grants' switch (p25_tsbk_motorola). Request: op (0 status, 1 on, 2 off).
 // Reply: status, on (1), seen (8: two LE words, bit n opcode n), Motorola blocks (4), grants read (4), then the
-// regroup table: rows of supergroup (2) and six talk groups (2 each), LE, 0 none. dev36: only the rows in use, as many
+// regroup table: rows of supergroup (2) and six talk groups (2 each), LE, 0 none. dev50rw: only the rows in use, as many
 // as fit, and a supergroup of more than six talk groups has several
-#define DL_CMD_P25_MOT	0x27
+#define DL_CMD_P25_MOT	0x62
 size_t p25_mot_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap);
 
 #endif

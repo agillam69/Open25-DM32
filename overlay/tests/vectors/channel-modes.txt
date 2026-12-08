@@ -74,7 +74,7 @@ nxdnconv 000080 1 0 0 0
 nxdnconv 0040 1 0 1 0
 nxdnconv 00FF 1 0 1 0
 nxdnconv 0007C5 1 7 7 0
-nxdnconv 0D3FBF 0 3F 3F 1
+nxdnconv 053FBF 0 3F 3F 1
 nxdnconv 0000050A 1 0 1 0
 #
 # nxdnenc <9600> <RX RAN> <TX RAN> <squelch> <block>: encoding

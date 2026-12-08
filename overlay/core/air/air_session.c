@@ -182,11 +182,25 @@ bool air_session_tx(air_session_t *s, const uint8_t *syms, uint16_t first, uint1
 	return true;
 }
 
+// The mode's symbols per provider chunk: at a doubled rate each of them goes out twice (air_framer_tx), so a chunk
+// carries half as many
+static uint16_t chunk_syms(const air_session_t *s)
+{
+	return (s->fit & AIR_FIT_RATE_DOUBLED) ? s->air->tx_chunk_syms / 2u : s->air->tx_chunk_syms;
+}
+
 uint16_t air_session_tx_queued(const air_session_t *s)
 {
 	if (!s->air)
 		return 0;
-	return (uint16_t)((s->air->tx_queue_depth - s->air->tx_space()) * s->air->tx_chunk_syms);
+	return (uint16_t)((s->air->tx_queue_depth - s->air->tx_space()) * chunk_syms(s));
+}
+
+uint16_t air_session_tx_lead(const air_session_t *s, uint16_t sym_rate)
+{
+	if (!s->air)
+		return 0;
+	return (uint16_t)(((uint32_t)s->air->tx_lead_ms * sym_rate) / 1000u + chunk_syms(s));
 }
 
 void air_session_tx_finish(air_session_t *s)

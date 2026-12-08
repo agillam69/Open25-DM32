@@ -2,9 +2,9 @@
   "format": "open25-classic-source-overlay",
   "version": 1,
   "upstream": {
-    "url": "https://github.com/RadioFoundry/RadioFoundry.git",
-    "commit": "f2e232028838a4f23ee88f7fc89dc376d574562c",
-    "tree": "a3eef9d90a5c0e9a6fa1c5522468dca0a5ed282c"
+    "url": "https://github.com/w2wfp/radioworks.git",
+    "commit": "273bde6260eaa039bf62c7e9261194b9d29addef",
+    "tree": "053790a732dee45e6ab4f0972c91ff3fc7ae1938"
   },
   "freertos": {
     "url": "https://github.com/FreeRTOS/FreeRTOS-Kernel.git",
@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev36",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev53",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -32,67 +32,87 @@
   },
   "overlay": {
     "boards/dm32/board.c": {
-      "sha256": "afbed548391f1728c424ccaf7ae0e59899a32fd1d9025789a44b0a2c8cf45a33",
+      "sha256": "537c9489f13d248523ff4d44f313ed6f06b5976c8adffffa9e9ee3ff649e7a96",
       "mode": "100644"
     },
     "boards/dm32/classic.toml": {
       "sha256": "cd8db8e45345639f7fc73e9520b8fe2c66d347fc655ea9602b7846683094a060",
       "mode": "100644"
     },
+    "boards/dm32/display_dm32.c": {
+      "sha256": "ca6fa89d9af181ad4d3e858345566be3c49d6beddbe383094fb7e0a12cb7b6ab",
+      "mode": "100644"
+    },
     "config/features.mk": {
-      "sha256": "63a05a487fd53c71fa307366dd2699cfc85382a61d4e162195230583f50252d8",
+      "sha256": "7a29a718a9734ca40e1c27358f68ee6658d1381babc892181e2ff1a3357574b0",
       "mode": "100644"
     },
     "config/variants/classic.mk": {
-      "sha256": "dec6103cb01a6981f1d04c0b7755d066182a60e8280bf5426560c04a8ca06a0c",
+      "sha256": "4a17627b5b8ee65e4b5f039db29e8ef2163d1cb8bdf62c9406f3ef86f7977a29",
       "mode": "100644"
     },
     "core/air/air_session.c": {
-      "sha256": "92e04ef26bfa30d2f89f6d4240f0a81178349873494ecf7110dd48ea23bf123c",
+      "sha256": "37585816346e5ddb3c09fbb95fb9dd27c35bcafd19bcfeba194a54732978b48c",
       "mode": "100644"
     },
     "core/air/air_session.h": {
-      "sha256": "55bffe40fb01bef46ca9b358082b6e2e55a07bc185fe1117b0166c421ac067b9",
+      "sha256": "46adb619c8cb9925bdcff7cffe12a31d8551863dfff3af48ca7700b3d2da572c",
       "mode": "100644"
     },
     "core/codeplug/codeplug.c": {
-      "sha256": "a5b250a70bb68347870f532e1007bdaddbc0a5efba6af659dac54f5ce4a5d7d4",
+      "sha256": "7e402b618d71fdcca0fc2470a945e8fbafb7ccd1b014c635dbc9cc5c9f392a70",
       "mode": "100644"
     },
     "core/codeplug/codeplug_kv.c": {
-      "sha256": "03430c787e9376011993f0d1142e30c64329c095f319d14b66f8aa500c08eb50",
+      "sha256": "fa2006ff1cf5433010c87e2cc464fd77d2cbfd5ec9e7dad463e5ed75fed78475",
       "mode": "100644"
     },
     "core/codeplug/codeplug_kv.h": {
-      "sha256": "3476e2e1c84e3755d034c4e55f16552d92751551d107503791bc1936e07d7aae",
+      "sha256": "d12847bda27c6767bb9fef8a148c0ada8b6abb2f4e4371b7bb962868b2a63f8e",
       "mode": "100644"
     },
     "core/config.h": {
-      "sha256": "d589cd1985fa08ecdc31e5ab06e28aeeec2ff779dbb1eb38405ef4d23b18f665",
+      "sha256": "ea388ed3476aa7136698beb708d7a70a3b31825175cb2ec44ead74bb45031f07",
       "mode": "100644"
     },
     "core/cps/cps_openfw.c": {
-      "sha256": "7a546ecb7290f791a7dec987bdcb4fc31392b7ad81d43450694d6adc3210d5b1",
+      "sha256": "0a80d0045d664eba0e8c2317b700678861b6cbd5ff4a2b18c57c07fc290f94f3",
       "mode": "100644"
     },
     "core/debuglink/debuglink.c": {
-      "sha256": "59ab50c85853b6179be7512a1df11eac81e273e3f0c4609374bd63035b4a9adc",
+      "sha256": "90d13f2bbb686ad9384447b7b266f3504ef4f9f74d6959a11a7c8707f656d7a4",
+      "mode": "100644"
+    },
+    "core/debuglink/debuglink.h": {
+      "sha256": "2508ec697de08894eab8feacc822f213578be27b1865234685f82673981d794a",
       "mode": "100644"
     },
     "core/debuglink/debuglink_chipreg.c": {
       "sha256": "e5ab19e971390359129f00aad8ddf830e7ce683541287ff898765969e6d996cb",
       "mode": "100644"
     },
+    "core/debuglink/debuglink_t3.c": {
+      "sha256": "250783ba59729104d03c43e50b397a158cbba993bfbd1b10d634af23953ed8f2",
+      "mode": "100644"
+    },
+    "core/debuglink/debuglink_view.c": {
+      "sha256": "8cf871de6330d3b2d5f414e8ed3e9467eb730c1c774b8816209b24ce1d023f81",
+      "mode": "100644"
+    },
     "core/debuglink/debuglink_view_p25.c": {
-      "sha256": "09c381b2470b48f64c1ca927b8842ad3f1f9f10ac816f61aad6cd1630a7dabaa",
+      "sha256": "3ec48cfc6ecdb965177bacbc39fae1facf1cc5a8ac8f9ac2a18adc8e686b588d",
+      "mode": "100644"
+    },
+    "core/debuglink/debuglink_view_radio.c": {
+      "sha256": "8c5c9d9be1f1b2d67e5ec64e3d87272e9abf24cf489c61091b59ad851bbc1d83",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
-      "sha256": "e3e0c8ad1c4ac2222676cef31fe75b20127c0397611641f8bc9308db149bd7d4",
+      "sha256": "cc75f2e4f4b3fee00ad275bab0bd8cd123291885dca85bed8ce0db5c8f662c3c",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.h": {
-      "sha256": "bd17f9ee5936e6e2778429d352350b3fae3e4b7249fcd3208ab614ec1183f8f7",
+      "sha256": "75088d1b47d87129b589240e3a9fe165fe28b8a7970b74823226afa4cd0b0f1f",
       "mode": "100644"
     },
     "core/debuglink/spk_tap.c": {
@@ -100,7 +120,7 @@
       "mode": "100644"
     },
     "core/debuglink/spk_tap.h": {
-      "sha256": "f44870753a1c6af222a8663bde2e4f9d798d2b8f4dfa4eeff81c4353166bae68",
+      "sha256": "14d55cf68ca352da5e67e658e9e6455d16833ca7b86aca5d484bf680a21306c1",
       "mode": "100644"
     },
     "core/debuglink/tg_ctl.c": {
@@ -108,11 +128,19 @@
       "mode": "100644"
     },
     "core/debuglink/tg_ctl.h": {
-      "sha256": "c7077aa443dc75b14ebbdf06b8c32ddacf029773956f018f79834c19c79fb5f5",
+      "sha256": "23e3c6662bed571865f70d44a4e962802e82c5437f849b90305c2588b40e33f6",
       "mode": "100644"
     },
     "core/dmr/ambe/ambeVoice.c": {
-      "sha256": "6c0fcd09134434853591812b61425cfad32f4651564b7d667479d90d5cee8e11",
+      "sha256": "bdaa91a5e632a8e77ad1e9c69619a8c89452cba5914ba52cc9e4f18326ed0ab2",
+      "mode": "100644"
+    },
+    "core/dmr/trunk/t3_ms.c": {
+      "sha256": "01540791153d48090ea9e2f1c3096fbd6d5bdec3d73f7d3d0b5a97c7957a2c91",
+      "mode": "100644"
+    },
+    "core/dmr/trunk/t3_ms.h": {
+      "sha256": "714fe9863d2c0dd30f87d49d22dd66f7f7f0a376841b98f3d8c47f0de614b247",
       "mode": "100644"
     },
     "core/fec/gf64.c": {
@@ -132,15 +160,19 @@
       "mode": "100644"
     },
     "core/hostlink/hostlink.c": {
-      "sha256": "8a71e716d5665cd5a36d640856af27e18245d3d53594a25e802a0e32bae7ad96",
+      "sha256": "ef26e67e8d93b3e5cc5adf0cbc6378d836a7113fd40a0d08085d42eaf1d37f89",
+      "mode": "100644"
+    },
+    "core/input/input_engine.c": {
+      "sha256": "5e8ec263e719ad0a2301373c942b87f6f94607ccf778ad2aac01694b227b8276",
       "mode": "100644"
     },
     "core/input/keyassign.c": {
-      "sha256": "95e96b2daeb2e8b9a72755c017fb845b2f13b72717bdfba736fc8a161c97f13f",
+      "sha256": "e43028b13c3d016f83bdf813dfbabd8efa76c7517435983595951dee97bfed1d",
       "mode": "100644"
     },
     "core/input/keyassign.h": {
-      "sha256": "fd2b429f31a4e17a079e86eae992248b31d89af31962420208a09a304aaae747",
+      "sha256": "45e2211a031a1cfc919bd800199ff974126d8fcd0c75e94de9c24664ab333b0a",
       "mode": "100644"
     },
     "core/mbe/imbe.h": {
@@ -164,27 +196,19 @@
       "mode": "100644"
     },
     "core/nxdn/nxdn_call.c": {
-      "sha256": "1160176b9e23573dee3b8a3750aef6affce75aef8d6eac8345f0a51fe7765766",
+      "sha256": "4d1407120ca35dfdbaa55a87d74593b53099e47d8276f5cbd93cbba734bbe1f8",
       "mode": "100644"
     },
     "core/nxdn/nxdn_engine.c": {
-      "sha256": "aa30e23bd0e913ec96f45dfc28f95d2925846e4814aacff6cb9bf58761418aeb",
+      "sha256": "5aa2f5ae0bd5f22b9d19285d81ac7261da43654a4224ab9ca080aa01561b7d87",
       "mode": "100644"
     },
     "core/nxdn/nxdn_rx.c": {
-      "sha256": "098eeef3cd285bddca4b1a26889de02ddbf3afd432d4fad4a89b2c77a4789468",
+      "sha256": "a68a6e5ad23b12038f4cb8705a7680fb702277d40a1a0d1cd8dd9bbee8644fd2",
       "mode": "100644"
     },
     "core/p25/p25.h": {
       "sha256": "ad7991e642faf06769411b180f618109d2e3dd3a818c4b1fd837af65107d0c48",
-      "mode": "100644"
-    },
-    "core/p25/p25Voice.c": {
-      "sha256": "4849328ec876bc06cad81c1186b0730eef3a34692b30106cf25be41bd9a2851a",
-      "mode": "100644"
-    },
-    "core/p25/p25Voice.h": {
-      "sha256": "30900f4b8a1196ebf6bda97ffd67a9a1f212d88982fb6cbd1fd95143ba93f5f2",
       "mode": "100644"
     },
     "core/p25/p25_call.c": {
@@ -200,7 +224,7 @@
       "mode": "100644"
     },
     "core/p25/p25_engine.c": {
-      "sha256": "d9dc971fc5099a247a2e0c3de239e6dcc7d60171fdc6d8baecaeb3685fc9f6a0",
+      "sha256": "01dd04a9f56773c0aa42fea1f3b7e684b5e9aa8d6cbe34d2a0590f655f020bac",
       "mode": "100644"
     },
     "core/p25/p25_engine.h": {
@@ -208,11 +232,11 @@
       "mode": "100644"
     },
     "core/p25/p25_follow.c": {
-      "sha256": "7e82ff9e6d2fe49c3a612cd8dc2f593a1b4c8ca5873a9fd4c4d611d9ac4502c6",
+      "sha256": "a0423a9f5ece4152d61858bac7bfa691c338f4a6eebd7176761e7a6b0d794ec4",
       "mode": "100644"
     },
     "core/p25/p25_follow.h": {
-      "sha256": "46d9a30fda9a64ea47045af60bca1bb28d63e03db7ccf358e59bada8b4c9359e",
+      "sha256": "8ad1ecaa96cdf499dcfd35aa588c455660f2b35479d83caf36c24b0e2aa23827",
       "mode": "100644"
     },
     "core/p25/p25_mic_agc.h": {
@@ -228,11 +252,11 @@
       "mode": "100644"
     },
     "core/p25/p25_tsbk.c": {
-      "sha256": "276eb798ee386368baeb0d673a70279589005b347ea135d9c43b9b4f970b9784",
+      "sha256": "d3b1f14cd1c985c504ea5c158d12445c9b4c3c8c6409d3787069466ea206a48f",
       "mode": "100644"
     },
     "core/p25/p25_tsbk.h": {
-      "sha256": "2fae966c3b38662c48698926df5067bcaebcf760fa47b5cce4b9838f33b861e9",
+      "sha256": "5ba283cc7435115c25edeff7597549cdc40cb292f1797b8ef863239cb45e6be5",
       "mode": "100644"
     },
     "core/p25/p25_unit.c": {
@@ -263,12 +287,24 @@
       "sha256": "74067dc2d00e189c1c6eca3d78a3e87852912a3ffd1ece864266d29a93a93e5b",
       "mode": "100644"
     },
+    "core/p25/p25Voice.c": {
+      "sha256": "381edd950f4b0e44b78b61ed1f5eab2f70774c95e73286e3a2093d3c858fe91f",
+      "mode": "100644"
+    },
+    "core/p25/p25Voice.h": {
+      "sha256": "7c879b208d4d9360198c10c3be54b1c1ae1b0bfe7982cb97bd05e0a9a7b91519",
+      "mode": "100644"
+    },
     "core/radio/beep.c": {
-      "sha256": "189d5b2291a8860b1eed73e59ca6452d8c1f652927a6ecccc05ee7abcab9a05e",
+      "sha256": "cb2cdb91c9b006bc02720f7c64048df74501350bfa96052225b9b5bbe60f6e98",
       "mode": "100644"
     },
     "core/radio/beep.h": {
       "sha256": "dc3dae8b6390619b5311523863bcbdfcde2af20458520b591abf0b6bf089ed2a",
+      "mode": "100644"
+    },
+    "core/radio/beep_style.h": {
+      "sha256": "90489226d2f6ee49be4547fc88857c8a02bd8f8d80df145f4a2ffd08dbd54880",
       "mode": "100644"
     },
     "core/radio/p25_tx_policy.h": {
@@ -276,95 +312,131 @@
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
-      "sha256": "c59f8fd494c8384c6a3722c9246865ebbf356f7b5c101d0099d3f58433e274a2",
+      "sha256": "3f12b755bcef62136c9bed5bdf9e6f6f0b6529712120429791aa14ba9cd55d3f",
       "mode": "100644"
     },
     "core/radio/radio_p25.h": {
-      "sha256": "c96f65bfdb5ebb18c667df2d1f12367a984cdeb1692a9f951c060d58b4e5f2f7",
+      "sha256": "0deac9f667ac1f5d92ce06f3740c93af098e17d1fb1b011b110e280a5da238d4",
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "7bf4fe30f557dc2cd131fbf0eda5c1330fcfc2a13d6b861170c795952182e295",
+      "sha256": "b08f063170c5175cea6903863bc276d98d5088a376c0d6e9e915bbd6191a3f9b",
       "mode": "100644"
     },
     "core/radio/radio_tap_diag.h": {
-      "sha256": "12f1a7a31f71e8f7e2a070cf78e43649c32dae393687dd79d70ade89dc36b92f",
+      "sha256": "3a5d139fd67538562b3e19d6c0ffb3d7482c0317b317315a44b5c57e4c7689e1",
+      "mode": "100644"
+    },
+    "core/radio/radio_trunk.h": {
+      "sha256": "d948296e7f59336319db0a3752d78c9fe070c9c248a8b599e21d9f8cf27e0e4f",
+      "mode": "100644"
+    },
+    "core/radio/scan.c": {
+      "sha256": "8772f3f2b1bdd5281311e67f586612d8556ba87d0f8150ba4f39f829375ee270",
+      "mode": "100644"
+    },
+    "core/radio/scan.h": {
+      "sha256": "7ce8cf1d25449c8c0e4e13d17da21f46c61b8e84ac1d3255578e3b5151bc24fe",
       "mode": "100644"
     },
     "core/settings/settings.h": {
-      "sha256": "12e7ca5754a8557a7da24367aa7b07ee5cb382c0b5aa67ac3215494150d7b818",
+      "sha256": "3f4e1f7787d4cffe06f1d6fe8d02b59d65c6c20775713f26f643540fd9e493bd",
+      "mode": "100644"
+    },
+    "core/ui/gfx.c": {
+      "sha256": "739ea15b817bff9910b10aa36d38c348c5ad5acd73146bfa9422be0618a10451",
       "mode": "100644"
     },
     "core/ui/lang/es.po": {
-      "sha256": "70ba3d31e054c7e97a3453862e4dd8fcb01ce047829abe1db8c152d72cbf20c4",
+      "sha256": "ca93acfff20d42883ade022da3b2ed7afb247553b2e100b1dd67a5ee925a9910",
       "mode": "100644"
     },
     "core/ui/lang/fr.po": {
-      "sha256": "49286c753a0e10d80d314e7d60bff86ad6ddf93b6a6d9947f595b632f9d3027d",
+      "sha256": "f67b89e6044745f400c0e24276257c04bed601098b7d5d189c79e47484ef544b",
       "mode": "100644"
     },
     "core/ui/lang/it.po": {
-      "sha256": "5ccba917104e6205236a26be045b7839e1b473a6bb054abb5a99bd073d62a740",
+      "sha256": "4b88e60b06745b412bc357783d448eff05a946e5e09141a0c53ef5d1944745e2",
       "mode": "100644"
     },
     "core/ui/lang/zh.po": {
-      "sha256": "5ccb781f084541d28cad193754de79eaa8202ccbd4941e3ab0bb2226beb90c54",
+      "sha256": "42c954526267b26dd1a607fc4317db25dfaca3be0086e7b25642ecabe96dd0f1",
+      "mode": "100644"
+    },
+    "core/ui/ui.c": {
+      "sha256": "56c95d45b0cf7574b12879d756cb249e9c5140ba81800b574b2e196bd43f8093",
       "mode": "100644"
     },
     "core/ui/ui_app.c": {
-      "sha256": "2e835a386884d9dd698fa8b2b1735b05a2c25dac9fb50573c268fe48224e6175",
+      "sha256": "11dd96ee78bc41e2cb750196478dfb23f3b50077568e7d02f74b0105d69bd626",
       "mode": "100644"
     },
     "core/ui/ui_menus.c": {
-      "sha256": "6c55554bb8c9b549af55f98fbc813311b70dbbca3a157410222a4f2cc9de91e2",
+      "sha256": "b2e829e0b61711c4710d09f8f689ba7f2f12a737d99a0efc8dca54db1814ba41",
       "mode": "100644"
     },
     "core/ui/ui_screens.c": {
-      "sha256": "f7de75ef9cd91596d23ac172400f4e91c248573b2313788fb0f03d9138bd617c",
+      "sha256": "421b71da241c940b94e2eed6b23fc35d947b92ae4850d56a5b685df471ac1ba0",
       "mode": "100644"
     },
     "core/ui/ui_screens.h": {
-      "sha256": "011018c99fed38e956b5693c9918f72e42f3393ead9e2b8a0bbc3f9ea41fa606",
+      "sha256": "226f75f5fcfa2b9d52298f83460659177881136bd7d501a37bac83cf41e81815",
       "mode": "100644"
     },
     "core/ui/ui_svc.h": {
-      "sha256": "48aa6f04f2e45d3a9235f1be8b84288d7684224c6689d466f967847e5fd51046",
+      "sha256": "d33b925aa0cc2823cfbead58654b1448b9bc3e7be60db6ca8a0d22c4233a1cd3",
       "mode": "100644"
     },
     "core/ui/ui_svc_radio.c": {
-      "sha256": "0bffb65362ae9d055dac4d42b8d604ef6e89a26e4f86cd1ef7fbec31841add22",
+      "sha256": "7ed439b15b9742c043c7ab88fec3ed379a9d616774a07f7e7ca78acab38f4aaf",
+      "mode": "100644"
+    },
+    "core/ui/ui_svc_storage.c": {
+      "sha256": "4c1f432ebb7729b42102a611fe77e88d4fc8c22732086c0a931b03958e4762b5",
       "mode": "100644"
     },
     "core/ui/ui_svc_stub.c": {
-      "sha256": "dbec8231a82ecd2e18fc725feff7e9dc3205522db222156c7b68737393e128c9",
+      "sha256": "72ca13d9829f869fc4662384a88f77ffef0916fc4ae208ed0a5719a11beed016",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
-      "sha256": "ed6c1a362329f32b935054781fb33b67fb3e561a42c4d1a32bd44501da23a1b2",
+      "sha256": "ba0a561dcc7a649934fc144255be1e41d770a01a965f403742599a0cc842b82b",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.h": {
-      "sha256": "c4b8db83bc27740367ef224acd083f11674de588ca316a7c6c281091aa16e25a",
+      "sha256": "a8c7fab18fa1b63df9c71acfdbb23a24d250a8cb231eb734f92c84af71bb1f78",
       "mode": "100644"
     },
     "hal/board.h": {
-      "sha256": "fd42f3482ae1122e32c47b0685c147a9dd22fd460451dd591cf7996df47d35b8",
+      "sha256": "33d4d6b333fd91e8514621377c49c91995975da5bb894e9c37d585b9e2edf601",
       "mode": "100644"
     },
     "hal/hal_air.h": {
-      "sha256": "234377132f114ff4bb5d40185a6f3fb44203b850bc95f068b732425f214c2bf1",
+      "sha256": "ed5326b607d759cacf609c400720fe7156c52e876a15bbdd4e459f2fcad20912",
       "mode": "100644"
     },
     "hal/hal_input.h": {
-      "sha256": "13192bbb5f039a22af72197f517cf0eb64bc77d2af60e066ade8556bd7c9f412",
+      "sha256": "1ab68cf48603ee661224b1bb5b9824a93e870bf847fbaa68c5ce3464c157d315",
+      "mode": "100644"
+    },
+    "platform/hrc7000/audio_pcm.c": {
+      "sha256": "2be4fa2aafc1b102118183dd5d8c5c896fdbd721d50cc690d903a58e094f97f7",
+      "mode": "100644"
+    },
+    "platform/hrc7000/audio_pcm.h": {
+      "sha256": "f0f3a98338023c75b4741f4b8b5b241edb29d6c9e0b000637d7475ee4d935f5c",
       "mode": "100644"
     },
     "platform/hrc7000/dmr_glue.c": {
-      "sha256": "c1705af5b06bf05cccb842d9ae8151b231adf16249712cf0101aff872d19859b",
+      "sha256": "19f393961632013a8c912078e72d18f95a8ef8ebd3f177d3729ac39a407bf671",
       "mode": "100644"
     },
-    "tests/host/Makefile": {
-      "sha256": "359cb1056e371836990e235c3f5a82295a2c495d341cb404fbe771172e085695",
+    "tests/data/voice/ten_second_countdown.imbe": {
+      "sha256": "b4544066e8931708bcd38381d43e2bd7d514030082ca192d795de877735c7db9",
+      "mode": "100644"
+    },
+    "tests/data/voice/test_transmission.imbe": {
+      "sha256": "2f3e9e71eabc4d49454dafc9f7276a9de7577001a10e6d1d3e966d858b986b98",
       "mode": "100644"
     },
     "tests/host/classicBandsTest.c": {
@@ -384,7 +456,11 @@
       "mode": "100644"
     },
     "tests/host/codeplugKvTest.c": {
-      "sha256": "78aab444e48cd23935af0f00785d4a00c98230cac59bd095896560f6df7e4477",
+      "sha256": "cee9fcc8977f826e730c581857e74cc0d343e9cd5afeadc31bd63ea277014367",
+      "mode": "100644"
+    },
+    "tests/host/gfxTest.c": {
+      "sha256": "9bbd1ac122c08884ec00bbcd4e6e7637ac96d26854ab76612e8d0c8363e437c9",
       "mode": "100644"
     },
     "tests/host/hrc6000AirTest.c": {
@@ -396,15 +472,23 @@
       "mode": "100644"
     },
     "tests/host/hrc7000AirTest.c": {
-      "sha256": "91ee6eb57edaf600cf0f1aa937a9e02568da5aedc5de53428efa111c93ba3dfa",
+      "sha256": "d7c2769079142f61834f0c734c80611c4f053d0b3584bf17ac4b206ebb09db5f",
       "mode": "100644"
     },
     "tests/host/imbeEncTest.c": {
       "sha256": "50fce5c42791a30aa1c75c6727ec5d968271787add85a118d47c27e7997c865a",
       "mode": "100644"
     },
+    "tests/host/inputTest.c": {
+      "sha256": "06aa103177c6acbb3d7ad7de0dbba05811e18b78deed141eda4763d0c9dc17df",
+      "mode": "100644"
+    },
     "tests/host/keyassignTest.c": {
-      "sha256": "67520d701098d75a0fbce7ef373e70605607ed0d75b5e353e1a2c51c8f885d1a",
+      "sha256": "963379a8e087515def6e19e1ddb4603599dfa770d2cd2926bae52e923f29d3e3",
+      "mode": "100644"
+    },
+    "tests/host/Makefile": {
+      "sha256": "39ee83cee8814139984fc294571981a0db744cefcf30b5895d41a83a08c02d83",
       "mode": "100644"
     },
     "tests/host/mbeTest.c": {
@@ -412,7 +496,7 @@
       "mode": "100644"
     },
     "tests/host/nxdnTest.c": {
-      "sha256": "4df9173f3a6d0f1823612cebeb912f0c9bde345cdfbdd3fab32541c1bca6bcd7",
+      "sha256": "dff9d507010e96bf460b13bf170cbdb3316a1ec360f284160a9a526d1e8dd8f2",
       "mode": "100644"
     },
     "tests/host/p25CodeplugTest.c": {
@@ -421,6 +505,10 @@
     },
     "tests/host/p25EngineTest.c": {
       "sha256": "1dd461b116a517909705e9055889a12286641a39aa6e3cce2d8bf0765c414186",
+      "mode": "100644"
+    },
+    "tests/host/p25p2Test.c": {
+      "sha256": "74b345326283a4b9c4cb0d6fc5a35541fd33b36679bf1754417424b4608d72ee",
       "mode": "100644"
     },
     "tests/host/p25RxRegressionTest.c": {
@@ -432,7 +520,7 @@
       "mode": "100644"
     },
     "tests/host/p25TrunkTest.c": {
-      "sha256": "19b6bdd43652ff46dea3b0e3b216c01ebbbb47bc0594803211dcce1e06e7b938",
+      "sha256": "0d8c9fc006ca065dc0c6b5c278f8b327c1ede66467113c7d9392ade420615197",
       "mode": "100644"
     },
     "tests/host/p25TxPolicyTest.c": {
@@ -440,51 +528,67 @@
       "mode": "100644"
     },
     "tests/host/p25VoiceTest.c": {
-      "sha256": "5ef9972b43854d88b5e174a90258a766156df63dc8f0a37e96e12bbecd171481",
+      "sha256": "dbd38cd542a172a8aa3faa7a41a9d7117e0bf55391f0ca619748493841571814",
       "mode": "100644"
     },
-    "tests/host/p25p2Test.c": {
-      "sha256": "74b345326283a4b9c4cb0d6fc5a35541fd33b36679bf1754417424b4608d72ee",
+    "tests/host/p2PacePcmTest.c": {
+      "sha256": "83aebc0e5093a207016b2b3a7d2acf0cfd7b737fe9797360bebbcc6a943b806e",
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {
-      "sha256": "4e446ab6837a8104de932092a19992f686cf978e9c1b18de2365b2262d2354e9",
+      "sha256": "2e8ee9f816eaa60398b664e1da0755e116f7344a6713617c5bd2bab689b27947",
       "mode": "100644"
     },
     "tests/host/radioFeaturesTest.c": {
-      "sha256": "5a3ed44e1e376f67f38257652cbdc85b46b197b286b23c83487bf0fcf0ded1c2",
+      "sha256": "66db0392fcb5ba3f0d06aab1f4c334d9cc3f7bfacbc1fb812c508448eca1dad0",
       "mode": "100644"
     },
     "tests/host/rxCoverageMenuTest.c": {
       "sha256": "3e6bc0c6386b4efeeea8ca8d235f1f70f4d7ee1a7882b318df6db8d36cc784f7",
       "mode": "100644"
     },
+    "tests/host/scanQolTest.c": {
+      "sha256": "9a15610718cf187ed3f1dce4663f2f988bc40bc5996ab91b07c056ddc661d668",
+      "mode": "100644"
+    },
     "tests/host/sharedBeepPcmTest.c": {
       "sha256": "c3ae37eb37280c22057ab54d88800494baf246210a83f3608c32ed6cd861d54f",
       "mode": "100644"
     },
+    "tests/host/t3CodeplugTest.c": {
+      "sha256": "ce82a7958df925f2ef203479f525ee29ac915e33e4d2f4fde5ea6855824eed1d",
+      "mode": "100644"
+    },
+    "tests/host/t3MsTest.c": {
+      "sha256": "9f319db311ec2535c1f7787be1e685d7c97393b3a8f39bd2d9169d82fd113c67",
+      "mode": "100644"
+    },
+    "tests/host/t3ViewTest.c": {
+      "sha256": "eeadc444c2cf9859b7220d69cb2317ae1a02af623e359b3361dd2bb6240c7e35",
+      "mode": "100644"
+    },
     "tests/host/uiFlowTest.c": {
-      "sha256": "db68d7fc904662d2527f844426ffcc67cef484abb91a65db7561eb58ef04eccc",
+      "sha256": "aa21035f8aaebcefa6e28fb03e513d1d265e1036af98661d116728448a282ae2",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
-      "sha256": "62e2ff065d49eb3cbafdf256e724522498057b511e3e07f7dcc9a15039a95a95",
+      "sha256": "cbcf3d6aaa35047ef30bfdb13d438369c93325415012d1ef7f2c4c07132d1bcf",
       "mode": "100644"
     },
     "tools/bench/p25/p25tool.c": {
-      "sha256": "c24deaab92882c5bd7a19e4f701a39d1d7bd5c88bbec981a3cd15182d1bfc6f2",
+      "sha256": "b07f8f47968b8f1375ce5239e48acb5ede69c205c392f68ca3990395d7859221",
       "mode": "100644"
     },
     "tools/bench/p25tool.py": {
-      "sha256": "13fddcaf757b89070adc3d7ee3307c4f7b57bdfc8ffd0740ad62bd63fa742b2b",
+      "sha256": "8e2add06921e0a275726b7a2779eff69ed04b6fc3940fd518252444e9f4425f9",
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "5ab1b37942176da2d600dbcdc011aa36393b5286ec26cd5fee7b6928d1d5e9d0",
+      "sha256": "cac41b2f9e56174d4bda63abf6031acbfeda18fe1396f3fba033af1c6c8c1748",
       "mode": "100755"
     },
     "tools/test_classic_bands.py": {
-      "sha256": "73f647d40d6a0aa86fb48a0e795db8564050c2b292bab60c4c4f1233feb4a8bd",
+      "sha256": "ccaf0c5226c6662ff1f180bff908ecc8ec847d6369dc27850d2b4c095d710435",
       "mode": "100644"
     },
     "tools/test_classic_product.py": {

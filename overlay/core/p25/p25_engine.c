@@ -122,8 +122,7 @@ static const p25_call_sink_t sink = { on_start, on_update, on_voice, on_end };
 static void tx_fill(void *ctx)
 {
 	p25_engine_t *e = ctx;
-	const hal_air_t *air = e->session.air;
-	uint16_t lead = (uint16_t)(((uint32_t)air->tx_lead_ms * p25_air_mode.profile.sym_rate) / 1000 + air->tx_chunk_syms);
+	uint16_t lead = air_session_tx_lead(&e->session, p25_air_mode.profile.sym_rate);
 
 	for (;;) {
 		uint16_t first, n = p25_call_tx_ready(&e->tx, &first), space;

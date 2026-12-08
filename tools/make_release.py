@@ -52,7 +52,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--firmware", required=True, type=Path)
     ap.add_argument("--out", default="C:/o25/release", type=Path)
-    ap.add_argument("--rfoundry-tools", default="C:/o25/upstream/tools")
+    ap.add_argument("--rfoundry-tools", default="C:/o25/upstream-rw/tools")
     ap.add_argument("--exe", type=Path, help="an Open25Console.exe already built with --no-p2mbe (else built now)")
     ap.add_argument("--rev", default="", help="a later package of the same firmware: 2 makes ...-dev35-r2")
     ap.add_argument("--rr-key-file", type=Path, help="passed to build_console_exe.py")

@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DL_CMD_P2_TAP	0x26
+#define DL_CMD_P2_TAP	0x61
 
 // Operations (first payload byte). Little endian
 enum {
@@ -26,6 +26,8 @@ enum {
 	// voice_hz u32, tg u16, offset u32, count u8, then count x i16 (only once DONE; count 0 before)
 	P2_TAP_RAW_ARM = 4,
 	P2_TAP_RAW = 5,
+	// Open25 (dev41rw): mode u8 (optional: radio_p25.h RADIO_P2_PLAY_*, set) -> mode u8, the one in force
+	P2_TAP_PLAY = 6,
 };
 #define P2_TAP_RAW_HDR	24u
 

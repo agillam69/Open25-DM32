@@ -26,7 +26,7 @@ static void view_end(nxdn_engine_t *e) { e->seq++; }
 static bool wanted(const nxdn_engine_t *e, const nxdn_call_t *c)
 {
 	if (!c->have_vcall)
-		return false;
+		return e->rx.fast && c->late;	// W2WFP: a late entry plays at once where every call is wanted (w2wfp.md 22)
 	if (!e->cfg.rx_gid)
 		return true;
 	if (c->vcall.call_type == NXDN_CALL_INDIVIDUAL)
@@ -125,8 +125,7 @@ static const nxdn_call_sink_t sink = { on_start, on_update, on_voice, on_end };
 static void tx_fill(void *ctx)
 {
 	nxdn_engine_t *e = ctx;
-	const hal_air_t *air = e->session.air;
-	uint16_t lead = (uint16_t)(((uint32_t)air->tx_lead_ms * e->mode->profile.sym_rate) / 1000 + air->tx_chunk_syms);
+	uint16_t lead = air_session_tx_lead(&e->session, e->mode->profile.sym_rate);
 
 	for (;;) {
 		uint16_t first, n = nxdn_call_tx_ready(&e->tx, &first), space;
@@ -180,6 +179,7 @@ bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine
 	e->ctx = ctx;
 	e->mode = nxdn_engine_mode(cfg->rate9600);
 	nxdn_call_rx_init(&e->rx, cfg->rx_ran, &sink, e);
+	e->rx.fast = cfg->rx_gid == 0;	// W2WFP (w2wfp.md 22)
 	return air_session_open(&e->session, air, e->mode, &e->rx.rx, e->frame, e->soft, NXDN_FRAME_SYMS, &ops, e);
 }
 
@@ -200,6 +200,7 @@ void nxdn_engine_set(nxdn_engine_t *e, const nxdn_engine_cfg_t *cfg)
 	e->cfg = *cfg;
 	e->cfg.rate9600 = rate;		// the mode is the session's: a new rate is a new session
 	e->rx.rx.ran = cfg->rx_ran;
+	e->rx.fast = cfg->rx_gid == 0;	// W2WFP (w2wfp.md 22)
 	e->rx.scramble_key = key_for(e, e->rx.call.vcall.cipher, e->rx.call.vcall.key_id);
 	e->recheck = true;
 }
@@ -230,9 +231,20 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
 		};
 
 		e->tx_stop = e->tx_ended = false;
-		// A subscriber unit sends inbound, direct or through a repeater (table 5.2-2)
-		nxdn_call_tx_begin(&e->tx, &v, e->cfg.tx_ran, NXDN_DIR_INBOUND, e->cfg.rate9600);
+		// A subscriber unit sends inbound, direct or through a repeater (table 5.2-2). W2WFP (w2wfp.md 22): on RTCH
+		// the other direction bit. A Kenwood NXR repeater's own output reads here as "inbound" (the diagnosis line
+		// showed "RTCH in" on its output), and it ignored the DM-32's RTCH sent with that bit, as a repeater would
+		// another repeater's output; with the other bit it is a subscriber's inbound call to it
+		nxdn_call_tx_begin(&e->tx, &v, e->cfg.tx_ran, e->cfg.repeater ? NXDN_DIR_OUTBOUND : NXDN_DIR_INBOUND,
+				   e->cfg.rate9600);
+		if (e->cfg.repeater)
+			e->tx.rf_ns = e->tx.rf_sf = NXDN_RF_RTCH;	// W2WFP (w2wfp.md 12): the channel's setting
+		if (e->cfg.split)
+			e->tx.extra_heads = 2;	// W2WFP (w2wfp.md 13): a repeater that misses the first still gets a header
 		e->tx.scramble_key = key;
+		// W2WFP (w2wfp.md 23): clear calls only, as an alias in the clear would name an encrypted caller
+		if (cipher == NXDN_CIPHER_NONE)
+			nxdn_call_tx_alias(&e->tx, e->cfg.alias, e->cfg.alias_len);
 	}
 	return air_session_tx_prime(&e->session);
 }

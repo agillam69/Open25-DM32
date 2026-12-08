@@ -133,7 +133,7 @@ void p25_lc_motorola(bool on);	// p25_unit.c: the link control's half of the swi
 
 // Open25: the regroup table (the provider's task writes it, the radio task reads it inside the follower; the two never
 // run the follower at once, and the debug link only copies it out)
-// dev36: each member keeps when it was last named, in seconds of control channel heard (patch_s), and goes when the
+// dev50rw: each member keeps when it was last named, in seconds of control channel heard (patch_s), and goes when the
 // site has not named it for P25_MOT_EXPIRE_S of them: a delete missed in a fade or on a voice channel leaves no old patch
 static struct {
 	uint16_t sg;

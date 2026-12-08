@@ -88,6 +88,7 @@ typedef struct {
 	uint32_t tx_done;
 	uint32_t stalls;	// no slot boundary for 200 ms while transmitting: dropped
 	uint32_t rearms;	// Open25 (dev31): copy set-ups written again by the Phase 2 stall watch
+	uint32_t copy_restarts;	// no copy half for 200 ms while receiving: the copy set up again
 	uint32_t modem_us;	// time in the soft modem ...
 	uint32_t modem_span_us;	// ... for this much signal
 } hrc7000_air_stats_t;
@@ -124,6 +125,7 @@ typedef struct hrc7000_air {
 	uint32_t saved_rf_mode, saved_sync[10];
 	uint32_t native_last;
 #endif
+	uint32_t t_copy;	// the last half that came (taken or dropped for a full ring) or the set-up: the watchdog's start
 
 	// The session
 	bool open;

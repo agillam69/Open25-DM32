@@ -11,10 +11,12 @@
 #include "radio/beep.h"
 #include "radio/vibe.h"
 #include "radio/mic_gain.h"
+#include "radio/voice_audio.h"
 #include "radio/ref_trim.h"
 #include "radio/radio_cwid.h"
 #include "radio/radio_bcast.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: a trunked one is never watched
+#include "codeplug/codeplug_kv.h"	// the strip's scan list name (ui_svc_scan_list_name)
 #include "input/input.h"
 #include "settings/settings.h"
 #include <string.h>
@@ -254,10 +256,17 @@ bool ui_svc_talk_to(uint32_t id, bool private_call, uint8_t life)
 #if CONFIG_SCAN
 // The UI only asks for "on" when its copy of view.scan says the radio isn't scanning, so TOGGLE starts the zone
 // scan (or the VFO band scan in the VFO) the way the radio core chooses
+static bool scan_zone_only;	// W2WFP: the zone's own channels, not its scan list (w2wfp.md 19)
+
 bool ui_svc_scan(bool on)
 {
-	radio_req_scan(on ? RSCAN_TOGGLE : RSCAN_STOP);
+	radio_req_scan_w2(on ? RSCAN_TOGGLE : RSCAN_STOP, scan_zone_only);
 	return true;
+}
+
+void ui_svc_scan_zone_only(bool zone_only)
+{
+	scan_zone_only = zone_only;
 }
 
 bool ui_svc_scan_skip(void)
@@ -266,6 +275,44 @@ bool ui_svc_scan_skip(void)
 	return true;
 }
 #endif
+
+// W2WFP (w2wfp.md 19): the scan list zone index names (key 0x8022), 0 for its own channels
+uint8_t ui_svc_zone_scan_list(uint16_t zone)
+{
+	uint8_t v = 0;
+	return codeplug_kv_get_at(CODEPLUG_KEY_W2_ZONE_SCAN, zone, &v, 1) > 0 ? v : 0;
+}
+
+// The strip's scan list name (w2wfp.md 18.6). Reading it walks the flash, and the strip asks on every draw, so the one
+// read is kept until another list is named; a draw with no list clears it, so a name edited between two scans is read
+// again. The list's own key holds its name at CODEPLUG_SCANLIST_HDR, its length a byte before
+const char *ui_svc_scan_list_name(uint8_t list)
+{
+	static uint8_t read_list;	// the list name holds (0: none)
+	static char name[CODEPLUG_NAME_LEN + 1];
+	if (list == 0) {
+		read_list = 0;
+		return "";
+	}
+	if (list != read_list) {
+		uint8_t b[CODEPLUG_SCANLIST_HDR + CODEPLUG_NAME_LEN];
+		name[0] = '\0';
+		int len = codeplug_kv_get_at((uint16_t)(CODEPLUG_KEY_W2_SCANLIST + list - 1u), 0, b, sizeof b);
+		if (len >= (int)CODEPLUG_SCANLIST_HDR) {
+			uint8_t n = b[CODEPLUG_SCANLIST_HDR - 1u];	// the name's stored length
+			if (n > CODEPLUG_NAME_LEN) {
+				n = CODEPLUG_NAME_LEN;
+			}
+			if (n > len - (int)CODEPLUG_SCANLIST_HDR) {
+				n = (uint8_t)(len - (int)CODEPLUG_SCANLIST_HDR);
+			}
+			memcpy(name, &b[CODEPLUG_SCANLIST_HDR], n);
+			name[n] = '\0';
+		}
+		read_list = list;
+	}
+	return name;
+}
 
 #if CONFIG_DUAL_WATCH
 // The radio core alternates the one receiver between the two channels (radio-features.md 2.1). The same pair again
@@ -287,8 +334,8 @@ bool ui_svc_dual(const ui_dual_ref_t ref[2], uint8_t sel)
 			if (!(CONFIG_VFO_FM || CONFIG_VFO_DMR))
 				return false;
 		} else if (r[i].pos >= CODEPLUG_ZONE_MAX || !codeplug_zone(r[i].zone, &z) || r[i].pos >= z.count ||
-			   !codeplug_channel(z.channels[r[i].pos], &ch) || ch.kind == CODEPLUG_KIND_P25_TRUNK) {
-			return false;	// a trunked channel follows its system: not one to watch
+			   !codeplug_channel(z.channels[r[i].pos], &ch) || codeplug_kind_trunked(ch.kind)) {
+			return false;	// a trunked channel (P25 or Tier III) follows its system: not one to watch
 		}
 	}
 	if (sel > 1 || (r[0].vfo == r[1].vfo && r[0].zone == r[1].zone && r[0].pos == r[1].pos))
@@ -454,6 +501,17 @@ void ui_svc_apply(uint8_t id, int32_t value)
 		return;
 	case UI_SET_MIC_GAIN:		// the board's gain (FM and DMR) or DMR's sample scaling (radio/mic_gain.h)
 		apply_mic_gain(value, ui_svc_setting_get(UI_SET_MIC_AGC) != 0);
+		return;
+	// W2WFP audio (w2wfp.md 36)
+	case UI_SET_W2_MIC_SENS:
+		radio_set_mic_sens((uint8_t)v16);
+		return;
+	case UI_SET_W2_RX_SENS:
+		rs.rx_sens = (uint8_t)(v16 < RX_SENS_LEVELS ? v16 : RX_SENS_NORMAL);
+		break;
+	case UI_SET_W2_EQ_RX:
+	case UI_SET_W2_EQ_TX:
+		voice_audio_eq(id == UI_SET_W2_EQ_TX, (uint8_t)v16);
 		return;
 	case UI_SET_REF_TRIM:		// the board's reference, receive and transmit (radio/ref_trim.h)
 		if (radio_set_ref_trim(value))

@@ -5,6 +5,7 @@
 #include "config.h"
 #if CONFIG_P25 && CONFIG_IMBE	// the whole file
 #include "p25Voice.h"
+#include "radio/voice_audio.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -237,6 +238,7 @@ static void tx_block(uint8_t g, const int16_t *mic)
 	if (peak > stats.tx_mic_peak) {
 		stats.tx_mic_peak = peak;
 	}
+	voice_audio_tx(scaled, AUDIO_BLOCK_SAMPLES);	// W2WFP: the microphone's EQ style (w2wfp.md 36)
 	uint8_t h = tx_head;
 	if ((uint8_t)(h - LOAD(tx_tail)) >= P25_VOICE_TX_QUEUE) {
 		// The engine is not taking frames (not started yet, or ending): the encoder still runs, to keep its history
@@ -286,6 +288,7 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			imbe_dec_init(&dec);
 		}
 		rx_block(spk);
+		voice_audio_rx(spk, AUDIO_BLOCK_SAMPLES);	// W2WFP: the gate and the speaker's EQ (w2wfp.md 36)
 	}
 	p25_voice_mixer_t mix = LOAD(mixer);
 	bool mixing = mix != NULL && mix(spk);
@@ -296,6 +299,11 @@ void p25VoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 }
 
 // --- radio task ---
+
+static void stream_start(void)
+{
+	streaming = aud->start(p25VoiceAudioBlock, NULL);
+}
 
 void p25VoiceInit(const hal_audio_t *audio)
 {
@@ -328,7 +336,7 @@ void p25VoiceBegin(p25_voice_mem_t *m)
 void p25VoicePoll(void)
 {
 	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_seq) != 0) {
-		streaming = aud->start(p25VoiceAudioBlock, NULL);
+		stream_start();
 	}
 }
 
@@ -339,7 +347,7 @@ void p25VoiceTx(bool on)
 	}
 	STORE(tx_gen, (uint8_t)(tx_gen + 1));
 	if (on && !streaming && aud != NULL) {
-		streaming = aud->start(p25VoiceAudioBlock, NULL);
+		stream_start();
 	}
 }
 
@@ -358,6 +366,11 @@ void p25VoiceSetMicAGC(bool on)
 #else
 	(void)on;
 #endif
+}
+
+void p25VoiceSetMicGainDb(int8_t db)
+{
+	STORE(mic_gain_q8, voice_gain_q8(db));
 }
 
 void p25VoiceEnd(void)

@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Open25-DM32 Contributors
 """Build the radio console as one Windows program, Open25Console.exe (PyInstaller).
 
-    python tools/build_console_exe.py [--out C:/o25/dist] [--rfoundry-tools C:/o25/upstream/tools]
+    python tools/build_console_exe.py [--out C:/o25/dist] [--rfoundry-tools C:/o25/upstream-rw/tools]
 
 Bundled: the console, RadioFoundry's rfoundry_debug.py (the debug link), pyserial, numpy, sounddevice, and the Phase 2
 decoder (tools/p25p2: p2pc.py, p2model.py, ambe.py, and p2mbe.dll when it has been built there). Not bundled: the
@@ -25,7 +25,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="C:/o25/dist")
     ap.add_argument("--work", default="C:/o25/build-exe")
-    ap.add_argument("--rfoundry-tools", default="C:/o25/upstream/tools")
+    ap.add_argument("--rfoundry-tools", default="C:/o25/upstream-rw/tools")
     ap.add_argument("--no-p2mbe", action="store_true",
                     help="leave p2mbe.dll (mbelib, AMBE+2) out, as for a public download: see tools/p25p2/mbe")
     ap.add_argument("--rr-key-file", type=Path, help="a text file with the RadioReference application key")

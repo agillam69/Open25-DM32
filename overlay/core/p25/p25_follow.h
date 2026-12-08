@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "p25_tsbk.h"
+#include "fec/rx_seen.h"
 
 #define P25_FOLLOW_WACN_ANY	0xFFFFFFu	// any value over 20 bits
 #define P25_FOLLOW_SYSID_ANY	0xFFFFu		// any value over 12 bits
@@ -43,6 +44,9 @@
 #define P25_FOLLOW_DEAD_MS	15000	// Open25: a voice channel where a follow heard nothing of the site: its grants skipped
 #define P25_FOLLOW_P2_LOCK_MS	2500	// Open25: a Phase 2 follow's time to lock and hear its slot before voice is lost
 #define P25_FOLLOW_P2_DEAD_MS	60000	// Open25: a talk group whose Phase 2 call gave nothing here: its TDMA grants skipped
+#define P25_FOLLOW_REPLY_HANG_MS 1500	// W2WFP: a group call's simple terminator: stay this long for the reply on the same channel
+#define P25_FOLLOW_PROBE_MS	400	// W2WFP: an update of a call just left: a look at its channel this long for voice
+#define P25_FOLLOW_PROBE_GAP_MS	300	// ... and after a look that found none, the next no sooner than this
 #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
 #define P25_FOLLOW_CALL_MAX_MS	120000
 
@@ -53,9 +57,13 @@
 #define P25_FOLLOW_NO_UNIT	0x08	// unit to unit calls to or from unit_id are not followed
 #define P25_FOLLOW_TX		0x10	// the transmit side: register, affiliate, ask for voice channels (unit_id set)
 #define P25_FOLLOW_NO_REG	0x20	// ... without registering or affiliating: PTT asks at once
-#define P25_FOLLOW_SITE_SCAN	0x40	// Open25: idle on a site, move to the next one heard (receive only)
+#define P25_FOLLOW_SITE_SCAN	0x200	// Open25: idle on a site, move to the next one heard (receive only; was 0x40, now
+					// RadioWorks' BAD_CRC: a runtime flag only, never stored)
 #define P25_FOLLOW_PHASE2	0x100	// grants on two-slot (TDMA) channels are followed: the caller receives Phase 2
 #define P25_FOLLOW_BLOCKED	0x80	// a blocked system was heard here before: the transmit side starts blocked
+#define P25_FOLLOW_BAD_CRC	0x40	// the channel's Accept invalid CRC: a block that fails its CRC is taken when the
+					// same block failed lately, and the transmit side waits while the last one taken
+					// failed (view.unverified)
 
 // Access timers, ms (docs/spec/p25-trunking.md 5)
 #define P25_ACC_SITE_MS		2000	// system verified, site's identity not heard yet: register anyway
@@ -173,7 +181,7 @@ enum {
 	P25_REQ_TIMEOUT,	// no answer, or queued too long
 	P25_REQ_NO_CHAN,	// granted on a channel we can't use (unknown identifier, TDMA, no transmit frequency)
 };
-// p25_follow_can_talk
+// p25_follow_can_talk. OFF also while view.unverified (P25_FOLLOW_BAD_CRC)
 enum { P25_TALK_OK, P25_TALK_OFF, P25_TALK_NO_CC, P25_TALK_NOT_REG, P25_TALK_BLOCKED };
 
 typedef struct {
@@ -198,6 +206,8 @@ typedef struct {
 	uint8_t mbt_op;		// the last multi-block trunking opcode
 	uint32_t blocks, crc_fail;
 	bool sys_ok;		// a network status broadcast verified the control channel held: nothing is sent before
+	uint16_t crc_taken;	// blocks taken with a failed CRC (P25_FOLLOW_BAD_CRC)
+	bool unverified;	// ... and the last block taken was one
 	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
 		 wrong_call;
 	uint16_t scans;		// Open25: site scan moves
@@ -250,7 +260,7 @@ typedef struct {
 	uint32_t t_nocc;	// no control channel since
 	uint32_t t_call;	// on the voice channel since
 	uint32_t t_hold;	// the talk group hold began
-	uint32_t t_left;	// left a call on its terminator
+	uint32_t t_left;	// left a call on its terminator; W2WFP: while tdu_wait, when its simple terminator came
 	uint32_t backoff;	// ms
 	uint16_t hold_tg, left_tg, left_ch;
 	uint16_t learn[P25_FOLLOW_LEARN];
@@ -267,9 +277,13 @@ typedef struct {
 	uint8_t tried;		// candidates tried in this pass
 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
 	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
+	// W2WFP, one byte (the follower's size is budgeted):
+	bool tdu_wait : 1;	// a group call's simple terminator heard: waiting there for the reply or the release
+	bool probe : 1;		// on left_ch for a look (an update of the call just left), no voice yet
+	bool probed : 1;	// the last look found none (t_left: when it came back)
 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
 	bool have_id;		// the candidate's system identity matched
-	bool probe;		// Open25: the candidate is a site scan move's
+	bool site_probe;	// Open25: the candidate is a site scan move's
 	bool linger;		// Open25: on the voice channel after a terminator, waiting for the next transmission
 	bool voiced;		// Open25: a voice unit of the held site's NAC heard since the follow began
 	bool foreign;		// Open25: the last unit on the voice channel was of another NAC (a co-channel site)
@@ -280,6 +294,7 @@ typedef struct {
 	uint32_t t_linger;
 	volatile uint8_t seq;	// odd while view is written
 	p25_follow_acc_t acc;
+	rx_seen_t seen;		// P25_FOLLOW_BAD_CRC: blocks that failed their CRC lately
 	p25_follow_iden_e iden[P25_FOLLOW_IDENS];
 	p25_follow_view_t view;
 } p25_follow_t;

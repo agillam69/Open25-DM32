@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "nxdn/nxdn.h"
+#include "nxdn/nxdn_fm.h"
 #include "air/air_syms.h"
 #include "dmr/ambe/ambeFec.h"
 
@@ -243,6 +244,13 @@ static const nxdn_call_sink_t sink = { s_start, s_update, s_voice, s_end };
 
 static uint8_t voice[64][NXDN_EHR_BYTES];
 
+static uint8_t tx_rf = NXDN_RF_RDCH;	// W2WFP: the RF channel type make_call sends
+static uint8_t tx_heads;		// W2WFP: extra header frames make_call sends
+static const char *tx_alias;		// W2WFP: the alias make_call sends (NULL: none)
+static uint8_t sf_msgs[16][NXDN_SACCH_MSG_BYTES];	// W2WFP: each superframe's SACCH message, as make_call sent them
+static uint8_t sf_n;
+static nxdn_call_rx_t rx_c;		// receive's call layer, kept for its masks
+
 // A call of nvoice voice frames: its symbols to tx_air
 static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_t nvoice)
 {
@@ -252,7 +260,18 @@ static void make_call(const nxdn_vcall_t *v, uint8_t ran, bool rate9600, uint16_
 	bool ended = false;
 
 	nxdn_call_tx_begin(&t, v, ran, NXDN_DIR_INBOUND, rate9600);
+	t.rf_ns = t.rf_sf = tx_rf;
+	t.extra_heads = tx_heads;
+	if (tx_alias)
+		nxdn_call_tx_alias(&t, tx_alias, (uint8_t)strlen(tx_alias));
+	sf_n = 0;
+	uint8_t sf_seen = 0;
 	while (!nxdn_call_tx_done(&t)) {
+		if (t.sf_count != sf_seen) {
+			sf_seen = t.sf_count;
+			if (sf_n < 16)
+				memcpy(sf_msgs[sf_n++], t.sfmsg, NXDN_SACCH_MSG_BYTES);
+		}
 		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
 
 		// The operator lets go after the last voice frame (as the engine's tx_stop: before what is ready goes)
@@ -285,7 +304,8 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 {
 	static uint8_t fbuf[NXDN_FRAME_BYTES];
 	static int8_t fsoft[NXDN_FRAME_SYMS];
-	static nxdn_call_rx_t c;
+	nxdn_call_rx_t *cp = &rx_c;
+#define c (*cp)
 	air_framer_t fr;
 
 	memset(&got, 0, sizeof got);
@@ -304,6 +324,7 @@ static nxdn_call_stats_t receive(const air_mode_t *mode, uint8_t ran, uint32_t f
 		air_framer_rx(&fr, &ch);
 	}
 	return c.stats;
+#undef c
 }
 
 static bool voice_in_order(uint16_t first, uint16_t n)
@@ -444,6 +465,148 @@ static void testLostTypes(void)
 		      "data LICH during voice (soft %u): %u voice", soft, got.voice);
 	}
 }
+// W2WFP (w2wfp.md 12): a call sent as RTCH (a Kenwood in repeat mode) is heard as an RDCH one, and the masks say so
+static void testRtch(void)
+{
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 0, NXDN_CIPHER_NONE, 0 };
+
+	for (uint8_t i = 0; i < 64; i++)
+		fill(voice[i], NXDN_EHR_BYTES);
+	tx_n = 0;
+	noise_syms(300);
+	tx_rf = NXDN_RF_RTCH;
+	make_call(&v, 60, false, 30);
+	tx_rf = NXDN_RF_RDCH;
+	noise_syms(300);
+	receive(&nxdn_air_mode, 60, 0, true);
+	CHECK(got.starts == 1 && got.ends == 1 && got.call.vcall.src == 1001 && got.voice == 32 && voice_in_order(0, 30),
+	      "RTCH call: starts %u voice %u", got.starts, got.voice);
+	CHECK(rx_c.rx.rtch_mask == 0x05 && rx_c.rx.rdch_mask == 0, "RTCH masks %02X %02X", rx_c.rx.rtch_mask,
+	      rx_c.rx.rdch_mask);
+	// W2WFP (w2wfp.md 13): the header three times: one call, every voice frame
+	tx_n = 0;
+	noise_syms(300);
+	tx_heads = 2;
+	make_call(&v, 60, false, 30);
+	tx_heads = 0;
+	CHECK(tx_n - 300 == NXDN_PREAMBLE_SYMS + 12 * NXDN_FRAME_SYMS, "3 headers: length %u", tx_n - 300);
+	noise_syms(300);
+	receive(&nxdn_air_mode, 60, 0, true);
+	CHECK(got.starts == 1 && got.ends == 1 && got.voice == 32 && voice_in_order(0, 30), "3 headers: starts %u voice %u",
+	      got.starts, got.voice);
+	// A control channel's frames (RCCH) are still not a conventional call
+	tx_n = 0;
+	noise_syms(300);
+	tx_rf = NXDN_RF_RCCH;
+	make_call(&v, 60, false, 8);
+	tx_rf = NXDN_RF_RDCH;
+	receive(&nxdn_air_mode, 60, 0, true);
+	CHECK(got.starts == 0 && got.voice == 0 && rx_c.rx.odd_lich > 0, "RCCH: starts %u", got.starts);
+}
+
+// W2WFP (w2wfp.md 14): the FM-path call's samples, read at the symbol centres that fall on a sample (every third
+// symbol), give the same symbols as the 4FSK call; it ends after the release frame and the filter's tail
+static void testFmPath(void)
+{
+	static int16_t pcm[60000];
+	static const uint8_t silence[NXDN_EHR_BYTES] = { 0 };
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 2387, 0, NXDN_CIPHER_NONE, 0 };
+	static nxdn_fm_t m;
+	nxdn_call_tx_t t;
+	uint32_t ns = 0, nsym = 0, bad = 0, checked = 0;
+
+	// the reference symbols: the same call through nxdn_call_tx, 30 voice frames of silence
+	nxdn_call_tx_begin(&t, &v, 60, NXDN_DIR_INBOUND, false);
+	static int8_t ref[4000];
+	uint16_t sent_voice = 0;
+	while (!nxdn_call_tx_done(&t) && nsym < 4000) {
+		uint16_t first, n = nxdn_call_tx_ready(&t, &first);
+		if (sent_voice == 30 && !t.ending) {
+			nxdn_call_tx_end(&t, silence);
+			continue;
+		}
+		if (!n) {
+			nxdn_call_tx_voice(&t, silence);
+			sent_voice++;
+			continue;
+		}
+		ref[nsym++] = air_sym_level(air_sym_get(nxdn_call_tx_syms(&t), first));
+		nxdn_call_tx_sent(&t, 1);
+	}
+	nxdn_fm_begin(&m, &v, 60, NXDN_RF_RDCH, 0, silence, 3000, false);
+	uint16_t cnt;
+	while (ns < 60000 && (cnt = nxdn_fm_samples(&m, &pcm[ns], 256)) > 0) {
+		ns += cnt;
+		// let go once 30 voice frames have been taken (as the reference)
+		if (!m.end_req && m.have > (uint32_t)(NXDN_PREAMBLE_SYMS + NXDN_FRAME_SYMS + 30 / 4 * NXDN_FRAME_SYMS))
+			nxdn_fm_end(&m);
+	}
+	CHECK(ns > NXDN_FM_LEAD && ns < 60000, "FM path: %u samples", ns);
+	// symbol k's centre is sample 10k/3 after the lead: whole when k is a multiple of 3
+	int16_t peak = 0;
+	for (uint32_t i = 0; i < ns; i++)
+		if (pcm[i] > peak)
+			peak = pcm[i];
+	for (uint32_t k = 0; k + 1 < nsym && k < 900; k += 3) {
+		uint32_t at = NXDN_FM_LEAD + k * 10u / 3u;
+		if (at >= ns)
+			break;
+		int32_t s = pcm[at];
+		int8_t lv = s > 2000 ? 3 : s > 0 ? 1 : s > -2000 ? -1 : -3;
+		checked++;
+		bad += lv != ref[k];
+	}
+	CHECK(checked > 250 && bad == 0, "FM path: %u of %u symbols wrong", bad, checked);
+	CHECK(peak > 3000 && peak < 6000, "FM path: peak %d", peak);
+}
+
+
+// W2WFP (w2wfp.md 23, 24): the Kenwood alias block and segments, a call that sends it (FACCH1 in the first
+// superframe's first two frames, then a segment in every second superframe's SACCH), and the TX_REL's source kept
+static void testAlias(void)
+{
+	static const uint8_t seg1[] = { 0x3F, 0x68, 0x82, 0x04, 0x14, 'W', '2', 'A', 'B' };
+	nxdn_vcall_t v = { NXDN_MSG_VCALL, 0, NXDN_CALL_GROUP, NXDN_VOICE_4800_EHR, 1001, 0, NXDN_CIPHER_NONE, 0 };
+	uint8_t b[NXDN_ALIAS_BYTES], m[NXDN_FACCH1_BYTES];
+	uint16_t sum = 0;
+
+	nxdn_alias_block("W2ABC MOBILE 1", 14, b);
+	for (uint8_t i = 0; i < 14; i++)
+		sum = (uint16_t)(sum + (uint8_t)"W2ABC MOBILE 1"[i]);
+	CHECK(!memcmp(b, "W2ABC MOBILE 1", 14) && b[14] == (sum >> 8) && b[15] == (uint8_t)sum, "alias block");
+	nxdn_alias_segment(b, 0, m);
+	CHECK(!memcmp(m, seg1, sizeof seg1) && m[9] == 0, "alias segment 1");
+	nxdn_alias_segment(b, 3, m);
+	CHECK(m[4] == 0x44 && !memcmp(&m[5], " 1", 2) && m[7] == b[14] && m[8] == b[15], "alias segment 4");
+	// Short text: NUL padding, the sum of the text alone; a control character becomes a space
+	nxdn_alias_block("W2\tWFP", 5, b);
+	CHECK(!memcmp(b, "W2 WF", 5) && b[5] == 0 && b[13] == 0 && b[15] == (uint8_t)('W' + '2' + ' ' + 'W' + 'F'),
+	      "short alias");
+
+	for (uint8_t i = 0; i < 64; i++)
+		fill(voice[i], NXDN_EHR_BYTES);
+	tx_n = 0;
+	noise_syms(300);
+	tx_alias = "W2ABC MOBILE 1";
+	make_call(&v, 60, false, 30);
+	tx_alias = NULL;
+	// Header, two FACCH1 frames, eight voice frames (30 + 2 of silence), release
+	CHECK(tx_n - 300 == NXDN_PREAMBLE_SYMS + 12 * NXDN_FRAME_SYMS, "alias call length %u", tx_n - 300);
+	noise_syms(300);
+	nxdn_call_stats_t st = receive(&nxdn_air_mode, 60, 0, true);
+	CHECK(got.starts == 1 && got.ends == 1 && got.call.vcall.src == 1001 && got.voice == 32 && voice_in_order(0, 30) &&
+	      st.facch_fail == 0 && st.sacch_fail == 0, "alias call: starts %u voice %u facch fails %u", got.starts,
+	      got.voice, st.facch_fail);
+	// Superframes: VCALL, segment 1, VCALL; a late entry still finds a VCALL every second superframe
+	CHECK(sf_n == 3 && sf_msgs[0][0] == NXDN_MSG_VCALL && sf_msgs[1][0] == NXDN_MSG_PROP && sf_msgs[1][4] == 0x14 &&
+	      sf_msgs[2][0] == NXDN_MSG_VCALL, "alias superframes: %u", sf_n);
+	// The release's source, for the talk confirmation (the release frame carries it in both FACCH1)
+	CHECK(rx_c.rel_count >= 1 && rx_c.rel_src == 1001, "release: %u from %u", rx_c.rel_count, rx_c.rel_src);
+	// A call without an alias sends the VCALL in every superframe, as before
+	tx_n = 0;
+	make_call(&v, 60, false, 30);
+	CHECK(sf_n == 2 && sf_msgs[0][0] == NXDN_MSG_VCALL && sf_msgs[1][0] == NXDN_MSG_VCALL, "no alias: %u", sf_n);
+}
 
 int main(void)
 {
@@ -455,6 +618,9 @@ int main(void)
 	testMessages();
 	testCalls();
 	testLostTypes();
+	testRtch();
+	testFmPath();
+	testAlias();
 	printf("nxdnTest: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

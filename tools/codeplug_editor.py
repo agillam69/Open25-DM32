@@ -115,8 +115,8 @@ def parse_hex(s, any_value=None, maxv=None):
 
 
 # ── a small form dialog ──
-# The radio receives the air band in AM (private dev43rw and later): imports keep air band channels
-AM_OK = False
+# The radio receives the air band in AM (dev53 and later): imports keep air band channels
+AM_OK = True
 # Unit IDs > Write to radio (the radio's ID database): off until it has been tried on a radio
 UID_RADIO_WRITE = False
 
@@ -331,6 +331,7 @@ class Editor(tk.Toplevel):
         m.add_command(label="Motorola CPS export (CSV)… (planned)", command=self.import_motorola)
         imp["menu"] = m
         imp.pack(side="left", padx=(8, 2))
+        ttk.Button(top, text="Boot screen…", command=self.boot_screen).pack(side="left", padx=2)
         exp = ttk.Menubutton(top, text="Export ▾")
         m = tk.Menu(exp, tearoff=False)
         m.add_command(label="Open25 CSV (channels, zones, talk groups)…", command=self.export_open25_csv)
@@ -434,7 +435,9 @@ class Editor(tk.Toplevel):
         self.cc_tree.bind("<Double-1>", lambda e: self.edit_cc())
         self._buttons(cc, [("Add…", self.add_cc), ("Paste list…", self.paste_cc), ("Edit…", self.edit_cc),
                            ("Remove", self.remove_cc), ("Up", lambda: self.move_cc(-1)),
-                           ("Down", lambda: self.move_cc(1))]).pack(anchor="w")
+                           ("Down", lambda: self.move_cc(1)), ("LCN table…", self.edit_t3_table),
+                           ("Add found channels", self.add_found_t3)]
+                      ).pack(anchor="w")
 
         low = ttk.Frame(right)
         low.pack(fill="x", pady=(8, 0))
@@ -782,13 +785,72 @@ class Editor(tk.Toplevel):
                 cb.grid(row=2 + i, column=col, sticky="w", padx=4, pady=3)
                 cb.bind("<<ComboboxSelected>>", lambda e, r=role: self.key_changed(r))
             self.key_vars[role] = (pv, hv)
+        # Quick jumps (dev53): a side key set to Quick jump n goes to this zone and channel
+        qj = ttk.LabelFrame(tab, text="Quick jumps (a side key set to Quick jump n goes to this zone and channel)",
+                            padding=6)
+        qj.grid(row=7, column=0, columnspan=3, sticky="we", pady=(14, 0))
+        self.jump_vars = []
+        for i in range(4):
+            ttk.Label(qj, text=f"Quick jump {i + 1}").grid(row=i, column=0, sticky="w", padx=(0, 8), pady=2)
+            zv, cv = tk.StringVar(), tk.StringVar()
+            zc = ttk.Combobox(qj, textvariable=zv, state="readonly", width=28)
+            cc = ttk.Combobox(qj, textvariable=cv, state="readonly", width=28)
+            zc.grid(row=i, column=1, padx=4)
+            cc.grid(row=i, column=2, padx=4)
+            zc.bind("<<ComboboxSelected>>", lambda e, n=i: self.jump_zone(n))
+            cc.bind("<<ComboboxSelected>>", lambda e, n=i: self.jump_set(n))
+            ttk.Button(qj, text="Clear", command=lambda n=i: self.jump_clear(n)).grid(row=i, column=3, padx=4)
+            self.jump_vars.append((zv, cv, zc, cc))
+
+    def _jump_zone_names(self):
+        return [f"{z}: {name}" for z, name, _ in self.cp.zones()] if self.cp is not None else []
+
+    def _jump_channels(self, slot):
+        mem = next((m for z, _, m in self.cp.zones() if z == slot), [])
+        return [f"{p + 1}: {self.cp.channel(n).name}" for p, n in enumerate(mem)]
+
+    def show_jumps(self):
+        jumps = self.cp.quick_jumps() if self.cp is not None else [None] * 4
+        names = self._jump_zone_names()
+        for (zv, cv, zc, cc), j in zip(getattr(self, "jump_vars", []), jumps):
+            zc["values"] = names
+            if j is None:
+                zv.set("")
+                cv.set("")
+                cc["values"] = []
+                continue
+            zone = next((nm for nm in names if nm.split(":")[0] == str(j[0])), "")
+            zv.set(zone)
+            chans = self._jump_channels(j[0]) if zone else []
+            cc["values"] = chans
+            cv.set(chans[j[1]] if j[1] < len(chans) else "")
+
+    def jump_zone(self, n):
+        zv, cv, zc, cc = self.jump_vars[n]
+        if self.cp is None or not zv.get():
+            return
+        cc["values"] = self._jump_channels(int(zv.get().split(":")[0]))
+        cv.set("")
+
+    def jump_set(self, n):
+        zv, cv, zc, cc = self.jump_vars[n]
+        if self.cp is None or not zv.get() or not cv.get():
+            return
+        self.cp.set_quick_jump(n, int(zv.get().split(":")[0]), int(cv.get().split(":")[0]) - 1)
+        self.status.set(f"Quick jump {n + 1}: {zv.get()} / {cv.get()} (Write to radio to keep it)")
+
+    def jump_clear(self, n):
+        if self.cp is not None:
+            self.cp.set_quick_jump(n, None)
+        self.show_jumps()
 
     def show_keys(self):
         cp = self.cp
         for role, (pv, hv) in getattr(self, "key_vars", {}).items():
             p, h = cp.side_keys()[role] if cp is not None else (0, 0)
-            pv.set(M.KEY_FNS[p])
-            hv.set(M.KEY_FNS[h])
+            pv.set(M.KEY_FNS.get(p, f"function {p}"))
+            hv.set(M.KEY_FNS.get(h, f"function {h}"))
+        self.show_jumps()
 
     def key_changed(self, role):
         if self.cp is None:
@@ -914,8 +976,10 @@ class Editor(tk.Toplevel):
             for k in ("wacn", "sysid", "nac", "hold"):
                 self.sv[k].set("")
             self.sv["roam"].set(str(t3[5]))
+            nt = sum(1 for t in self.cp.t3_table(n) if t[0])
             self.status.set(f"DMR Tier III system, color code {t3[3]}: identity learned from the control channel, "
-                            f"every talk group's grant followed, listen only.")
+                            f"every talk group's grant followed, listen only. LCN table: "
+                            + (f"{nt} channels (LCN table…)." if nt else "none (LCN table… to add one)."))
         self.sv["own"].set(str(s.own_id))
         if p25:
             self.sv["wacn"].set(hexfield(s.wacn, 5, 0xFFFFFF))
@@ -990,7 +1054,8 @@ class Editor(tk.Toplevel):
             ("name", "Name", "", "str"), ("cc", "Color code of the control channel (0-15)", "1", "str"),
             ("ccs", "Control channels (MHz, one per line or comma separated)", "", "text")],
             note="DMR Tier III (ETSI) trunking, listen only: the radio learns the system's identity from the first "
-                 "control channel it hears and follows every talk group's grant. Up to 8 frequencies; Motorola "
+                 "control channel it hears and follows every talk group's grant. It hunts the first 4; Capacity Max "
+                 "needs the site's LCN table too (LCN table…). Motorola "
                  "Connect Plus is not Tier III and is not followed.").result
         if not r:
             return
@@ -1001,7 +1066,7 @@ class Editor(tk.Toplevel):
         except (ValueError, M.CodeplugError) as e:
             messagebox.showerror("New DMR system", str(e), parent=self)
             return
-        self.cp.replace(n, M.CLS_CHANNEL, [M.Entry.t3_channel(n, f, control=True) for f in freqs[:8]], True)
+        self.cp.replace(n, M.CLS_CHANNEL, [M.Entry.t3_channel(n, f, control=True) for f in freqs[:M.T3_TABLE_MAX]], True)
         self.refresh()
         self.sys_list.selection_clear(0, "end")
         self.sys_list.selection_set(self.sys_ids.index(n))
@@ -1302,6 +1367,75 @@ class Editor(tk.Toplevel):
         except (ValueError, M.CodeplugError) as e:
             messagebox.showerror(f"New {mode} channel", str(e), parent=self)
         self.changed()
+
+    # ── boot screen ──
+    def boot_screen(self):
+        """The picture the radio shows at power-on (dev53): a PNG or GIF cut to three colors, previewed, kept in the
+        codeplug until Write to radio"""
+        if not self.need():
+            return
+        import boot_picture as B
+        win = tk.Toplevel(self)
+        win.title("Boot screen")
+        win.transient(self)
+        ttk.Label(win, text="A PNG or GIF with flat colors works best. It is cut to three colors; black and transparent "
+                            "parts show the screen's background. Needs firmware dev53.", wraplength=330,
+                  padding=8).pack()
+        cv = tk.Canvas(win, width=300, height=300, bg="black", highlightthickness=0)
+        cv.pack(padx=10)
+        state = tk.StringVar()
+        ttk.Label(win, textvariable=state, padding=4, wraplength=330).pack()
+
+        def show():
+            cv.delete("all")
+            v = self.cp.kv_get(M.KEY_BOOT)
+            if not v:
+                state.set("No picture: the radio shows its built-in mark.")
+                return
+            idx, cols = B.decode(v)
+            h, w = idx.shape
+            hexes = ["#%02x%02x%02x" % c for c in cols]
+            x0, y0 = 150 - w, 150 - h
+            for y in range(h):
+                for x in range(w):
+                    if idx[y, x]:
+                        cv.create_rectangle(x0 + 2 * x, y0 + 2 * y, x0 + 2 * x + 2, y0 + 2 * y + 2, width=0,
+                                            fill=hexes[idx[y, x] - 1])
+            state.set(f"{w} x {h}, {len(v)} bytes. Write to radio to keep it.")
+
+        def choose():
+            p = filedialog.askopenfilename(parent=win, title="Boot picture", filetypes=[("Pictures", "*.png *.gif")])
+            if not p:
+                return
+            old = self.cp.kv_get(M.KEY_BOOT)
+            try:
+                import numpy as np
+                im = tk.PhotoImage(master=win, file=p)
+                f = max(1, max(im.width(), im.height()) // 280)
+                im = im.subsample(f)
+                a = np.zeros((im.height(), im.width(), 4), np.uint8)
+                for y in range(im.height()):
+                    for x in range(im.width()):
+                        a[y, x] = (*im.get(x, y), 0 if im.transparency_get(x, y) else 255)
+                self.cp.kv_set(M.KEY_BOOT, B.convert(a))
+                u = self.cp.usage()
+                if not u["ok"]:
+                    raise ValueError(u["error"])
+            except (tk.TclError, ValueError) as e:
+                self.cp.kv_set(M.KEY_BOOT, old)
+                messagebox.showerror("Boot screen", str(e), parent=win)
+            show()
+            self.show_space()
+
+        def clear():
+            self.cp.kv_set(M.KEY_BOOT, None)
+            show()
+            self.show_space()
+        b = ttk.Frame(win, padding=8)
+        b.pack()
+        for text, fn in (("Choose picture…", choose), ("Built-in mark", clear), ("Close", win.destroy)):
+            ttk.Button(b, text=text, command=fn).pack(side="left", padx=3)
+        show()
 
     # ── import / export ──
     def import_open25_csv(self):
@@ -1796,6 +1930,9 @@ class Editor(tk.Toplevel):
         import rr_client as R
         name, ids = R.system_info(details)
         ccs = R.control_freqs(raw_sites)
+        if not ids and (R.is_dmr(details) or any(s["chans"] for s in R.lcn_sites(raw_sites))):
+            self.rr_t3(sid, name, raw_sites)
+            return
         if not ids or not ccs:
             if nsites:
                 messagebox.showinfo("RadioReference", f"System {sid}: {nsites} site(s), but no P25 WACN / System ID "
@@ -1835,6 +1972,128 @@ class Editor(tk.Toplevel):
         self.status.set(f"RadioReference: system '{cp.systems[n].name}', {len(add)} control channels added, {total} in "
                         f"all" + (" (the radio hunts the first 64)." if total > 64 else "."))
 
+    # A DMR trunked system (Capacity Max, Tier III) from RadioReference with its LCN table. Its grants
+    # name an LCN with no frequency rule, so the radio follows only LCNs the table holds
+    def rr_t3(self, sid, name, raw_sites):
+        import rr_client as R
+        sites = [s for s in R.lcn_sites(raw_sites) if s["chans"]]
+        if not sites:
+            messagebox.showinfo("RadioReference", f"System {sid} ({name}) is DMR trunked, but RadioReference lists no "
+                                "LCNs for its sites. Trunked systems > LCN table… takes a pasted one.", parent=self)
+            return
+        rows = [(i, s["label"], len(s["chans"]), sum(1 for c in s["chans"] if c[2]), s["no_lcn"])
+                for i, s in enumerate(sites)]
+        picked = Picker(self, f"{name or sid}: sites for the LCN table", ("#", "Site", "Channels", "Control", "No LCN"),
+                        (40, 320, 80, 70, 70), rows,
+                        note=f"Pick the site(s) you listen to: the radio holds {M.T3_TABLE_MAX} channels per system "
+                             f"and hunts the first {M.T3_CTRL_MAX} control channels. Sites with the same LCN for "
+                             f"different frequencies don't mix: the first site picked wins.").result
+        if not picked:
+            return
+        table = [c for i in picked for c in sites[i]["chans"]]
+        self.t3_table_into(table, f"RadioReference {name or sid}, {len(picked)} site(s)")
+
+    def t3_table_into(self, table, source, n=None):
+        """The LCN table into DMR system n, or one the user picks (or a new one)"""
+        cp = self.cp
+        if n is None:
+            dmr = [(k, s) for k, s in sorted(cp.systems.items()) if s.type == M.KIND_DMR_TRUNK]
+            new = "New DMR system"
+            opts = [f"{k}: {s.name}" for k, s in dmr] + [new]
+            r = Form(self, "LCN table", [("sys", "Into system", opts[0], "choice:" + "|".join(opts)),
+                                         ("fixed", "Turn the fixed channel plan off (recommended)", True, "bool")],
+                     note=f"{source}: {len(table)} channels. The system's channels are replaced by this table; its "
+                          "trunked channel and other settings stay.").result
+            if not r:
+                return
+            if r["sys"] == new:
+                try:
+                    n = cp.new_t3_system(source.replace("RadioReference ", "")[:16])
+                except M.CodeplugError as e:
+                    messagebox.showerror("LCN table", str(e), parent=self)
+                    return
+            else:
+                n = int(r["sys"].split(":")[0])
+            fixed = r["fixed"]
+        else:
+            fixed = True
+        try:
+            wrote, dup, cut = cp.set_t3_table(n, table, fixed)
+        except M.CodeplugError as e:
+            messagebox.showerror("LCN table", str(e), parent=self)
+            return
+        self.changed()
+        msg = f"System '{cp.systems[n].name}': {wrote} channels in its LCN table"
+        if dup:
+            msg += f"; {len(dup)} repeated LCN(s) skipped ({', '.join(map(str, sorted(set(dup))[:8]))})"
+        if cut:
+            msg += f"; {cut} past the radio's {M.T3_TABLE_MAX} left out"
+        ctrls = sum(1 for t in cp.t3_table(n) if t[4])
+        if ctrls > M.T3_CTRL_MAX:
+            msg += f"; the radio hunts the first {M.T3_CTRL_MAX} of {ctrls} control channels"
+        self.status.set(msg + ". Not yet written to the radio.")
+        if not cp.system_channels(n) and messagebox.askyesno(
+                "LCN table", "This system has no channel yet. Add one so you can select it on the radio?", parent=self):
+            self.sys_list.selection_clear(0, "end")
+            self.sys_list.selection_set(self.sys_ids.index(n))
+            self.new_channel()
+
+    def edit_t3_table(self):
+        n = self.cur_sys()
+        if n is None or self.cp.systems[n].type != M.KIND_DMR_TRUNK:
+            messagebox.showinfo("LCN table", "Select a DMR trunked system first.", parent=self)
+            return
+        import rr_client as R
+        cur = "\n".join(f"{lcn or '?'} {M.mhz(rx)}{' c' if ctrl else ''}" for lcn, rx, tx, cc, ctrl
+                        in self.cp.t3_table(n))
+        r = Form(self, f"LCN table: {self.cp.systems[n].name}", [("t", "LCN and MHz, one channel a line", cur, "text")],
+                 note=f"Capacity Max grants name a channel number (LCN) with no frequency rule. A line is an LCN and its "
+                      f"frequency in MHz; '?' for the LCN (or a frequency alone) is one of the site's frequencies whose "
+                      f"number isn't known: the radio tries those for a call it can't place and remembers where it "
+                      f"heard it (Add found channels saves that). 'c' marks a control channel. Up to "
+                      f"{M.T3_TABLE_MAX} lines; control channels go first. OK replaces the system's channels and turns "
+                      f"its fixed plan off.").result
+        if not r:
+            return
+        rows, bad = R.parse_lcn_table(r["t"])
+        if bad:
+            messagebox.showerror("LCN table", "Not understood (want an LCN and a frequency in MHz):\n" +
+                                 "\n".join(bad[:10]), parent=self)
+            return
+        if rows:
+            self.t3_table_into(rows, "Pasted", n)
+
+    # The channels the radio's LCN probe found (the console keeps them in data/t3_probe_found.json)
+    def add_found_t3(self):
+        if not self.need():
+            return
+        cp = self.cp
+        n = self.cur_sys()
+        if n is None or cp.systems[n].type != M.KIND_DMR_TRUNK:
+            dmr = [k for k, s in cp.systems.items() if s.type == M.KIND_DMR_TRUNK]
+            if len(dmr) != 1:
+                messagebox.showinfo("Found channels", "Select the DMR trunked system first.", parent=self)
+                return
+            n = dmr[0]
+        import json
+        path = os.path.join(work_dir("data"), "t3_probe_found.json")
+        try:
+            found = {int(k): int(v) for k, v in json.load(open(path, encoding="utf-8")).items()}
+        except (OSError, ValueError):
+            found = {}
+        table = cp.t3_table(n)
+        have = {lcn: rx for lcn, rx, *_ in table if lcn}
+        new = {lcn: hz for lcn, hz in found.items() if have.get(lcn) != hz}
+        if not new:
+            messagebox.showinfo("Found channels", "Nothing new: the console saves what the radio finds (dev53 "
+                                f"firmware, connected) and this system has all {len(found)} of them.", parent=self)
+            return
+        lines = "\n".join(f"LCN {lcn}: {M.mhz(hz)} MHz" for lcn, hz in sorted(new.items())[:20])
+        if not messagebox.askyesno("Found channels", f"Add {len(new)} channel(s) the radio found to "
+                                   f"'{cp.systems[n].name}'?\n\n{lines}", parent=self):
+            return
+        rows = [(lcn, hz, ctrl) for lcn, hz, tx, cc, ctrl in table if lcn not in new]
+        self.t3_table_into([(lcn, hz, False) for lcn, hz in sorted(new.items())] + rows, "Found by the radio", n)
     # ── RX group lists ──
     def cur_list(self):
         s = self.rl_tree.selection()

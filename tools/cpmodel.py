@@ -40,12 +40,18 @@ KEY_ROLES = ("SK1", "SK2", "P1", "P2")
 # Emergency, Tone burst, Call back) are left out
 KEY_FNS = {0: "Default", 1: "Nothing", 2: "Monitor", 4: "Power level", 5: "Next zone", 6: "Prev zone", 7: "Scan",
            11: "Key lock", 13: "Home zone", 14: "Copy to VFO", 15: "Dual watch", 16: "A/B", 17: "VFO/Channel",
-           19: "TG name / number", 20: "Lock out TG", 21: "Hold TG"}
+           19: "TG name / number", 20: "Lock out TG", 21: "Hold TG",
+           22: "Night mode", 23: "Scan: list / zone", 24: "Bright / Dark mode",
+           25: "Quick jump 1", 26: "Quick jump 2", 27: "Quick jump 3", 28: "Quick jump 4"}
+KEY_BOOT = 0x8101        # Open25 (dev53): the boot picture (boot_picture.py), kept in the second block
+KEY_JUMPS = 0x8100       # Open25 (dev53): 4 x (zone index + 1, position in the zone + 1); 0 0 not set
 KEY_PRESS_ONLY = {2}        # Monitor needs the key held: a press only
 KEY_NOT_HOME = {2}          # ... and never on an arrow key
 ROOM = SECTOR - HDR
 K_SYS, K_ENT, K_SEC, K_TAG = 0x0100, 0x0200, 0x0300, 0x0400
 ENTRY_KEYS = 256
+T3_TABLE_MAX = 64     # RADIO_T3_CHANS (channels per Tier III system the radio takes)
+T3_CTRL_MAX = 4       # control channels among them it hunts
 
 KIND_NAMES = {2: "P25 conv", 3: "P25 trunk", 4: "NXDN", 1: "DMR trunk"}
 SYS_TYPES = {1: "DMR Tier III", 2: "NXDN", 3: "P25 trunked", 4: "P25"}
@@ -717,7 +723,30 @@ class Codeplug:
                 return z
         raise CodeplugError("all 68 zones are in use")
 
-    # ── editing existing zones and channels (console editor, dev44rw) ──
+    # ── other settings-area keys ──
+    def kv_get(self, key):
+        return next((bytes(v) for k, v in self.other if k == key), None)
+
+    def kv_set(self, key, value):
+        self.other = [(k, v) for k, v in self.other if k != key] + ([(key, bytes(value))] if value is not None else [])
+        self.dirty = True
+
+    def quick_jumps(self):
+        """Quick jumps 1-4 (dev53 side key functions): [(zone slot, position) or None]"""
+        b = (self.kv_get(KEY_JUMPS) or b"") + bytes(8)
+        return [(b[2 * i] - 1, b[2 * i + 1] - 1) if b[2 * i] and b[2 * i + 1] else None for i in range(4)]
+
+    def set_quick_jump(self, n, zone=None, pos=None):
+        """Quick jump n (0-3) to zone slot zone, position pos in it (0 the first channel); None clears it"""
+        j = self.quick_jumps()
+        j[n] = None if zone is None or pos is None else (int(zone), int(pos))
+        b = bytearray(8)
+        for i, t in enumerate(j):
+            if t:
+                b[2 * i], b[2 * i + 1] = t[0] + 1, t[1] + 1
+        self.kv_set(KEY_JUMPS, bytes(b) if any(b) else None)
+
+    # ── editing existing zones and channels (console editor, dev53) ──
     def zone_rename(self, slot, name):
         """Zone slot renamed (16 characters)"""
         if not any(z == slot for z, _, _ in self.zones()):
@@ -862,6 +891,60 @@ class Codeplug:
     def control_channels(self, n):
         return self._of(n, CLS_CHANNEL, True)
 
+    # ── DMR Tier III channel table (the firmware takes T3_TABLE_MAX of them) ──
+    def t3_table(self, n):
+        """System n's channels in entry order: [(lcn, rx_hz, tx_hz, cc, control)]"""
+        out = []
+        for e in self._of(n, CLS_CHANNEL):
+            b = bytes(e.body) + bytes(max(0, 11 - len(e.body)))
+            lcn, rx, tx = struct.unpack_from("<HII", b, 0)
+            out.append((lcn, rx, tx, b[10], bool(e.is_control)))
+        return out
+
+    def set_t3_table(self, n, rows, clear_fixed=True):
+        """System n's channels replaced by rows [(lcn, rx_hz, control)]: control channels first (the radio hunts the
+        first T3_CTRL_MAX), then the rest; one row per LCN (the first kept). Listen only: TX Hz = RX Hz, color code the
+        system's. clear_fixed: the block's fixed plan off (base 0), so a grant goes only where the table says.
+        Returns (rows written, LCNs dropped as duplicates, rows past the firmware's table)"""
+        s = self.systems[n]
+        if s.type != KIND_DMR_TRUNK:
+            raise CodeplugError("not a DMR trunked system")
+        # The system's control channels so far: a row on one of their frequencies is one too; with no control channel
+        # in the rows at all, they stay as they were (an LCN-less control channel is only hunted, never looked up)
+        old_cc = [(t[0], t[1]) for t in self.t3_table(n) if t[4]]
+        cc_hz = {hz for _, hz in old_cc}
+        rows = [(lcn, hz, ctrl or hz in cc_hz) for lcn, hz, ctrl in rows]
+        if not any(r[2] for r in rows):
+            rows = [(lcn, hz, True) for lcn, hz in old_cc] + rows
+        # Stable: controls first, then numbered channels, then LCN-less frequencies (dev53's probe tries those: the
+        # first cut when the table is full). One row per LCN, and one LCN-less row per frequency
+        seen, seen_hz, dup, ordered = set(), set(), [], []
+        for lcn, hz, ctrl in sorted(rows, key=lambda r: (not r[2], r[0] == 0)):
+            if lcn and lcn in seen:
+                dup.append(lcn)
+                continue
+            if not lcn and hz in seen_hz:
+                continue
+            if lcn:
+                seen.add(lcn)
+            else:
+                seen_hz.add(hz)
+            ordered.append((lcn, hz, ctrl))
+        if not any(c for _, _, c in ordered):
+            raise CodeplugError("the table has no control channel: mark at least one (c after its frequency)")
+        cut = ordered[T3_TABLE_MAX:]
+        ordered = ordered[:T3_TABLE_MAX]
+        others = sum(1 for e in self.entries if e.sys != n)
+        if others + len(ordered) > ENTRY_KEYS:
+            raise CodeplugError(f"{others + len(ordered)} system entries: the format has {ENTRY_KEYS}")
+        self.replace(n, CLS_CHANNEL, [Entry.t3_channel(n, hz, hz, lcn, 0xFF, ctrl) for lcn, hz, ctrl in ordered])
+        if clear_fixed:
+            b = bytearray(s.raw_block) + bytes(max(0, 23 - len(s.raw_block)))
+            b[8:12] = bytes(4)
+            s.raw_block = bytes(b)
+        self.dirty = True
+        return len(ordered), dup, len(cut)
+
     def sites(self, n):
         return self._of(n, CLS_SITE)
 
@@ -881,18 +964,20 @@ class Codeplug:
         """(first block keys, second block keys) as save() writes them"""
         rest = [(K_SYS + n, s.encode()) for n, s in sorted(self.systems.items())]
         rest += [(K_TAG + n - 1, bytes(t)) for n, t in sorted(self.tags.items())]
-        rest += list(self.other)
+        rest += [kv for kv in self.other if kv[0] != KEY_BOOT]
         rest.sort(key=lambda kv: kv[0])
         ents = sorted(self.entries, key=lambda e: e.sys)       # each system's order kept (a stable sort)
         if len(ents) > ENTRY_KEYS:
             raise CodeplugError(f"{len(ents)} system entries: the format has {ENTRY_KEYS} keys for them")
         moved = [(K_ENT + i, e.encode()) for i, e in enumerate(ents)]
+        boot = [kv for kv in self.other if kv[0] == KEY_BOOT]
         second = []
         for kv in moved:
-            if kv_size(second) + 4 + len(kv[1]) <= ROOM:
+            if kv_size(second) + kv_size(boot) + 4 + len(kv[1]) <= ROOM:
                 second.append(kv)
             else:
                 rest.append(kv)
+        second += boot
         if kv_size(rest) > ROOM:
             raise CodeplugError(f"the settings need {kv_size(rest) + kv_size(second)} bytes; the two blocks hold "
                                 f"{2 * ROOM}")

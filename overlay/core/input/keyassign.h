@@ -43,6 +43,11 @@ typedef enum {
 	KEYFN_TALK_LABEL,	// Home's talk line: the talkgroup's name or its number first (CONFIG_DMR)
 	KEYFN_TG_LOCKOUT,	// Open25 (dev25): lock out the trunked call's talk group, or let it back in (CONFIG_P25_TRUNK)
 	KEYFN_TG_HOLD,		// Open25 (dev25): hold on the trunked call's talk group, or release it (CONFIG_P25_TRUNK)
+	KEYFN_NIGHT,		// W2WFP night mode on / off (w2wfp.md 15)
+	KEYFN_SCAN_MODE,	// W2WFP: scan the zone's list or its own channels (w2wfp.md 19)
+	KEYFN_BRIGHT_DARK,	// W2WFP: Bright mode / Dark mode (w2wfp.md 30, CONFIG_W2_STYLES)
+	// Open25 (dev46rw): go to quick jump 1-4's zone and channel (CODEPLUG_KEY_O25_JUMPS, set in the codeplug editor)
+	KEYFN_JUMP_1, KEYFN_JUMP_2, KEYFN_JUMP_3, KEYFN_JUMP_4,
 	KEYFN_COUNT
 } keyfn_t;
 

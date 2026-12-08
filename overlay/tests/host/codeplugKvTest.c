@@ -667,6 +667,34 @@ static void test_continuation(void)
 	}
 }
 
+// W2WFP scan lists (docs/spec/w2wfp.md 18.2): a long value read from an offset (codeplug_kv_get_at), among other keys
+// as the editor writes them, the zone map's byte for a zone, and a byte past the value's end
+static void test_get_at(void)
+{
+	fresh();
+	uint8_t d[256], v[40];
+	uint16_t n = 0;
+	uint8_t delay[2] = { 100, 0 }, zmap[3] = { 0, 2, 0 }, list[17 + 2 + 6] = { 3 };
+	list[16] = 2;
+	list[17] = 'L';
+	list[18] = '1';
+	list[19] = 5;
+	list[21] = 2;
+	list[23] = 7;
+	n = (uint16_t)(n + entry(&d[n], 0x8001, delay, sizeof delay));
+	n = (uint16_t)(n + entry(&d[n], 0x8012, list, sizeof list));
+	n = (uint16_t)(n + entry(&d[n], 0x8022, zmap, sizeof zmap));
+	raw_area(d, n, CODEPLUG_KV_VERSION, CODEPLUG_KV_HDR, false);
+	codeplug_init();
+	CHECK(codeplug_kv_get_at(0x8022, 1, v, 1) == 2 && v[0] == 2);	// zone 1's list: 2 bytes from there
+	v[0] = 0xEE;
+	CHECK(codeplug_kv_get_at(0x8022, 0, v, 1) == 3 && v[0] == 0);
+	CHECK(codeplug_kv_get_at(0x8022, 5, v, 1) == 0);		// past the end: nothing, not absent
+	CHECK(codeplug_kv_get_at(0x8012, 19, v, sizeof v) == 6 && v[0] == 5 && v[2] == 2 && v[4] == 7);
+	CHECK(codeplug_kv_get(0x8012, v, sizeof v) == (int)sizeof list && v[16] == 2);
+	CHECK(codeplug_kv_get_at(0x8013, 0, v, 1) == -1);
+}
+
 int main(void)
 {
 	test_blank();
@@ -679,6 +707,7 @@ int main(void)
 	test_batch();
 	test_remove();
 	test_walk();
+	test_get_at();
 	test_keep();
 	test_scalar();
 	test_head();

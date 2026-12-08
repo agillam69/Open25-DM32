@@ -16,6 +16,9 @@
 #include "i18n.h"
 #include "radio/radio.h"
 #include "codeplug/zone_edit.h"
+#if CONFIG_SATELLITE_TLE
+#include "satellite/store.h"
+#endif
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #endif
@@ -142,6 +145,17 @@ bool ui_svc_save_talk_target(uint32_t id, bool private_call);
 // --- Scan (radio-features). Whether a scan runs is radio_view_t.scan ---
 bool ui_svc_scan(bool on);			// on: the zone (in the VFO: the band); off: stop where it is
 bool ui_svc_scan_skip(void);			// nuisance delete of the channel that stopped the scan
+// The strip's name for the scan list the scan follows (w2wfp.md 18.6), "" for none: the radio view carries the list's
+// number only, so the name is read from the codeplug here, once per list, rather than copied into every view
+const char *ui_svc_scan_list_name(uint8_t list);
+// W2WFP (w2wfp.md 19): the next scan scans the zone's own channels (zone_only) or the list the codeplug gives the zone;
+// the list zone index names (0: its own channels); and the scan display, 0 static (the start channel), 1 each channel
+void ui_svc_scan_zone_only(bool zone_only);
+uint8_t ui_svc_zone_scan_list(uint16_t zone);
+uint8_t ui_svc_w2_scan_show(void);
+// W2WFP Auto timeslot (w2wfp.md 39): the radio view's last learned slot (radio_dmr_view_t.ts_learn_*), every tick; a new
+// one is kept in the codeplug
+void ui_svc_w2_ts_learned(uint8_t seq, uint16_t ch, uint8_t ts);
 // Dual watch (docs/ux/dual-watch.md): two channels, each a channel of any zone or the VFO. ref[sel] is the selected
 // one: PTT transmits on it (and the watch goes on after), keys and quick settings act on it. NULL refs stop the
 // watch on the selected one. False: the radio can't watch this pair (today's radio core: two channels of one zone)
@@ -178,6 +192,8 @@ bool ui_svc_roam(uint8_t cmd);			// radio_roam_cmd_t: zone on / off, roam now, l
 // system is set up
 int ui_svc_t3_channel(uint16_t num, const channel_t *ch, bool *usable);
 bool ui_svc_t3_name(uint8_t n, char *name);	// system n's name (CODEPLUG_NAME_LEN + 1); false: no such system
+void ui_svc_t3_cancel(void);
+void ui_svc_t3_reject(void);
 void ui_svc_t3_poll(uint32_t id);	// poll an MS for its short data (radio_req_t3_poll)
 // CONFIG_DMR_TRUNK_GW (else no-ops): the digits ("0-9*#", up to 16) the next call through a dialing gateway sends,
 // and whether src is a dialing gateway on the system in use (false: no, or not this build); out: the caller's number
@@ -220,6 +236,7 @@ void ui_svc_msg_read(uint16_t i);		// mark read
 bool ui_svc_msg_delete(uint16_t i);
 // Queue a text message; the result comes back as a ui_notify() event
 bool ui_svc_msg_send(uint32_t dst, bool group, const char *text);
+bool ui_svc_msg_reply(uint16_t i, const char *text);
 bool ui_svc_radio_check(uint32_t id);
 bool ui_svc_call_alert(uint32_t id);
 // ARS registration with the presence server (Settings > Connections > Data services), as dmrArsState_t
@@ -238,8 +255,36 @@ typedef struct {
 	uint16_t hdop10;	// horizontal dilution x 10, 0xFFFF unknown
 	uint16_t speed_kmh, course;	// 0xFFFF unknown
 	uint32_t utc_hms;	// hhmmss, 0xFFFFFFFF unknown
+	uint32_t date;		// ddmmyy, 0 unknown (the clock's daylight saving, w2wfp.md 42)
 } ui_position_t;
 bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off)
+#if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
+bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
+#endif
+#if CONFIG_SATELLITE_TLE
+uint8_t ui_svc_satellite_count(void);
+bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record);
+bool ui_svc_satellite_summary(uint8_t index, satellite_record_brief_t *summary);
+uint32_t ui_svc_satellite_generation(void);
+bool ui_svc_satellite_tle_age(uint32_t epoch, uint16_t *age_days);
+uint8_t ui_svc_satellite_selected(void);
+bool ui_svc_satellite_select(uint8_t index);
+bool ui_svc_satellite_track(bool enabled, uint8_t index);
+void ui_svc_satellite_arm(void);
+bool ui_svc_satellite_scan(bool enabled);
+void ui_svc_satellite_poll(void);
+void ui_svc_satellite_scan_state(uint8_t *status, uint8_t *completed, uint8_t *total, uint8_t *passes);
+bool ui_svc_satellite_pass(uint8_t rank, radio_satellite_pass_t *pass);
+bool ui_svc_satellite_pass_summary(uint8_t record_index, satellite_record_brief_t *summary);
+bool ui_svc_satellite_oldest_tle_epoch(uint32_t *epoch);
+bool ui_svc_satellite_view(radio_satellite_view_t *view);
+bool ui_svc_satellite_path(satellite_path_view_t *path);
+bool ui_svc_satellite_replace(uint8_t index, const satellite_tle_lines_t *lines);
+bool ui_svc_satellite_update_busy(void);
+#endif
+// The radio's GPS for the status strip: none, or one with Settings > Location > GPS off or on, however it was set
+enum { UI_GPS_POWER_NONE, UI_GPS_POWER_OFF, UI_GPS_POWER_ON };
+uint8_t ui_svc_gps_power(void);
 // One satellite for the GPS screen's sky plot and signal bars
 enum { UI_GNSS_GPS, UI_GNSS_GLONASS, UI_GNSS_GALILEO, UI_GNSS_BEIDOU, UI_GNSS_QZSS, UI_GNSS_COUNT };
 typedef struct {
@@ -434,6 +479,21 @@ typedef enum {
 	// One step of a chain, set whole (its frequency and length in one write of the settings area): the value is
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
+	// W2WFP (docs/spec/w2wfp.md 4): Home's layout, 0 standard, 1 simple (the zone, the channel name large; no talk line or
+	// chips). From the codeplug's settings area only (CODEPLUG_KEY_W2_HOME), kept in RAM
+	UI_SET_W2_HOME,
+	UI_SET_W2_TG,	// W2WFP: simple mode's talkgroups: 0 number and name, 1 number, 2 name (CODEPLUG_KEY_W2_TG_SHOW)
+	// W2WFP (w2wfp.md 30): the display style, UI_W2_STYLE_* (CODEPLUG_KEY_W2_STYLE), and the clock's hours from UTC
+	// (CODEPLUG_KEY_W2_UTC_OFF); from the codeplug only, kept in RAM. CONFIG_W2_STYLES
+#if CONFIG_W2_STYLES
+	UI_SET_W2_STYLE,
+	UI_SET_W2_UTC_OFF,
+#endif
+	// W2WFP audio (Settings > Audio, w2wfp.md 36; settings_t.w2_audio; after the ids the
+	// numbered tests name): Mic sensitivity MIC_SENS_*, Receive
+	// sensitivity RX_SENS_*, the speaker's and the microphone's EQ styles VOICE_EQ_* (radio/voice_audio.h)
+	UI_SET_W2_MIC_SENS, UI_SET_W2_RX_SENS, UI_SET_W2_EQ_RX, UI_SET_W2_EQ_TX,
+	UI_SET_O25_TONE_STYLE,	// Open25 (dev45rw): radio/beep_style.h BEEP_STYLE_* (Settings > Sound)
 	UI_SET_COUNT
 } ui_setting_t;
 
@@ -508,6 +568,26 @@ void ui_svc_poll(void);
 // Every UI pass: the side key assignment follows a codeplug a CPS wrote, and a change made in Settings goes to the
 // codeplug (CONFIG_KEY_ASSIGN)
 void ui_svc_keys_poll(void);
+// W2WFP (docs/spec/w2wfp.md 3, 4): true once after a codeplug set Up/Down on Home, the auto lock or Home's layout: the
+// UI applies them again (ui_apply_setting)
+bool ui_svc_w2_take(void);
+// W2WFP (w2wfp.md 5): the start screen from the codeplug's settings area (CODEPLUG_KEY_W2_SPLASH): 0 RadioFoundry's,
+// 1 the owner's. Read once at start, before the splash
+uint8_t ui_svc_w2_splash(void);
+// W2WFP night mode (w2wfp.md 15), from the codeplug's settings area: its hue for gfx_night (1 red, 2 green) and its
+// backlight percent
+uint8_t ui_svc_w2_night_color(void);
+uint8_t ui_svc_w2_night_level(void);
+#if CONFIG_W2_STYLES
+// W2WFP display styles' extras (CODEPLUG_KEY_W2_STYLE_EXTRA, w2wfp.md 30): bit 0 Modern's LAST line at idle, bit 1 its
+// protocol line, bit 2 Tactical simple mode's LAST line
+uint8_t ui_svc_w2_style_extras(void);
+// W2WFP contact colors (w2wfp.md 38): the color (1-15) the codeplug gives this ID as a talkgroup (group) or a radio, 0
+// none. From a table read when the codeplug lands: cheap enough for every frame
+uint8_t ui_svc_w2_color(uint32_t id, bool group);
+#endif
+// W2WFP (w2wfp.md 4): channel n hides the talkgroup in simple mode's call area (CODEPLUG_KEY_W2_HIDE_TG)
+bool ui_svc_w2_hide_tg(uint16_t channel);
 // A home key's event (ACT_HOME_KEY_n, board.home_keys): the action it does now, its function on Home (home true) or
 // the key's own action elsewhere; ACT_NONE for nothing. Any other action comes back as it is (CONFIG_KEY_ASSIGN)
 uint8_t ui_svc_home_key(uint8_t action, uint8_t gesture, bool home);

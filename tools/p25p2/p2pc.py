@@ -3,7 +3,7 @@
 """P25 Phase 2 on the PC: the radio receives, this decodes (docs/p25-phase2.md 6).
 
 The radio, following a trunked system with CONFIG_P25_PHASE2, demodulates each two-slot (TDMA) voice channel it is
-sent to and hands every slot's 180 dibits to the debug link's Phase 2 slot tap (command 0x26). This reads them over
+sent to and hands every slot's 180 dibits to the debug link's Phase 2 slot tap (command 0x61). This reads them over
 the K1 cable and does the rest: descrambling with the system's WACN / system ID / NAC (the radio reports them),
 DUIDs, the FACCH / SACCH MAC (call start, talker, talk group, encryption, end) and the voice frames.
 
@@ -29,7 +29,7 @@ exec(open(HERE / "p2model.py").read().split("if __name__ == '__main__':")[0], _m
 rs_decode, crc16_op, crc12_check, lfsr_bits = (_model[k] for k in ("rs_decode", "crc16_op", "crc12_check", "lfsr_bits"))
 duid_decode, DUID_POS, acch = _model["duid_decode"], _model["DUID_POS"], _model["acch"]
 
-CMD_P2_TAP = 0x26
+CMD_P2_TAP = 0x61
 TAP_STATUS, TAP_READ, TAP_STOP = 0, 2, 3
 REC = 4 + 1 + 1 + 45
 DUID_NAME = {0: "4V", 3: "SACCH", 4: "LCCH", 6: "2V", 9: "FACCH", 12: "SACCH-u", 13: "LCCH-u", 15: "FACCH-u"}

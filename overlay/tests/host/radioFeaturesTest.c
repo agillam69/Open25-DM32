@@ -11,6 +11,7 @@
 #define board board_as_declared
 #include "board.h"
 #undef board
+#include "radio/voice_audio.h"
 #include "radio/radio_sm.h"
 #include "radio/scan.h"
 #include "radio/beep.h"
@@ -351,11 +352,42 @@ bool codeplug_zone(uint16_t i, zone_t *out)
 }
 static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 } };
 uint32_t codeplug_dmr_id(void) { return 9996543; }
-// The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
+// The settings area holds the Settings > Sound tone keys (one-byte bools, -1 absent; kv_tone_set) and, for the W2WFP scan
+// lists (docs/spec/w2wfp.md 18), four byte-string lists and a zone map
 static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
 static uint8_t kv_serial;
+#define KV_LISTS	4
+#define KV_LIST_MAX	96
+static uint8_t kv_list[KV_LISTS][KV_LIST_MAX];
+static int16_t kv_list_len[KV_LISTS] = { -1, -1, -1, -1 };
+static uint8_t kv_zone_scan[4];	// byte i is zone i's list + 1
+
+// A byte-string key of the fake area: its value and length, or NULL when it isn't there
+static const uint8_t *kv_bytes(uint16_t key, int *len)
+{
+	if (key >= CODEPLUG_KEY_W2_SCANLIST && key < CODEPLUG_KEY_W2_SCANLIST + KV_LISTS) {
+		int i = key - CODEPLUG_KEY_W2_SCANLIST;
+		*len = kv_list_len[i];
+		return *len < 0 ? NULL : kv_list[i];
+	}
+	if (key == CODEPLUG_KEY_W2_ZONE_SCAN) {
+		*len = sizeof kv_zone_scan;
+		return kv_zone_scan;
+	}
+	*len = -1;
+	return NULL;
+}
+
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
+	int len;
+	const uint8_t *v = kv_bytes(key, &len);
+	if (v != NULL) {
+		if (max > 0) {
+			memcpy(buf, v, len < max ? (size_t)len : max);
+		}
+		return len;
+	}
 	if (key < CODEPLUG_KEY_CALL_END_TONE || key > CODEPLUG_KEY_TX_DENY_TONE || kv_tone[key - CODEPLUG_KEY_CALL_END_TONE] < 0) {
 		return -1;
 	}
@@ -363,6 +395,23 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 		*(uint8_t *)buf = (uint8_t)kv_tone[key - CODEPLUG_KEY_CALL_END_TONE];
 	}
 	return 1;
+}
+
+int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
+{
+	int len;
+	const uint8_t *v = kv_bytes(key, &len);
+	if (v == NULL) {
+		return -1;
+	}
+	if (offset > len) {
+		return 0;
+	}
+	uint16_t left = (uint16_t)(len - offset);
+	if (max > 0 && left > 0) {
+		memcpy(buf, v + offset, left < max ? left : max);
+	}
+	return left;
 }
 bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n) { (void)ops; (void)n; return false; }
 static void kv_tone_set(uint16_t key, int16_t v)
@@ -402,6 +451,8 @@ bool codeplug_contact(uint16_t index, contact_t *out)
 	return true;
 }
 bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
+// W2WFP mode-aware contacts walk the list only when a mode is set (w2wfp.md 20): none here
+bool codeplug_contacts_each(codeplug_contact_fn fn, void *ctx) { (void)fn; (void)ctx; return false; }
 bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
 {
 	if (group && id == 9) {
@@ -445,6 +496,8 @@ static void setup_codeplug(void)
 	add(7, "Last", 146580000, RADIO_MODE_FM);
 	chans[7].tot_s = 30;
 	nzones = 1;
+	memset(kv_list_len, 0xFF, sizeof(kv_list_len));	// W2WFP: no scan list (w2wfp.md 18)
+	memset(kv_zone_scan, 0, sizeof(kv_zone_scan));
 	memset(&zone, 0, sizeof(zone));
 	strcpy(zone.name, "Z");
 	zone.count = 7;
@@ -1304,6 +1357,317 @@ static void test_zone_scan(void)
 	req(RREQ_SCAN, RSCAN_ZONE);
 	req(RREQ_CH_STEP, 1);
 	CHECK(sm.view.scan == SCAN_OFF);
+}
+
+// ---- W2WFP: a zone that scans a list (docs/spec/w2wfp.md 18) ----
+
+// List n's value as the editor writes it: the header, the name, then the channels
+static void kv_scanlist(uint8_t n, const uint16_t *nums, uint8_t nch, uint8_t p1kind, uint16_t p1, uint8_t p2kind,
+			uint16_t p2, uint8_t revert, uint16_t dwell, uint16_t dropout, uint16_t lookback,
+			uint16_t lookback2, const char *name)
+{
+	uint8_t *v = kv_list[n];
+	uint8_t len = (uint8_t)strlen(name);
+	v[0] = nch;
+	v[1] = p1kind;
+	v[2] = (uint8_t)p1;
+	v[3] = (uint8_t)(p1 >> 8);
+	v[4] = p2kind;
+	v[5] = (uint8_t)p2;
+	v[6] = (uint8_t)(p2 >> 8);
+	v[7] = revert;
+	v[8] = (uint8_t)dwell;
+	v[9] = (uint8_t)(dwell >> 8);
+	v[10] = (uint8_t)dropout;
+	v[11] = (uint8_t)(dropout >> 8);
+	v[12] = (uint8_t)lookback;
+	v[13] = (uint8_t)(lookback >> 8);
+	v[14] = (uint8_t)lookback2;
+	v[15] = (uint8_t)(lookback2 >> 8);
+	v[16] = len;
+	memcpy(&v[17], name, len);
+	for (uint8_t i = 0; i < nch; i++) {
+		v[17 + len + 2 * i] = (uint8_t)nums[i];
+		v[17 + len + 2 * i + 1] = (uint8_t)(nums[i] >> 8);
+	}
+	kv_list_len[n] = (int16_t)(17 + len + 2 * nch);
+}
+
+// W2WFP (docs/spec/w2wfp.md 19): PTT pauses a zone scan and the scan resumes once the conversation is over; a reply
+// restarts the wait, moving the radio cancels it; and a zone-only scan leaves the zone's list alone
+static void test_w2_scan_resume(void)
+{
+	start();
+	sm.w2_resume_ms = 1000;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.scan_resume == 1 && sm.view.state == RS_TX);
+	run(3000);	// held down: no resume while transmitting
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.scan_resume == 1);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.scan_resume == 1);
+	// a reply inside the wait holds the radio on the channel, and the wait starts again when it ends
+	signal_on(0, sm.view.ch.rx_hz, 40, no_tone);
+	run(1500);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.scan_resume == 1);
+	hw.sig[0].hz = 0;
+	run(600);
+	CHECK(sm.view.scan == SCAN_OFF);
+	run(800);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_resume == 0);
+
+	// a channel step during the wait ends it
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	CHECK(sm.view.scan_resume == 1);
+	req(RREQ_CH_STEP, 1);
+	CHECK(sm.view.scan_resume == 0);
+	run(2000);
+	CHECK(sm.view.scan == SCAN_OFF);
+
+	// off (0 s): PTT ends the scan, as before
+	sm.w2_resume_ms = 0;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	req(RREQ_PTT, 1);
+	req(RREQ_PTT, 0);
+	run(3000);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.scan_resume == 0);
+
+	// zone only: the zone's list is passed over
+	const uint16_t three[] = { 5, 2, 7 };
+	kv_scanlist(0, three, 3, 0, 0, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 0, 0, "County");
+	kv_zone_scan[0] = 1;
+	req2(RREQ_SCAN, RSCAN_ZONE, 1);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_list == 0);
+	req(RREQ_SCAN, RSCAN_STOP);
+	req2(RREQ_SCAN, RSCAN_TOGGLE, 0);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_list == 1);
+	req(RREQ_SCAN, RSCAN_STOP);
+	kv_zone_scan[0] = 0;
+}
+
+static void test_scan_list(void)
+{
+	start();
+	// Ch 5, 2, 7 only: 1, 3 (scan skip), 4 (empty) and 6 (not in the list) are not stops
+	const uint16_t three[] = { 5, 2, 7 };
+	kv_scanlist(0, three, 3, 0, 0, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 3000, 0, "County");
+	kv_zone_scan[0] = 1;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_list == 1);
+	CHECK(sm.scan.list == 1 && sm.scan.list_n == 3 && sm.scan.lookback_ms == 3000);
+	// The list's first entry: the channel the scan started on (1) isn't in the list
+	CHECK(sm.view.channel_number == 5);
+	uint16_t seen[8];
+	int n = 0;
+	seen[n++] = sm.view.channel_number;
+	for (int i = 0; i < 200 && n < 8; i++) {
+		run(25);
+		if (sm.view.channel_number != seen[n - 1]) {
+			seen[n++] = sm.view.channel_number;
+		}
+	}
+	CHECK(n == 8);
+	CHECK(seen[0] == 5 && seen[1] == 2 && seen[2] == 7 && seen[3] == 5 && seen[4] == 2 && seen[5] == 7);
+	// CANCEL: back to the channel the scan started on, and the list's name goes with the scan
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 1 && sm.view.scan_list == 0);
+
+	// The look-back: priority 1 (7, outside the sweep) is checked every 400 ms, and the scan goes back to where it was
+	const uint16_t two[] = { 5, 2 };
+	kv_scanlist(0, two, 2, 1, 7, 0, 0, SCAN_REVERT_PRIORITY, 150, 0, 400, 0, "County");
+	req(RREQ_SCAN, RSCAN_ZONE);
+	bool checked = false;
+	for (int i = 0; i < 120 && !checked; i++) {
+		run(25);
+		checked = sm.view.channel_number == 7 && sm.view.scan_pri == 1 && sm.view.scan_phase == SCAN_PH_LISTEN;
+	}
+	CHECK(checked && sm.scan.pri_check);
+	bool back = false;
+	for (int i = 0; i < 40 && !back; i++) {
+		run(25);
+		back = sm.view.channel_number != 7;
+	}
+	CHECK(back && sm.view.scan_pri == 0 && sm.view.scan == SCAN_ZONE);
+
+	// PTT: the revert channel (priority 1), not the stop the scan is on
+	for (int i = 0; i < 40 && sm.view.channel_number == 7; i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number != 7);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 7 && sm.view.state == RS_TX && hw.tx_hz == 146580000);
+	req(RREQ_PTT, 0);
+	run(200);
+
+	// Selected + Talkback: while it is still searching, the channel the scan started on (7)
+	kv_scanlist(0, three, 3, 0, 0, 0, 0, SCAN_REVERT_SELECTED_TALKBACK, 150, 0, 0, 0, "Talkback");
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_LISTEN);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 7 && sm.view.state == RS_TX && hw.tx_hz == 146580000);
+	req(RREQ_PTT, 0);
+	run(200);
+	// ... and the stop it stopped on when the stop heard a call (talkback)
+	signal_on(0, 145500000, 40, no_tone);	// Other: ch 5
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 200 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 5 && sm.view.state == RS_TX && hw.tx_hz == 145500000);
+	req(RREQ_PTT, 0);
+	hw.sig[0].hz = 0;
+	run(2500);	// the resume delay, then the sweep again
+
+	// A list takes a channel from another zone: the receiver follows it there, and back
+	add(8, "South", 145100000, RADIO_MODE_FM);
+	memset(&zone2, 0, sizeof(zone2));
+	strcpy(zone2.name, "Z2");
+	zone2.count = 1;
+	zone2.channels[0] = 8;
+	nzones = 2;
+	const uint16_t cross[] = { 8, 2 };
+	kv_scanlist(1, cross, 2, 0, 0, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 0, 0, "Cross");
+	kv_zone_scan[0] = 2;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.channel_number == 8 && sm.view.zone_index == 1 && sm.scan.list == 2);
+	for (int i = 0; i < 40 && sm.view.channel_number != 2; i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 2 && sm.view.zone_index == 0);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 5 && sm.view.zone_index == 0);
+	nzones = 1;
+	// No list for the zone: the zone's own channels, as before
+	kv_zone_scan[0] = 0;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_list == 0 && sm.scan.list == 0 && sm.scan.pri[0] == 0);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// A check is a short listen for a carrier, not a stop: with a 500 ms dwell it is over in about 100 ms
+	kv_scanlist(0, two, 2, 1, 7, 0, 0, SCAN_REVERT_SELECTED, 500, 0, 300, 0, "Short");
+	kv_zone_scan[0] = 1;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.scan.lookback_ms == 300 && sm.scan.lookback2_ms == 0);
+	bool checking = false;
+	for (int i = 0; i < 200 && !checking; i++) {
+		run(10);
+		checking = sm.scan.pri_check != 0;
+	}
+	CHECK(checking && sm.view.channel_number == 7);
+	int waited = 0;
+	while (waited < 400 && sm.scan.pri_check) {
+		run(10);
+		waited += 10;
+	}
+	CHECK(sm.scan.pri_check == 0 && waited <= 250);	// well inside the dwell, so not a stop
+
+	// A list that names a priority channel and no look-back: the usual 2000 ms
+	kv_scanlist(2, two, 2, 1, 7, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 0, 0, "Blank");
+	kv_zone_scan[0] = 3;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.scan.lookback_ms == SCAN_LOOKBACK_MS && SCAN_LOOKBACK_MS == 2000);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// Holding a call, Look-back B 0: the priority channel is not checked while the call lasts
+	kv_scanlist(3, two, 2, 1, 7, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 150, 0, "Hold");
+	kv_zone_scan[0] = 4;
+	signal_on(0, 145500000, 40, no_tone);	// Other: ch 5
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 200 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+	for (int i = 0; i < 40; i++) {	// 1000 ms: over six intervals of A
+		run(25);
+		CHECK(sm.view.channel_number == 5 && sm.scan.pri_check == 0);
+	}
+
+	// ... and with a B interval it does look away, and is back on the call when nothing is there
+	kv_scanlist(3, two, 2, 1, 7, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 300, 200, "HoldB");
+	req(RREQ_SCAN, RSCAN_ZONE);
+	for (int i = 0; i < 200 && !(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
+		run(25);
+	}
+	CHECK(sm.view.channel_number == 5 && sm.view.scan_phase == SCAN_PH_HOLD);
+	bool looked = false, came_back = false;
+	for (int i = 0; i < 120 && !(looked && came_back); i++) {
+		run(25);
+		if (sm.view.channel_number == 7) {
+			looked = true;
+		} else if (looked && sm.view.channel_number == 5) {
+			came_back = true;
+		}
+	}
+	// Back on the call it held (the state may be the settle right after the return): the sweep never moved on
+	CHECK(looked && came_back && sm.view.channel_number == 5);
+	hw.sig[0].hz = 0;
+	run(2500);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+
+	// W2WFP: a list entry that no zone holds (ch 8: zone Z2 is gone) is passed over; it ended the scan when the
+	// sweep reached it
+	const uint16_t orphan[] = { 5, 8, 2 };
+	kv_scanlist(0, orphan, 3, 0, 0, 0, 0, SCAN_REVERT_SELECTED, 150, 0, 0, 0, "Orphan");
+	kv_zone_scan[0] = 1;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+	bool on8 = false;
+	int moves = 0;
+	uint16_t last = sm.view.channel_number;
+	for (int i = 0; i < 200 && moves < 4; i++) {
+		run(25);
+		CHECK(sm.view.scan == SCAN_ZONE);
+		on8 = on8 || sm.view.channel_number == 8;
+		if (sm.view.channel_number != last) {
+			last = sm.view.channel_number;
+			moves++;
+		}
+	}
+	CHECK(moves == 4 && !on8 && sm.view.scan == SCAN_ZONE && sm.scan.skipped == 0);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	kv_zone_scan[0] = 0;
+}
+
+// W2WFP (w2wfp.md 36): receive sensitivity on FM. With the squelch set, a carrier under the level's floor doesn't open
+// it; a strong one does; Normal opens on the squelch alone, and an open squelch (0) hears everything
+static void test_rx_sens(void)
+{
+	start();
+	CHECK(sm.view.channel_number == 1 && sm.view.squelch != 0);
+	radio_settings_t r = sm.set;
+	r.rx_sens = RX_SENS_LOCAL;
+	radio_sm_set_settings(&sm, &r, now);
+	CHECK(sm.set.rx_sens == RX_SENS_LOCAL);
+	signal_on(0, 146520000, 30, no_tone);
+	hw.sig[0].dbm = -110;	// quiet enough for the squelch, under Local's floor
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+	hw.sig[0].dbm = -70;
+	run(300);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	hw.sig[0].hz = 0;
+	run(500);
+	CHECK(sm.view.state == RS_IDLE);
+	// Normal: the weak carrier opens the squelch as before
+	r.rx_sens = RX_SENS_NORMAL;
+	radio_sm_set_settings(&sm, &r, now);
+	signal_on(0, 146520000, 30, no_tone);
+	hw.sig[0].dbm = -110;
+	run(300);
+	CHECK(sm.view.state == RS_RX);
+	hw.sig[0].hz = 0;
+	run(500);
+	// An unknown level reads Normal
+	r.rx_sens = 9;
+	radio_sm_set_settings(&sm, &r, now);
+	CHECK(sm.set.rx_sens == RX_SENS_NORMAL);
+	// The digital gate starts open, and no call leaves it so
+	CHECK(voice_audio_gate_open() && !sm.rxs_call);
 }
 
 static void test_scan_ptt_and_modes(void)
@@ -2723,9 +3087,182 @@ static void test_beep_follows_volume(void)
 	run(100);
 	int pcm = beep_peak();
 	CHECK(pcm > 11500 && pcm <= 12900);
+	req(RREQ_VOLUME, RADIO_VOLUME_MAX);
+	run(100);
+	pcm = beep_peak();
+	CHECK(pcm > 11500 && pcm <= 12900);	// no volume_db10: the beep follows the volume to the top
 
 	board.radio = &fake_radio;
 	board.power = &fake_power;
+}
+
+// A beep's peak, with the level the board's volume had while it played (vol_during, -1 if it changed meanwhile) and
+// once it is over (vol_after)
+static int beep_peak_vol(int *vol_during, int *vol_after)
+{
+	req(RREQ_BEEP, BEEP_ERROR);
+	*vol_during = soft_vol;		// before the beep's first block
+	int peak = 0;
+	for (int i = 0; i < 12 && aud.cb != NULL; i++) {
+		aud.cb(mic, spk, NULL);
+		for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
+			int v = spk[k] < 0 ? -spk[k] : spk[k];
+			peak = v > peak ? v : peak;
+		}
+		run(20);
+		if (soft_vol != *vol_during) {
+			*vol_during = -1;
+		}
+	}
+	run(500);	// the own stream stops
+	*vol_after = soft_vol;
+	return peak;
+}
+
+// The HR_C6000 boards' curve (radio_uvf.c): 0..100 % over gain steps -31..+31, the speaker level of each step measured
+static const int16_t t_gain_db10[63] = {
+	-243, -235, -227, -219, -211, -203, -195, -188, -180,
+	-172, -164, -156, -148, -141, -133, -125, -117, -109,
+	-101, -93, -86, -78, -70, -62, -54, -47, -39,
+	-31, -23, -16, -8, 0, 9, 16, 24, 32,
+	40, 48, 55, 62, 70, 78, 86, 93, 101,
+	108, 116, 123, 131, 139, 146, 154, 162, 169,
+	179, 186, 193, 201, 208, 216, 223, 231, 238,
+};
+static int16_t r_volume_db10(uint8_t percent) { return t_gain_db10[(int)percent * 62 / 100]; }
+
+// The level a beep at level should have at percent: softer by the table's gain over the cap step's, at least 1
+static int beep_level_expected(int level, uint8_t percent)
+{
+	int d = r_volume_db10(percent) - r_volume_db10(radio_volume_percent(RADIO_BEEP_VOLUME_STEP));
+	if (d <= 0) {
+		return level;
+	}
+	int v = (int)lround(level * pow(10.0, -d / 200.0));
+	return v < 1 ? 1 : v;
+}
+
+// On a radio whose volume scales the PCM path, beeps stop getting louder above RADIO_BEEP_VOLUME_STEP: each beep's
+// samples are softer by the gain the board's curve (volume_db10) adds over that step's. The board's volume never
+// changes for a beep, so voice never dips, and steps up to the cap play beep_level as before
+static void test_beep_volume_cap(void)
+{
+	CHECK(radio_beep_pcm_level(60, -40, -40) == 60 && radio_beep_pcm_level(60, -100, -40) == 60);
+	CHECK(radio_beep_pcm_level(60, 0, -40) == 38);		// 4 dB down
+	CHECK(radio_beep_pcm_level(100, 160, -40) == 10);	// 20 dB down
+	CHECK(radio_beep_pcm_level(100, -35, -40) == 94);	// 0.5 dB down
+	CHECK(radio_beep_pcm_level(60, 310, -40) == 1);		// 35 dB
+	CHECK(radio_beep_pcm_level(0, 310, -40) == 0);
+	CHECK(radio_beep_pcm_level(255, 0, -40) == 161);	// the top of uint8_t: no overflow on the way
+
+	hal_radio_t pcm_radio = fake_radio;
+	hal_power_t soft_power = fake_power;
+	pcm_radio.volume = r_volume;
+	pcm_radio.volume_pcm = true;
+	pcm_radio.volume_db10 = r_volume_db10;
+	soft_power.volume = p_no_knob;
+	board.radio = &pcm_radio;
+	board.power = &soft_power;
+	audio_mux_reset();
+	start();
+	req(RREQ_ZONE_POS, 6);
+	settings(set_beep_80);
+	CHECK(radio_volume_percent(RADIO_BEEP_VOLUME_STEP) == 44);
+	int during, after;
+	// Steps 1 to the cap: beep_level 80 as it is, the volume left alone
+	for (uint8_t step = 1; step <= RADIO_BEEP_VOLUME_STEP; step++) {
+		req(RREQ_VOLUME, step);
+		run(100);
+		int v = radio_volume_percent(step);
+		int pk = beep_peak_vol(&during, &after);
+		CHECK(during == v && after == v && pk > 11500 && pk <= 12900);
+	}
+	// Above it, every step: the volume still left alone, the beep's peak the table's level (AMP_PER_LEVEL 160)
+	for (uint8_t step = RADIO_BEEP_VOLUME_STEP + 1; step <= RADIO_VOLUME_MAX; step++) {
+		req(RREQ_VOLUME, step);
+		run(100);
+		int v = radio_volume_percent(step);
+		int lv = beep_level_expected(80, (uint8_t)v);
+		CHECK(lv < 80);
+		int pk = beep_peak_vol(&during, &after);
+		CHECK(during == v && after == v);
+		CHECK(pk > lv * 160 * 9 / 10 && pk <= lv * 160 + 20);
+	}
+	// The top step against the cap step: 26.9 dB, level 80 -> 4
+	CHECK(beep_level_expected(80, 100) == 4);
+	// Volume 0 stays 0: no beep, nothing sent
+	req(RREQ_VOLUME, 0);
+	run(100);
+	beep_peak_vol(&during, &after);
+	CHECK(during == 0 && after == 0);
+
+	board.radio = &fake_radio;
+	board.power = &fake_power;
+}
+
+// rx_open (hal_radio_t): receive audio from a signal, which a board's backlight follows (#544). A beep alone, with no
+// carrier, never sets it; an open FM squelch and a DMR call do, and it clears when they end
+static int rx_open_calls;
+static bool rx_open_on;
+static bool rx_open_audio_at;	// the FM speaker path when rx_open last changed: closed at both edges
+static void r_rx_open(bool on) { rx_open_on = on; rx_open_audio_at = hw.audio; rx_open_calls++; }
+
+static void test_rx_open(void)
+{
+	hal_radio_t open_radio = fake_radio;
+	open_radio.rx_open = r_rx_open;
+	board.radio = &open_radio;
+	rx_open_calls = 0;
+	rx_open_on = true;
+	start();
+	CHECK(rx_open_calls == 1 && !rx_open_on);	// the first state goes to the board
+	// FM, squelch closed: a key beep plays PCM without opening receive audio
+	beep_stats_t b0, b1;
+	beep_get_stats(&b0);
+	req(RREQ_BEEP, BEEP_KEY);
+	bool during = rx_open_on;
+	run(500);
+	beep_get_stats(&b1);
+	CHECK(b1.played > b0.played && !during && !rx_open_on && rx_open_calls == 1);
+	// FM squelch opens: on, a beep over the open audio changes nothing, and it closes with the squelch
+	signal_on(0, 146520000, 30, no_tone);
+	run(100);
+	CHECK(sm.view.state == RS_RX && hw.audio && rx_open_on && rx_open_calls == 2);
+	CHECK(!rx_open_audio_at);	// on before the speaker opens
+	req(RREQ_BEEP, BEEP_KEY);
+	run(500);
+	CHECK(rx_open_on && rx_open_calls == 2);
+	hw.sig[0].hz = 0;
+	run(1000);
+	CHECK(sm.view.state != RS_RX && !hw.audio && !rx_open_on && rx_open_calls == 3);
+	CHECK(!rx_open_audio_at);	// off after the speaker closes
+	// The monitor: on, then off
+	req(RREQ_MONITOR, 1);
+	run(100);
+	CHECK(rx_open_on);
+	req(RREQ_MONITOR, 0);
+	run(100);
+	CHECK(!rx_open_on);
+	// Transmitting is the board's own (tx()), not receive audio
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX && !rx_open_on);
+	req(RREQ_PTT, 0);
+	run(500);
+	CHECK(!rx_open_on);
+	// DMR: a call plays, then ends
+	signal_on(0, 438500000, 30, no_tone);
+	req(RREQ_ZONE_POS, 5);
+	run(100);
+	CHECK(!rx_open_on);
+	hear_call(9, 1, 1, false);
+	CHECK(sm.view.dmr.state == RDMR_RX && rx_open_on);
+	hear_call(9, 1, 0, true);
+	run(1000);
+	CHECK(sm.view.dmr.state == RDMR_IDLE && !rx_open_on);
+	hw.sig[0].hz = 0;
+
+	board.radio = &fake_radio;
 }
 
 static void set_bcl_carrier(radio_settings_t *s) { s->bcl = RADIO_BCL_CARRIER; }
@@ -4624,6 +5161,8 @@ int main(void)
 	test_beep_custom();
 	test_vibe_module();
 	test_zone_scan();
+	test_scan_list();
+	test_w2_scan_resume();
 	test_scan_ptt_and_modes();
 	test_vfo_scan();
 	test_mixed_scan();
@@ -4641,8 +5180,10 @@ int main(void)
 #endif
 	test_tot_and_beeps();
 	test_beep_follows_volume();
+	test_beep_volume_cap();
 	test_bcl_inhibit();
 	test_dmr_busy_quiet();
+	test_rx_open();
 	test_tx_limit();
 	test_roger_burst();
 	test_burst_key();
@@ -4671,6 +5212,7 @@ int main(void)
 	test_tone_keys();
 	test_dmr_short_press_wake();
 	test_vibrate();
+	test_rx_sens();
 	test_host_audio();
 	printf("# radioFeaturesTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

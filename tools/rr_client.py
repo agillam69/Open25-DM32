@@ -10,6 +10,7 @@ What it fetches (on request, one system at a time): a trunked system's details, 
 groups with their categories. They are saved as the same CSV files RadioReference's own exports are
 (data/trs_tg_<sid>.csv, data/trs_sites_<sid>.csv), for the user's own radio and console only.
 """
+import re
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -224,3 +225,81 @@ def save_csv(path, rows, fields):
 
 TG_FIELDS = ["Decimal", "Hex", "Alpha Tag", "Mode", "Description", "Tag", "Category"]
 SITE_FIELDS = ["RFSS", "Site Dec", "Description", "County Name", "Lat", "Lon", "Frequencies"]
+
+
+# ── DMR trunked systems (Capacity Max, Tier III): the LCN table ──
+# A Capacity Max grant names a logical channel number with no frequency rule behind it, so the radio needs the
+# site's own table: RadioReference's site frequencies carry it (siteFreqs: lcn, freq, use)
+
+DMR_WORDS = ("dmr", "capacity", "tier iii", "tier 3", "connect plus", "hytera xpt")
+
+
+def is_dmr(details):
+    """getTrsDetails names a DMR trunked type (its type, flavor or voice text)"""
+    text = " ".join(str(_first(details, k, default="")) for k in ("sType", "sFlavor", "sVoice", "type", "flavor"))
+    return any(w in text.lower() for w in DMR_WORDS)
+
+
+def lcn_sites(sites):
+    """getTrsSites as [{"id", "label", "chans": [(lcn, hz, control)], "no_lcn"}], RadioReference's order; a channel
+    is a control one when its use flag says so (c, a or d)"""
+    out = []
+    for s in _items(sites):
+        chans, no_lcn = [], 0
+        for f in _items(_first(s, "siteFreqs", "freqs", default=[])):
+            try:
+                hz = int(round(float(_first(f, "freq")) * 1e6))
+            except (TypeError, ValueError):
+                continue
+            try:
+                lcn = int(str(_first(f, "lcn", "LCN", default="")).strip())
+            except ValueError:
+                no_lcn += 1
+                continue
+            if hz <= 0 or not 0 < lcn <= 4094:
+                no_lcn += 1
+                continue
+            ctrl = str(_first(f, "use", default="")).strip().lower() in CONTROL_USES
+            chans.append((lcn, hz, ctrl))
+        sid = str(_first(s, "siteNumber", "siteId", "siteDec", default=len(out) + 1))
+        descr = str(_first(s, "siteDescr", "descr", default="")).strip()
+        out.append({"id": sid, "label": f"{sid} {descr}".strip(), "chans": chans, "no_lcn": no_lcn})
+    return out
+
+
+_MHZ = re.compile(r"^(\d{2,4}\.\d{1,6})([cadCAD]?)$")
+
+
+def parse_lcn_table(text):
+    """A pasted table, one channel a line: its LCN and its frequency in MHz, either order, with c/a/d after the
+    frequency (RadioReference's marks) or the word "control" for a control channel. Separators: spaces, tabs, commas,
+    semicolons, colons, '='. An LCN of '?' (or a frequency alone) is a frequency whose number isn't known: LCN 0, which
+    dev53's probe tries for unmapped grants. Returns ([(lcn, hz, control)], [lines not understood])"""
+    rows, bad = [], []
+    for line in text.splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        toks = [t for t in re.split(r"[\s,;:=]+", line) if t]
+        lcn = hz = None
+        ctrl = odd = False
+        for t in toks:
+            m = _MHZ.match(t)
+            if m and hz is None:
+                hz = int(round(float(m.group(1)) * 1e6))
+                ctrl = ctrl or bool(m.group(2))
+            elif t.isdigit() and lcn is None:
+                lcn = int(t)
+            elif t == "?" and lcn is None:
+                lcn = 0                     # a frequency whose LCN isn't known: dev53's probe finds it
+            elif t.lower() in ("c", "a", "d", "cc", "control", "ctrl", "tscc"):
+                ctrl = True
+            else:
+                odd = True
+        if lcn is None and hz is not None and not odd:
+            lcn = 0                         # a frequency alone (with or without its control mark)
+        if lcn is None or hz is None or not 0 <= lcn <= 4094:
+            bad.append(line)
+            continue
+        rows.append((lcn, hz, ctrl))
+    return rows, bad
