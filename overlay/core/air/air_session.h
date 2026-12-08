@@ -80,10 +80,14 @@ air_tx_state_t air_session_tx_state(const air_session_t *s);
 void air_session_tx_clear(air_session_t *s);
 
 // Inside tx_fill: symbols the provider's queue takes now; queue n dibits from symbol `first` of syms (false, none
-// taken, when they don't fit); the symbols queued but not yet on air (whole chunks); the last symbol is in
+// taken, when they don't fit); the symbols queued but not yet on air (whole chunks); the last symbol is in. Every
+// count is in the mode's symbols, also at a doubled rate (AIR_FIT_RATE_DOUBLED), where the provider sends each twice
 uint16_t air_session_tx_space(const air_session_t *s);
 bool air_session_tx(air_session_t *s, const uint8_t *syms, uint16_t first, uint16_t n);
 uint16_t air_session_tx_queued(const air_session_t *s);
+// What a mode keeps queued before it sends silence for a voice frame not made yet: the provider's lead plus one more
+// chunk, in the mode's symbols at sym_rate (docs/spec/air-interface.md)
+uint16_t air_session_tx_lead(const air_session_t *s, uint16_t sym_rate);
 void air_session_tx_finish(air_session_t *s);
 
 #endif

@@ -24,6 +24,11 @@ please don't send them bug reports about it.
 - **Windows console:** the radio's screen, keys and audio on the PC; every call listed with its talk group and caller;
   recording; and a codeplug editor that can download systems from RadioReference.
 
+**In the source, not in a release yet (dev53):** the firmware now builds on [RadioWorks](https://github.com/w2wfp/radioworks)
+and adds screen styles, scan lists, GPS, air band AM receive, dual watch across zones, 64 channels per DMR trunked system
+(was 8), skipping of steady interference while scanning, a scan activity log, quick jump keys, a boot picture,
+Motorola-style tones and faster menus. The console and editor in the source need it; the released console goes with dev35.
+
 On trunked systems it only receives: registering, affiliating and calling are left out of the firmware. Encrypted calls
 are skipped.
 
@@ -87,7 +92,8 @@ your own radio and don't republish it.
 ## Credits
 
 Built from [Open25-DM32 Classic](https://github.com/tylerwatt12/Open25-DM32) by tylerwatt12 and
-[RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) by The RadioFoundry Authors, with code from mbelib and
+[RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) by The RadioFoundry Authors and (since dev53)
+[RadioWorks](https://github.com/w2wfp/radioworks) by W2WFP, with code from mbelib and
 DSD / DSD-FME, FreeRTOS, newlib, and the Spleen and JetBrains Mono fonts. The console uses Python, Tk, pySerial, NumPy,
 sounddevice and PortAudio. OP25, SDRTrunk and qdmr were references. The logo is Open25-DM32's.
 [CREDITS.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/CREDITS.md) says what came from where,

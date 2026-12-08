@@ -19,13 +19,23 @@ static bool superframe(int16_t lich)
 	return lich >= 0 && (NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF || NXDN_LICH_USC(lich) == NXDN_USC_SACCH_SF_IDLE);
 }
 
-// A conventional channel's frame: RDCH, with the outer-symbol LICH intact.
+// A LICH's symbols are all outer ones (figure 4.5-7)
+static bool lich_clean(const air_frame_t *f);
+
+// A conventional voice channel's frame: RDCH, or RTCH as Kenwood radios and repeaters send it in repeat mode (W2WFP),
+// SACCH (not UDCH)
 static bool lich_ok(const air_frame_t *f, int lich)
+{
+	if (lich < 0 || (NXDN_LICH_RF(lich) != NXDN_RF_RDCH && NXDN_LICH_RF(lich) != NXDN_RF_RTCH) ||
+	    NXDN_LICH_USC(lich) == NXDN_USC_UDCH)
+		return false;
+	return lich_clean(f);
+}
+
+static bool lich_clean(const air_frame_t *f)
 {
 	uint8_t inner = 0;
 
-	if (lich < 0 || NXDN_LICH_RF(lich) != NXDN_RF_RDCH)
-		return false;
 	for (uint8_t i = 0; i < 8; i++) {
 		if (f->soft) {
 			int8_t v = f->soft[NXDN_LICH_SYM + i];
@@ -44,12 +54,29 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	int lich = nxdn_lich_get(f->hard, f->soft);
 	bool ok = lich_ok(f, lich);
 
-	// A readable data/foreign channel is not a lost voice LICH (TS 1-A v2.1, 4.5.3).
-	if (lich >= 0 && NXDN_LICH_RF(lich) != NXDN_RF_RDCH) {
+	// W2WFP: a clean LICH of another channel type (a repeater's or a trunked site's), counted for the screen
+	if (!ok && lich >= 0 && lich_clean(f)) {
+		rx->odd_lich++;
+		rx->odd_val = (int16_t)lich;
+	}
+	// A readable data/foreign channel is not a lost voice LICH (TS 1-A v2.1, 4.5.3) (Open25)
+	if (lich >= 0 && NXDN_LICH_RF(lich) != NXDN_RF_RDCH && NXDN_LICH_RF(lich) != NXDN_RF_RTCH) {
 		rx->last_lich = -1;
 		return 0;
 	}
-	// Preserve timing through a short fade; the call layer must not guess its payload type.
+	if (ok) {
+		// which frame types this channel's traffic uses: the transmit side matches them on a repeater channel
+		uint8_t bit = (uint8_t)(1u << NXDN_LICH_USC(lich));
+		if (NXDN_LICH_RF(lich) == NXDN_RF_RTCH) {
+			rx->rtch_mask |= bit;
+			rx->odd_lich++;		// shown on the screen
+			rx->odd_val = (int16_t)lich;
+		} else {
+			rx->rdch_mask |= bit;
+		}
+	}
+	// A frame whose LICH is lost in a fade, in a call's superframes: its voice is still worth trying; timing is kept
+	// through a short fade, and the call layer must not guess its payload type
 	if (!ok && !(superframe(rx->last_lich) && rx->coasted < COAST_FRAMES))
 		return 0;
 	if (ok && NXDN_LICH_USC(lich) == NXDN_USC_UDCH) {
@@ -62,6 +89,7 @@ static uint16_t rx_head(const air_frame_t *f, void *ctx)
 	rx->cur_errs = (int8_t)nxdn_sacch_get(f->hard, f->soft, &rx->work, rx->cur_sacch);
 	if (rx->cur_errs >= 0 && rx->ran != NXDN_RAN_ANY && NXDN_SR_RAN(rx->cur_sacch[0]) != rx->ran) {
 		rx->ran_rejects++;
+		rx->rej_ran = (uint8_t)NXDN_SR_RAN(rx->cur_sacch[0]);
 		return 0;	// another system on the channel (6.3.2)
 	}
 	if (ok) {
@@ -172,4 +200,8 @@ void nxdn_rx_init(nxdn_rx_t *rx, uint8_t ran, void (*frame)(const nxdn_rx_frame_
 	rx->last_lich = -1;
 	rx->coasted = 0;
 	rx->ran_rejects = 0;
+	rx->rej_ran = 0;
+	rx->odd_lich = 0;
+	rx->odd_val = -1;
+	rx->rtch_mask = rx->rdch_mask = 0;
 }

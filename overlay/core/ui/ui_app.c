@@ -24,6 +24,7 @@
 #include "input/input.h"
 #include "radio/tones.h"
 #include "config.h"
+#include "codeplug/codeplug_kv.h"	// Open25 (dev46rw): the quick jumps
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
 #if CONFIG_HOTSPOT || (CONFIG_USB_NETWORK && CONFIG_HOSTLINK)
 #include "hostlink/hostlink.h"
@@ -147,7 +148,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -157,9 +158,12 @@ static void left(uint8_t from)
 			ui_scr[stack[i].scr]->leave();
 	}
 }
-#define ON_BL_TEST()	(stack[sp].scr == SCR_BL_TEST)
 #else
 #define left(from)	((void)0)
+#endif
+#if CONFIG_BACKLIGHT_TEST
+#define ON_BL_TEST()	(stack[sp].scr == SCR_BL_TEST)
+#else
 #define ON_BL_TEST()	false
 #endif
 
@@ -991,6 +995,31 @@ static void zone_go(uint16_t zi, bool home)
 	ui_toast(msg);
 }
 
+// Open25 (dev46rw): quick jump n (0-3): the zone and the channel the codeplug editor set for it
+// (CODEPLUG_KEY_O25_JUMPS: 4 x (zone + 1, position + 1)). Not set: a toast says where to set it
+// A build without the settings store (the host UI tests): no quick jumps set; the store's own wins in the firmware
+__attribute__((weak)) int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+{
+	(void)key;
+	(void)buf;
+	(void)max;
+	return -1;
+}
+
+static void quick_jump(uint8_t n)
+{
+	static uint8_t j[8];	// not on the task's stack
+	memset(j, 0, sizeof j);
+	int len = codeplug_kv_get(CODEPLUG_KEY_O25_JUMPS, j, sizeof j);
+	uint8_t zi = len >= 2 * n + 2 ? j[2 * n] : 0, pos = len >= 2 * n + 2 ? j[2 * n + 1] : 0;
+	if (zi == 0 || pos == 0 || zi > codeplug_zone_count()) {
+		ui_toast("Quick jump not set: codeplug editor, Side keys");
+		return;
+	}
+	zone_go((uint16_t)(zi - 1u), false);
+	radio_req_zone_pos((uint16_t)(pos - 1u));
+}
+
 static void zone_step(int dir)
 {
 #if CONFIG_DUAL_WATCH
@@ -1046,6 +1075,64 @@ static void vfo_key(void)
 	ui_toast(was ? TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels") : "VFO");
 }
 
+static bool scan_zone_only;	// W2WFP: the next scan, the zone's own channels (w2wfp.md 19)
+
+// W2WFP (w2wfp.md 19): the static scan screen. While a zone scan searches, Home keeps showing the channel the scan
+// started from (its name, zone, frequencies and mode, taken while the radio wasn't scanning), with the strip's scan
+// chip; a stop that holds on a signal shows as it is. With the scan display set to each channel, the view is left alone
+static struct {
+	char name[CODEPLUG_NAME_LEN + 1];
+	char zone[CODEPLUG_NAME_LEN + 1];
+	uint32_t rx_hz, tx_hz;
+	uint8_t mode;
+	bool have;
+} scan_home;
+
+void ui_app_scan_view(radio_view_t *v)
+{
+	// W2WFP (w2wfp.md 24): the repeater released our NXDN call with our ID: say so, as a Kenwood's light does
+	static uint8_t confirm_seen;
+	static bool confirm_primed;
+	if (!confirm_primed) {
+		confirm_primed = true;
+		confirm_seen = v->talk_confirm;
+	} else if (v->talk_confirm != confirm_seen) {
+		// (simple mode shows it on the LED only: the radio doesn't count it there; w2wfp.md 31)
+		static char confirm_text[64];
+		sbuf_t b;
+		confirm_seen = v->talk_confirm;
+		sb_init(&b, confirm_text, sizeof confirm_text);
+		sb_str(&b, TR(NXDN_TOAST_TALK_CONFIRMED, "Repeater confirmed"));
+#if CONFIG_NXDN
+		sb_str(&b, TR(NXDN_TOAST_CONF_TX_RAN, ": TX RAN "));
+		sb_u32(&b, v->nxdn.tx_ran, 1);
+		sb_str(&b, TR(NXDN_TOAST_CONF_RX_RAN, ", RX RAN "));
+		sb_u32(&b, v->nxdn.ran, 1);
+#endif
+		ui_toast(confirm_text);
+	}
+	if (v->scan == 0 && !v->scan_resume) {
+		if (!v->vfo) {
+			memcpy(scan_home.name, v->ch.name, sizeof scan_home.name);
+			memcpy(scan_home.zone, v->zone_name, sizeof scan_home.zone);
+			scan_home.rx_hz = v->ch.rx_hz;
+			scan_home.tx_hz = v->ch.tx_hz;
+			scan_home.mode = v->ch.mode;
+			scan_home.have = true;
+		}
+		return;
+	}
+	// zone scans only (1), while searching: listen (0) or probe (1); hold (2) and resume (3) show the signal's channel
+	if (v->scan != 1 || v->scan_phase > 1 || !scan_home.have || ui_svc_w2_scan_show() != 0) {
+		return;
+	}
+	memcpy(v->ch.name, scan_home.name, sizeof scan_home.name);
+	memcpy(v->zone_name, scan_home.zone, sizeof scan_home.zone);
+	v->ch.rx_hz = scan_home.rx_hz;
+	v->ch.tx_hz = scan_home.tx_hz;
+	v->ch.mode = scan_home.mode;
+}
+
 void ui_scan_toggle(void)
 {
 #if CONFIG_DUAL_WATCH
@@ -1058,8 +1145,36 @@ void ui_scan_toggle(void)
 		return;
 	}
 	ui_st.scanning = on;
-	ui_toast(!on ? TR(SCAN_TOAST_STOPPED, "Scan stopped") : view->vfo ?
-		TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band") : TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
+	if (!on || view->vfo) {
+		ui_toast(!on ? TR(SCAN_TOAST_STOPPED, "Scan stopped") : TR(SCAN_TOAST_SCANNING_BAND, "Scanning the band"));
+		return;
+	}
+	// W2WFP (w2wfp.md 19): what is scanned, by name: the zone's scan list, else the zone
+	static char text[24 + CODEPLUG_NAME_LEN];
+	uint8_t list = scan_zone_only ? 0 : ui_svc_zone_scan_list(view->zone_index);
+	const char *name = list != 0 ? ui_svc_scan_list_name(list) : view->zone_name;
+	if (name[0] == '\0') {
+		ui_toast(TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
+		return;
+	}
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	sb_str(&b, TR(W2_SCAN_TOAST_SCANNING, "Scanning "));
+	sb_str(&b, name);
+	ui_toast(text);
+}
+
+// W2WFP (w2wfp.md 19): the scan key function that picks what the next scan covers. A scan running starts again with it
+static void scan_mode_key(void)
+{
+	scan_zone_only = !scan_zone_only;
+	ui_svc_scan_zone_only(scan_zone_only);
+	if (ui_st.scanning && !view->vfo) {
+		ui_svc_scan(false);
+		ui_svc_scan(true);
+	}
+	ui_toast(scan_zone_only ? TR(W2_SCAN_TOAST_ZONE_ONLY, "Scan: the zone's channels") :
+		TR(W2_SCAN_TOAST_LIST, "Scan: the zone's scan list"));
 }
 
 #if CONFIG_DMR
@@ -1679,6 +1794,22 @@ bool ui_volume_key(const input_event_t *ev)
 	return false;
 }
 
+#if CONFIG_DMR_TRUNK
+void ui_incoming_call_draw(void)
+{
+	static char name[CODEPLUG_NAME_LEN + 1];
+	(void)ui_contact_name(view->t3.ring_src, false, name);
+	ui_draw_incoming_call(view, &ui_st, name);
+}
+
+bool ui_incoming_call_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS)
+		ui_svc_t3_reject();
+	return true;
+}
+#endif
+
 void ui_emergency_draw(void)
 {
 	ui_draw_emergency(view, &ui_st, emerg_id, emerg_name);
@@ -1908,7 +2039,10 @@ void ui_app_init(void)
 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
-					  UI_SET_KNOB_WHEN_LOCKED,
+					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_W2_HOME, UI_SET_W2_TG,
+#if CONFIG_W2_STYLES
+					  UI_SET_W2_STYLE, UI_SET_W2_UTC_OFF,
+#endif
 #if CONFIG_DUAL_WATCH
 					  UI_SET_DUAL_TALK_BACK,
 #endif
@@ -1934,7 +2068,8 @@ void ui_app_init(void)
 	dirty = true;
 }
 
-uint8_t ui_app_brightness(void) { return ui_st.brightness; }
+// W2WFP: night mode has its own, dimmer level (w2wfp.md 15)
+uint8_t ui_app_brightness(void) { return ui_st.night ? ui_svc_w2_night_level() : ui_st.brightness; }
 
 #if CONFIG_BACKLIGHT_TEST
 // The backlight tests hold the light: the UI task's dim and off times and key wake-ups leave it alone while held
@@ -1974,6 +2109,15 @@ void ui_apply_setting(uint8_t id, int32_t v)
 	case UI_SET_BRIGHTNESS: ui_st.brightness = (uint8_t)(v >= 10 && v <= 100 ? v : 100); break;
 	case UI_SET_HINTS: ui_st.hints = v != 0; break;
 	case UI_SET_LARGE_TEXT: ui_st.large_text = v != 0; break;
+	case UI_SET_W2_HOME: ui_st.w2_home = v != 0; break;
+	case UI_SET_W2_TG: ui_st.w2_tg = (uint8_t)(v >= 0 && v <= 2 ? v : 0); break;
+#if CONFIG_W2_STYLES
+	case UI_SET_W2_STYLE:
+		ui_st.w2_style = (uint8_t)(v >= 0 && v < UI_W2_STYLE_COUNT ? v : 0);
+		ui_style_set(ui_st.w2_style);	// the menus follow (w2wfp.md 33)
+		break;
+	case UI_SET_W2_UTC_OFF: ui_st.w2_utc_off = (int8_t)(v >= -12 && v <= 14 ? v : 0); break;
+#endif
 	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
 	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
 	case UI_SET_HEAR_ALL_DEFAULT:
@@ -2020,6 +2164,12 @@ void ui_apply_setting(uint8_t id, int32_t v)
 		return;
 	}
 	dirty = true;
+}
+
+bool ui_app_key_while_dark(const input_event_t *ev)
+{
+	// PTT and Monitor are live keys; Emergency sends only its long press, so a dark screen must not eat it
+	return ev->action == ACT_PTT || ev->action == ACT_MONITOR || ev->action == ACT_EMERGENCY;
 }
 
 static bool emergency_key(const input_event_t *ev)
@@ -2113,6 +2263,28 @@ void ui_app_key(const input_event_t *ev)
 		ui_svc_beep(UI_BEEP_KEY);
 	if (emergency_key(ev))
 		return;
+	if (ev->action == ACT_SCAN_MODE && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG) && !ui_st.locked) {
+		scan_mode_key();
+		return;
+	}
+#if CONFIG_W2_STYLES
+	// W2WFP Bright mode / Dark mode (w2wfp.md 30): the light and dark themes, kept in the settings record so the choice
+	// outlives a power cycle; from high contrast or night red it goes to Dark mode. Works locked, as night mode does
+	if (ev->action == ACT_BRIGHT_DARK && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		uint8_t t = ui_theme_get() == UI_THEME_DARK ? UI_THEME_LIGHT : UI_THEME_DARK;
+		(void)ui_svc_setting_set(UI_SET_THEME, t);
+		ui_apply_setting(UI_SET_THEME, t);
+		ui_toast(t == UI_THEME_LIGHT ? TR(W2_TOAST_BRIGHT_MODE, "Bright mode") : TR(W2_TOAST_DARK_MODE, "Dark mode"));
+		return;
+	}
+#endif
+	// W2WFP night mode (w2wfp.md 15): works with the keys locked, so the radio can go dark in a holster
+	if (ev->action == ACT_NIGHT && (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG)) {
+		ui_st.night = !ui_st.night;
+		gfx_night(ui_st.night ? ui_svc_w2_night_color() : 0);
+		ui_toast(ui_st.night ? TR(W2_TOAST_NIGHT_ON, "Night mode on") : TR(W2_TOAST_NIGHT_OFF, "Night mode off"));
+		return;
+	}
 	// Key lock: only long QUICK (and PTT, MONITOR, emergency) get through
 	// Long * locks only from Home (principles 3): in a menu it would lock the keys mid-task, and in text entry a slow *
 	// is a delete. It unlocks from anywhere (auto lock can lock with a menu open)
@@ -2140,6 +2312,12 @@ void ui_app_key(const input_event_t *ev)
 #if CONFIG_HOTSPOT
 	if (in_hotspot()) {
 		hotspot_key(ev);
+		return;
+	}
+#endif
+#if CONFIG_DMR_TRUNK
+	if (stack[sp].scr == SCR_INCOMING_CALL) {
+		(void)ui_scr[SCR_INCOMING_CALL]->key(ev);
 		return;
 	}
 #endif
@@ -2237,6 +2415,12 @@ void ui_app_key(const input_event_t *ev)
 #endif
 			zone_go(0, true);
 			return;
+		case ACT_JUMP_1:
+		case ACT_JUMP_2:
+		case ACT_JUMP_3:
+		case ACT_JUMP_4:
+			quick_jump((uint8_t)(ev->action - ACT_JUMP_1));
+			return;
 		default:
 			break;
 		}
@@ -2269,6 +2453,12 @@ void ui_app_key(const input_event_t *ev)
 		banner_open();
 		return;
 	}
+#if CONFIG_DMR_TRUNK
+	if (!typing && view->t3.alerting && ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+		ui_svc_t3_cancel();
+		return;
+	}
+#endif
 	// A banner that waits for the user is over every screen, not just Home: BACK hides it first, wherever it is
 	if (!typing && ui_st.banner.kind != UI_BANNER_NONE && ui_st.banner.hold && ev->action == ACT_BACK &&
 			ev->gesture == GESTURE_PRESS) {
@@ -2431,13 +2621,37 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #endif
 	ui_svc_poll();
 	ui_svc_keys_poll();
+#if CONFIG_DMR
+	ui_svc_w2_ts_learned(v->dmr.ts_learn_seq, v->dmr.ts_learn_ch, v->dmr.ts_learn_ts);	// W2WFP Auto timeslot
+#endif
+	if (ui_svc_w2_take()) {		// W2WFP: a codeplug set them (ui_svc_storage.c w2_ui_keys)
+		static const uint8_t w2_ids[] = { UI_SET_UPDOWN_HOME, UI_SET_AUTO_LOCK_S, UI_SET_W2_HOME, UI_SET_W2_TG,
+						  UI_SET_PTT_LOCKED,
+#if CONFIG_W2_STYLES
+						  UI_SET_W2_STYLE, UI_SET_W2_UTC_OFF, UI_SET_THEME,
+#endif
+		};
+		for (uint8_t i = 0; i < sizeof w2_ids; i++)
+			ui_apply_setting(w2_ids[i], ui_svc_setting_get(w2_ids[i]));
+	}
 #if CONFIG_ZONE_EDIT
 	ui_svc_zone_poll();
+#endif
+#if CONFIG_SATELLITE_TLE
+	ui_svc_satellite_poll();
+	ui_satellite_passes_tick();
 #endif
 #if CONFIG_CRASH_SCREEN
 	ui_crash_tick(now_ms);
 #endif
 #if CONFIG_DMR_TRUNK
+	if (stack[sp].scr == SCR_INCOMING_CALL) {
+		if (v->t3.ring_src == 0)
+			ui_pop();
+	} else if (v->t3.ring_src != 0 && stack[sp].scr != SCR_EMERGENCY) {
+		ui_push(SCR_INCOMING_CALL, 0);
+		wake_req = true;
+	}
 	// Back on the trunked system from its fallback channel (dmr-trunking.md 12.5): the radio beeped, the toast names it
 	static uint32_t backs_seen;
 	if (v->t3.backs != backs_seen) {
@@ -2570,7 +2784,25 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 		ui_st.unread = unread;
 		dirty = true;
 	}
-	bool scanning = v->scan != 0 && v->scan != 3;	// 3: dual watch, which Home shows on its own (ui_dual.c)
+#if CONFIG_GPS
+	// The GPS icon, once a second: fitted (a module is detected after start-up), off or on as the position service
+	// was last told (the menu, the debug link), then a fix or not (a fix counts for a minute: position.md)
+	static uint32_t gps_checked;
+	if (now - gps_checked >= 1000u) {
+		gps_checked = now;
+		ui_position_t p;
+		uint8_t pw = ui_svc_gps_power();
+		uint8_t gps = pw == UI_GPS_POWER_NONE ? UI_GPS_NONE : pw == UI_GPS_POWER_OFF ? UI_GPS_OFF :
+			      ui_svc_position(&p) && p.fix ? UI_GPS_FIX : UI_GPS_SEARCH;
+		if (gps != ui_st.gps) {
+			ui_st.gps = gps;
+			dirty = true;
+		}
+	}
+#endif
+	// 3: dual watch, which Home shows on its own (ui_dual.c). W2WFP: a scan PTT paused still counts: it resumes by itself,
+	// and Back or the scan key ends it (w2wfp.md 19)
+	bool scanning = (v->scan != 0 && v->scan != 3) || v->scan_resume;
 #if CONFIG_DUAL_WATCH
 	if (ui_dual_tick(v, now_ms))
 		dirty = true;
@@ -2652,6 +2884,9 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	battery_tick(v);
 	// A banner's countdown ticks; one that waits for the user has none
 	bool fast = v->state == RS_TX || stack[sp].scr == SCR_DIAG || (ui_st.banner.kind != UI_BANNER_NONE && !ui_st.banner.hold);
+#if CONFIG_SUPPORT_INFO
+	fast = fast || (stack[sp].scr == SCR_ABOUT && ui_about_busy());	// each redraw hashes a step of the image
+#endif
 #if CONFIG_HOTSPOT
 	fast = fast || in_hotspot();
 	if (!in_hotspot())
@@ -2733,6 +2968,7 @@ void ui_app_status(ui_app_status_t *s)
 	s->focus = stack[sp].scr == SCR_QUICK ? ui_st.quick_focus : stack[sp].focus;
 	s->count = (d->flags & SF_LIST) && d->count != NULL ? d->count() : 0;
 	s->locked = ui_st.locked;
+	s->gps = ui_st.gps;
 	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
 	s->field_use = (d->flags & SF_FIELD) != 0;
 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";

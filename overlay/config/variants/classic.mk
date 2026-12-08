@@ -31,10 +31,13 @@ CONFIG_DMR_IP_GATEWAY ?= n
 CONFIG_HOTSPOT ?= n
 CONFIG_SFR ?= n
 CONFIG_APRS ?= n
-CONFIG_GPS ?= n
-CONFIG_AM_RX ?= n
+# Open25 (dev45rw): the GPS module (ATGM336H, GPS + BeiDou) is fitted: on
+CONFIG_GPS ?= y
+# Open25 (dev43rw): air band AM receive on (FM channels in 108-136 MHz received in AM, receive only)
+CONFIG_AM_RX ?= y
 CONFIG_BCAST_FM ?= n
-CONFIG_DUAL_WATCH ?= n
+# Open25 (dev52rw): full dual watch on: channels of any two zones, A/B, the two-channel Home screen
+CONFIG_DUAL_WATCH ?= y
 CONFIG_VOX ?= n
 CONFIG_LANG_ES ?= n
 CONFIG_LANG_IT ?= n

@@ -155,6 +155,16 @@ size_t p2_tap_cmd(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
 		out[23] = count;
 		return P2_TAP_RAW_HDR + 2u * count;
 	}
+	case P2_TAP_PLAY:
+		if (len >= 2) {
+			if (req[1] >= RADIO_P2_PLAY_MODES) {
+				out[0] = DL_ST_BAD_ARG;
+				return 1;
+			}
+			radio_p25_p2_play_set(req[1]);
+		}
+		out[1] = radio_p25_p2_play();
+		return 2;
 	default:
 		out[0] = DL_ST_BAD_ARG;
 		return 1;

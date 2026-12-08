@@ -12,6 +12,11 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: core/satellite/ui.c
+msgctxt "SATELLITE_ERR_TLE_SAVE"
+msgid "Couldn't save satellite TLE"
+msgstr "No se pudo guardar el TLE satelital"
+
 #: core/stubentry/stub_entry.h
 msgctxt "STUB_TITLE_PC_LOADER"
 msgid "PC Loader Connected"
@@ -22,7 +27,72 @@ msgctxt "STUB_HINT_POWER_CYCLE"
 msgid "Power-cycle to exit"
 msgstr "Reinicia para salir"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_SOURCE_OFFICIAL"
+msgid "CI build"
+msgstr "Compilación CI"
+
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_SOURCE_SERVICE"
+msgid "Build service"
+msgstr "Servicio de compilación"
+
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_SOURCE_PR"
+msgid "Pull request"
+msgstr "Pull request"
+
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_SOURCE_LOCAL"
+msgid "Local build"
+msgstr "Compilación local"
+
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_SOURCE_FORK"
+msgid "Fork"
+msgstr "Fork"
+
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_SOURCE_UNKNOWN"
+msgid "Unknown"
+msgstr "Desconocido"
+
+#: core/support/support_info.c
+msgctxt "ABOUT_LABEL_MCU"
+msgid "MCU: "
+msgstr "MCU: "
+
+#: core/support/support_info.c
+msgctxt "ABOUT_LABEL_FLASH"
+msgid "Flash: "
+msgstr "Flash: "
+
+#: core/support/support_info.c
+msgctxt "ABOUT_LABEL_DISPLAY"
+msgid "Display: "
+msgstr "Pantalla: "
+
+#: core/support/support_info.c
+msgctxt "ABOUT_LABEL_DMR_CHIP"
+msgid "DMR chip: "
+msgstr "Chip DMR: "
+
+#: core/support/support_info.c
+msgctxt "ABOUT_LABEL_RF_CHIP"
+msgid "RF chip: "
+msgstr "Chip RF: "
+
+#: core/support/support_info.c
+msgctxt "ABOUT_LABEL_HARDWARE"
+msgid "Hardware: "
+msgstr "Hardware: "
+
+#: core/support/support_info.c
+msgctxt "ABOUT_VALUE_HWOPT_UNSET"
+msgid "not set"
+msgstr "sin definir"
+
+#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "No"
@@ -75,7 +145,7 @@ msgstr "Hablando a "
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "EMPTY_NO_CALLS_HEARD"
 msgid "No calls heard yet"
-msgstr "Aún no se recibieron llamadas"
+msgstr "Aún no hay llamadas"
 
 #: core/ui/ui_app.c
 msgctxt "MSG_BANNER_FROM"
@@ -332,6 +402,21 @@ msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
 msgstr "Volver a canales"
 
+#: core/ui/ui_app.c
+msgctxt "NXDN_TOAST_TALK_CONFIRMED"
+msgid "Repeater confirmed"
+msgstr "Repetidor confirmó"
+
+#: core/ui/ui_app.c
+msgctxt "NXDN_TOAST_CONF_TX_RAN"
+msgid ": TX RAN "
+msgstr ": RAN TX "
+
+#: core/ui/ui_app.c
+msgctxt "NXDN_TOAST_CONF_RX_RAN"
+msgid ", RX RAN "
+msgstr ", RAN RX "
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
 msgid "Scan: not in this build"
@@ -351,6 +436,21 @@ msgstr "Escaneando la banda"
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
 msgid "Scanning this zone"
 msgstr "Escaneando esta zona"
+
+#: core/ui/ui_app.c
+msgctxt "W2_SCAN_TOAST_SCANNING"
+msgid "Scanning "
+msgstr "Escaneando "
+
+#: core/ui/ui_app.c
+msgctxt "W2_SCAN_TOAST_ZONE_ONLY"
+msgid "Scan: the zone's channels"
+msgstr "Escaneo: canales de la zona"
+
+#: core/ui/ui_app.c
+msgctxt "W2_SCAN_TOAST_LIST"
+msgid "Scan: the zone's scan list"
+msgstr "Escaneo: lista de la zona"
 
 #: core/ui/ui_app.c
 msgctxt "TALK_TOAST_DEFAULT"
@@ -603,6 +703,26 @@ msgid "PTT is off while locked: hold Back to unlock"
 msgstr "PTT inactivo bloqueado: mantener Atrás para abrir"
 
 #: core/ui/ui_app.c
+msgctxt "W2_TOAST_BRIGHT_MODE"
+msgid "Bright mode"
+msgstr "Modo claro"
+
+#: core/ui/ui_app.c
+msgctxt "W2_TOAST_DARK_MODE"
+msgid "Dark mode"
+msgstr "Modo oscuro"
+
+#: core/ui/ui_app.c
+msgctxt "W2_TOAST_NIGHT_ON"
+msgid "Night mode on"
+msgstr "Modo noche activado"
+
+#: core/ui/ui_app.c
+msgctxt "W2_TOAST_NIGHT_OFF"
+msgid "Night mode off"
+msgstr "Modo noche desactivado"
+
+#: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_UNLOCKED"
 msgid "Keys unlocked"
 msgstr "Teclas desbloq."
@@ -652,7 +772,7 @@ msgctxt "BATT_BANNER_BATTERY"
 msgid "Battery "
 msgstr "Batería "
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
+#: core/ui/ui_app.c
 msgctxt "BATT_PART_CHARGE_SOON"
 msgid "%: charge soon"
 msgstr "%: cargar pronto"
@@ -866,6 +986,11 @@ msgstr "KISS por USB"
 msgctxt "APRS_ROW_STATIONS_HEARD"
 msgid "Stations heard"
 msgstr "Estaciones oídas"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_MUTE"
+msgid "Mute APRS audio"
+msgstr "Silenciar APRS"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -1482,7 +1607,7 @@ msgctxt "ACT_ROW_TALK_TO"
 msgid "Talk to "
 msgstr "Hablar a "
 
-#: core/ui/ui_menus.c
+#: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "ACT_ROW_PRIVATE_CALL"
 msgid "Private call"
 msgstr "Llamada privada"
@@ -2041,6 +2166,41 @@ msgstr "Máximo alcanzado"
 msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "Nombre"
+
+#: core/ui/ui_menus.c core/ui/ui_satellite.c
+msgctxt "SATELLITE_2"
+msgid "Satellite"
+msgstr "Satélite"
+
+#: core/ui/ui_menus.c
+msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
+msgid "1 ABC"
+msgstr "1 ABC"
+
+#: core/ui/ui_menus.c
+msgctxt "SATELLITE_TLE_TITLE_LINE1_NUMERIC"
+msgid "1 123"
+msgstr "1 123"
+
+#: core/ui/ui_menus.c
+msgctxt "SATELLITE_TLE_TITLE_LINE1_LOWER"
+msgid "1 abc"
+msgstr "1 abc"
+
+#: core/ui/ui_menus.c
+msgctxt "SATELLITE_TLE_TITLE_LINE2_UPPER"
+msgid "2 ABC"
+msgstr "2 ABC"
+
+#: core/ui/ui_menus.c
+msgctxt "SATELLITE_TLE_TITLE_LINE2_NUMERIC"
+msgid "2 123"
+msgstr "2 123"
+
+#: core/ui/ui_menus.c
+msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
+msgid "2 abc"
+msgstr "2 abc"
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_HINT_KEEP"
@@ -2658,11 +2818,6 @@ msgid "Hotspot"
 msgstr "Hotspot"
 
 #: core/ui/ui_menus.c
-msgctxt "TITLE_BATTERY"
-msgid "Battery"
-msgstr "Batería"
-
-#: core/ui/ui_menus.c
 msgctxt "TITLE_ABOUT"
 msgid "About"
 msgstr "Acerca de"
@@ -2701,11 +2856,6 @@ msgstr "Repetidor"
 msgctxt "SFR_VALUE_REPEATER_ERDM"
 msgid "Repeater (ERDM style)"
 msgstr "Repetidor (estilo ERDM)"
-
-#: core/ui/ui_menus.c
-msgctxt "TITLE_SUPPLY"
-msgid "Supply"
-msgstr "Fuente"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_GPS_OR_OFF"
@@ -3058,9 +3208,34 @@ msgid "Up to 10.0 ppm"
 msgstr "Hasta 10.0 ppm"
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_LABEL_SOURCE"
+msgid "Source: "
+msgstr "Origen: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_LABEL_IMAGE"
+msgid "Image: "
+msgstr "Imagen: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_VALUE_IMAGE_CHECKING"
+msgid "checking"
+msgstr "comprobando"
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_FIRMWARE"
 msgid "Firmware: "
 msgstr "Firmware: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_BASED_ON"
+msgid "Based on: "
+msgstr "Basado en: "
+
+#: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_SUPPORT"
+msgid "Support the project: "
+msgstr "Apoya el proyecto: "
 
 #: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_RELEASE"
@@ -3488,6 +3663,26 @@ msgid "High contrast"
 msgstr "Alto contraste"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_NIGHT"
+msgid "Night (red)"
+msgstr "Noche (rojo)"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_STYLE_STANDARD"
+msgid "Standard"
+msgstr "Estándar"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_STYLE_TACTICAL"
+msgid "Tactical"
+msgstr "Táctico"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_STYLE_MODERN"
+msgid "Modern"
+msgstr "Moderno"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
 msgstr "Predet."
@@ -3607,6 +3802,21 @@ msgctxt "KEYFN_VALUE_TG_NAME_NUMBER"
 msgid "TG name / number"
 msgstr "Nombre / número TG"
 
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_NIGHT_MODE"
+msgid "Night mode"
+msgstr "Modo noche"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_SCAN_MODE"
+msgid "Scan: list / zone"
+msgstr "Escaneo: lista / zona"
+
+#: core/ui/ui_menus.c
+msgctxt "KEYFN_VALUE_BRIGHT_DARK"
+msgid "Bright / Dark mode"
+msgstr "Modo claro / oscuro"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "TITLE_EMERGENCY"
 msgid "Emergency"
@@ -3616,6 +3826,11 @@ msgstr "Emergencia"
 msgctxt "SET_VALUE_UPDOWN_CHANNEL"
 msgid "Channel"
 msgstr "Canal"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_MSGFMT_AUTOMATIC"
+msgid "Automatic"
+msgstr "Automático"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_MSGFMT_ETSI_SHORT"
@@ -3798,6 +4013,11 @@ msgid "Hint row"
 msgstr "Ayuda de comandos"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_DISPLAY_STYLE"
+msgid "Display style"
+msgstr "Estilo de pantalla"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
 msgid "Language"
 msgstr "Idioma/Language"
@@ -3828,21 +4048,6 @@ msgid "FM broadcast step"
 msgstr "Paso FM comercial"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_MIC_GAIN"
-msgid "Mic gain"
-msgstr "Ganancia mic"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_LABEL_MIC_AGC"
-msgid "Mic AGC"
-msgstr "AGC mic"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_LABEL_MIC_NOISE_REDUCTION"
-msgid "Mic noise reduction"
-msgstr "Reducción ruido mic"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_MONITOR_BY_DEFAULT"
 msgid "Monitor by default"
 msgstr "Monitor por defecto"
@@ -3871,6 +4076,96 @@ msgstr "Recepción SFR"
 msgctxt "SET_LABEL_SFR_CW_ID"
 msgid "SFR CW ID"
 msgstr "ID CW SFR"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_VALUE_LOW"
+msgid "Low"
+msgstr "Baja"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_VALUE_MEDIUM"
+msgid "Medium"
+msgstr "Media"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_VALUE_HIGH"
+msgid "High"
+msgstr "Alta"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_EQ_FLAT"
+msgid "Flat"
+msgstr "Plana"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_EQ_CLEAR_VOICE"
+msgid "Clear voice"
+msgstr "Voz clara"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_EQ_BRIGHT"
+msgid "Bright"
+msgstr "Brillante"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_EQ_BASS_BOOST"
+msgid "Bass boost"
+msgstr "Más graves"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_EQ_WARM"
+msgid "Warm"
+msgstr "Cálida"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_EQ_LOW_CUT"
+msgid "Low cut"
+msgstr "Corte de graves"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_VALUE_NORMAL"
+msgid "Normal"
+msgstr "Normal"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_VALUE_LOCAL"
+msgid "Local"
+msgstr "Local"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_LABEL_MIC_SENSITIVITY"
+msgid "Mic sensitivity"
+msgstr "Sensibilidad mic"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_GAIN"
+msgid "Mic gain"
+msgstr "Ganancia mic"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_AGC"
+msgid "Mic AGC"
+msgstr "AGC mic"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_MIC_NOISE_REDUCTION"
+msgid "Mic noise reduction"
+msgstr "Reducción ruido mic"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_LABEL_MIC_EQ"
+msgid "Mic EQ"
+msgstr "EQ del mic"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_LABEL_SPEAKER_EQ"
+msgid "Speaker EQ"
+msgstr "EQ del altavoz"
+
+#: core/ui/ui_menus.c
+msgctxt "AUDIO_LABEL_RX_SENSITIVITY"
+msgid "Receive sensitivity"
+msgstr "Sensibilidad RX"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
@@ -3926,6 +4221,11 @@ msgstr "Posición fija"
 msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
 msgid "Send in DMR calls"
 msgstr "Enviar en llam. DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "SAVE_GPS_POSITION"
+msgid "Save GPS position"
+msgstr "Guardar posición GPS"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
@@ -4103,6 +4403,11 @@ msgid "Signaling Tones"
 msgstr "Tonos de Señalización"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_ROW_AUDIO"
+msgid "Audio"
+msgstr "Audio"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_ADVANCED"
 msgid "Advanced"
 msgstr "Avanzado"
@@ -4198,6 +4503,11 @@ msgid "Colors are for color screens"
 msgstr "Colores solo en pantallas color"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_WHY_NIGHT_RED_ONLY"
+msgid "Night theme: red only"
+msgstr "Tema noche: solo rojo"
+
+#: core/ui/ui_menus.c
 msgctxt "WHY_MIC_GAIN_NOT_IN_BUILD"
 msgid "Mic gain: not in this build"
 msgstr "Ganancia mic: no disponible"
@@ -4251,6 +4561,16 @@ msgstr "Posición DMR: no disponible"
 msgctxt "WHY_DIAGNOSTICS_NOT_IN_BUILD"
 msgid "Diagnostics: not in this build"
 msgstr "Diagnóstico: no disponible"
+
+#: core/ui/ui_menus.c
+msgctxt "GPS_POSITION_SAVED"
+msgid "GPS position saved"
+msgstr "Posición GPS guardada"
+
+#: core/ui/ui_menus.c
+msgctxt "NO_CURRENT_GPS_FIX"
+msgid "No current GPS fix"
+msgstr "Sin posición GPS actual"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TOAST_SAVED_AS_YOU_CHANGE"
@@ -4422,12 +4742,157 @@ msgctxt "POS_TOAST_RANGE"
 msgid "Up to 90 N/S, 180 E/W"
 msgstr "Hasta 90 N/S, 180 E/W"
 
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TLE_STALE"
+msgid "TLE is 14+ days old; refresh from site"
+msgstr "TLE de más de 14 días; actualízalo desde el sitio"
+
+#: core/ui/ui_satellite.c
+msgctxt "TLE_UPDATE_FAILED_2"
+msgid "TLE update failed"
+msgstr "No se pudo guardar el TLE"
+
+#: core/ui/ui_satellite.c
+msgctxt "TLE_UPDATE_QUEUED"
+msgid "TLE update queued"
+msgstr "Actualización TLE en cola"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_UNAVAILABLE_4"
+msgid "Satellite unavailable"
+msgstr "Satélite no disponible"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_RISE"
+msgid "↑ in"
+msgstr "↑ en"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_LABEL_SET"
+msgid "↓ in"
+msgstr "↓ en"
+
+#: core/ui/ui_satellite.c
+msgctxt "OTHER_SATELLITE_2"
+msgid "Other satellite"
+msgstr "Otro satélite"
+
+#: core/ui/ui_satellite.c
+msgctxt "VISIBLE_2"
+msgid "Visible"
+msgstr "Visible"
+
+#: core/ui/ui_satellite.c
+msgctxt "BELOW_HORIZON_2"
+msgid "Below horizon"
+msgstr "Bajo el horizonte"
+
+#: core/ui/ui_satellite.c
+msgctxt "WAITING_FOR_POSITION_TIME_2"
+msgid "Waiting for position/time"
+msgstr "Esperando posición/hora"
+
+#: core/ui/ui_satellite.c
+msgctxt "NOW"
+msgid "Now"
+msgstr "Ahora"
+
+#: core/ui/ui_satellite.c
+msgctxt "PREDICTING_PASSES_2"
+msgid "Predicting passes"
+msgstr "Calculando pasos"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
+msgid "No TLEs: load from site"
+msgstr "Sin TLE: cargar desde el sitio"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TLE_AGE"
+msgid "TLE age"
+msgstr "Edad del TLE"
+
+#: core/ui/ui_satellite.c
+msgctxt "GPS_TIME_UNAVAILABLE"
+msgid "GPS/time unavailable"
+msgstr "GPS/hora no disponible"
+
+#: core/ui/ui_satellite.c
+msgctxt "NO_PASSES_IN_NEXT_24H"
+msgid "No passes in next 24h"
+msgstr "Sin pasos en las próximas 24 h"
+
+#: core/ui/ui_satellite.c
+msgctxt "NEXT_PASSES"
+msgid "Next passes"
+msgstr "Próximos pasos"
+
+#: core/ui/ui_satellite.c
+msgctxt "UP_DOWN_PICK_BACK"
+msgid "Up Down pick  Back"
+msgstr "Arriba Abajo elegir  Atrás"
+
+#: core/ui/ui_satellite.c
+msgctxt "CATALOG"
+msgid "Catalog"
+msgstr "Catálogo"
+
+#: core/ui/ui_satellite.c
+msgctxt "TRACKING_4"
+msgid "Tracking"
+msgstr "Seguimiento"
+
+#: core/ui/ui_satellite.c
+msgctxt "NEXT_PASS"
+msgid "Next pass"
+msgstr "Próximo paso"
+
+#: core/ui/ui_satellite.c
+msgctxt "VISIBLE_NOW"
+msgid "Visible now"
+msgstr "Visible ahora"
+
+#: core/ui/ui_satellite.c
+msgctxt "CALCULATING"
+msgid "Calculating"
+msgstr "Calculando"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
+msgid "Beyond forecast"
+msgstr "Fuera del pronóstico"
+
+#: core/ui/ui_satellite.c
+msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
+msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
+msgstr "Arriba Abajo satélite  OK seguir  Mantener OK armar  # TLE  Atrás"
+
+#: core/ui/ui_satellite.c
+msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
+msgid "Up Down satellite  OK track  # TLE  Back"
+msgstr "Arriba Abajo satélite  OK seguir  # TLE  Atrás"
+
+#: core/ui/ui_satellite.c
+msgctxt "SO_50_ARM_REQUESTED"
+msgid "SO-50 arm requested"
+msgstr "Armado de SO-50 solicitado"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_STOP_FAILED"
+msgid "Tracking not stopped"
+msgstr "Seguimiento no detenido"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_TOAST_STOPPED"
+msgid "Tracking stopped"
+msgstr "Seguimiento detenido"
+
 #: core/ui/ui_screens.c
 msgctxt "TOP_STATE_IDLE"
 msgid "IDLE"
 msgstr "LIBRE"
 
-#: core/ui/ui_screens.c
+#: core/ui/ui_screens.c core/ui/ui_w2_styles.c
 msgctxt "TOP_STATE_NO_TX"
 msgid "NO TX"
 msgstr "NO TX"
@@ -4437,7 +4902,7 @@ msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "DUAL"
 
-#: core/ui/ui_screens.c
+#: core/ui/ui_screens.c core/ui/ui_w2_styles.c
 msgctxt "TOP_CHIP_SCAN"
 msgid "SCAN"
 msgstr "ESC"
@@ -4643,6 +5108,11 @@ msgid "Another system heard"
 msgstr "Se oye otro sistema"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_WHY_TRUNK_OTHER_KIND"
+msgid "Incompatible system"
+msgstr "Sistema incompatible"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_WHY_TRUNK_REG_REFUSED"
 msgid "Registration refused"
 msgstr "Registro rechazado"
@@ -4763,6 +5233,16 @@ msgid "DMR modem off"
 msgstr "Módem DMR apagado"
 
 #: core/ui/ui_screens.c
+msgctxt "TRUNK_TITLE_INCOMING_CALL"
+msgid "Incoming private call"
+msgstr "Llamada privada entrante"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_HINT_PTT_ANSWER"
+msgid "Press PTT to answer"
+msgstr "Pulse PTT para responder"
+
+#: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_FALLBACK"
 msgid "Fallback"
 msgstr "Respaldo"
@@ -4786,6 +5266,11 @@ msgstr "Buscando"
 msgctxt "TRUNK_STATE_IN_CALL"
 msgid "In call"
 msgstr "En llamada"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_STATE_CALLING"
+msgid "Calling"
+msgstr "Llamando"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_STATE_REFUSED"
@@ -4831,6 +5316,16 @@ msgstr "DMon"
 msgctxt "HOME_CHIP_PRIVACY"
 msgid "Priv"
 msgstr "Priv"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_OTHER_KIND"
+msgid "Incompatible system"
+msgstr "Sistema incompatible"
+
+#: core/ui/ui_screens.c
+msgctxt "TRUNK_OTHER_KIND_NOTE"
+msgid "Cannot join"
+msgstr "No se puede unir"
 
 #: core/ui/ui_screens.c
 msgctxt "TRUNK_MODEL_TINY"
@@ -4892,7 +5387,7 @@ msgctxt "CALL_STATE_WAKING_RPT"
 msgid "WAKING RPT"
 msgstr "DESPER RPT"
 
-#: core/ui/ui_screens.c
+#: core/ui/ui_screens.c core/ui/ui_w2_styles.c
 msgctxt "CALL_STATE_WAITING"
 msgid "WAITING"
 msgstr "ESPERA"
@@ -5117,12 +5612,12 @@ msgctxt "PAGE_HINT_MORE"
 msgid "Up/Dn more  Back"
 msgstr "Arr/Ab más  Atrás"
 
-#: core/ui/ui_screens.c
+#: core/ui/ui_screens.c core/ui/ui_w2_styles.c
 msgctxt "EMERG_STATE_EMERGENCY"
 msgid "EMERGENCY"
 msgstr "EMERGENCIA"
 
-#: core/ui/ui_screens.c
+#: core/ui/ui_screens.c core/ui/ui_w2_styles.c
 msgctxt "EMERG_HINT"
 msgid "OK acknowledge  Back hide"
 msgstr "OK aceptar  Atrás"
@@ -5293,6 +5788,11 @@ msgid "0 All settings  Hold OK save"
 msgstr "0 Ajustes  Mant OK guardar"
 
 #: core/ui/ui_screens.c
+msgctxt "DIAG_VARIANT_MISMATCH"
+msgid "This firmware may be for another version of this radio"
+msgstr "Este firmware puede ser para otra versión de esta radio"
+
+#: core/ui/ui_screens.c
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* más  Atrás"
@@ -5362,6 +5862,11 @@ msgctxt "STORE_ERR_KEYS_NOT_SAVED"
 msgid "Couldn't save the keys: for now only"
 msgstr "Error al guardar las claves: solo por ahora"
 
+#: core/ui/ui_svc_storage.c
+msgctxt "STORE_ERR_STYLE_NOT_SAVED"
+msgid "Couldn't save the style: for now only"
+msgstr "No se guardó el estilo: solo por ahora"
+
 #: core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_ZONE_FULL"
 msgid "That zone is full"
@@ -5386,3 +5891,23 @@ msgstr "Zona no legible por esta radio"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "La oferta ya no existe"
+
+#: core/ui/ui_w2_styles.c
+msgctxt "W2_STYLE_EMER"
+msgid "EMER"
+msgstr "EMERG"
+
+#: core/ui/ui_w2_styles.c
+msgctxt "W2_STYLE_LAST"
+msgid "LAST: "
+msgstr "ÚLT: "
+
+#: core/ui/ui_w2_styles.c
+msgctxt "W2_STYLE_BAT"
+msgid "BAT "
+msgstr "BAT "
+
+#: core/ui/ui_w2_styles.c
+msgctxt "W2_STYLE_PRESET"
+msgid "PRESET "
+msgstr "PRESET "

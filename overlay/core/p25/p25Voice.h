@@ -95,6 +95,8 @@ void p25VoiceSetMicGain(uint8_t step);
 // Software speech leveling, controlled by the existing Mic AGC setting. Latched at the next transmission.
 // Has no effect when CONFIG_P25_MIC_AGC is off. Any task
 void p25VoiceSetMicAGC(bool on);
+// W2WFP: the same as a gain in dB, -16..+16 (radio/voice_audio.h)
+void p25VoiceSetMicGainDb(int8_t db);
 // Stop (radio task, after p25_engine_end): the stream stops and mem is free again
 void p25VoiceEnd(void);
 // Whether the voice stream runs (its callback owns hal_audio_t). Radio task only

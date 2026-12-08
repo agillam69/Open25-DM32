@@ -224,7 +224,9 @@ static bool next_sector(codeplug_kv_cursor_t *c, uint32_t data)
 	return true;
 }
 
-int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+// The walk's next entry in range, its value from skip bytes on: the entry's length from there (at most max bytes
+// copied to buf), -1 at the end (W2WFP)
+static int kv_next_at(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max, uint16_t skip)
 {
 	uint32_t data;
 	int found = -1;
@@ -251,12 +253,13 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 			if (c->sec != 0 && c->any0 && seen_flash(c->data0, 0, c->len0, k)) {
 				continue;	// the first area has the key: its entry counts (spec 2.4)
 			}
-			if (max != 0 && !board.flash->read(data + at + ENTRY_HDR, buf, n < max ? n : max)) {
+			uint16_t from = skip < n ? skip : n, left = (uint16_t)(n - from);
+			if (max != 0 && left != 0 && !board.flash->read(data + at + ENTRY_HDR + from, buf, left < max ? left : max)) {
 				failed = true;
 				break;
 			}
 			*key = k;
-			found = n;
+			found = left;
 		}
 		if (found < 0 && (failed || !next_sector(c, data))) {
 			break;
@@ -265,6 +268,11 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
 	c->done = found < 0;
 	storage_unlock();
 	return found;
+}
+
+int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+{
+	return kv_next_at(c, key, buf, max, 0);
 }
 
 static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
@@ -280,6 +288,16 @@ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 	uint16_t k;
 	codeplug_kv_begin(&c, key, key);
 	return codeplug_kv_next(&c, &k, buf, max);
+}
+
+// W2WFP (docs/spec/w2wfp.md 18.2): a long value read in pieces, for a scan list the radio walks a chunk at a time
+// instead of holding whole. The same check of the area per call as codeplug_kv_get
+int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
+{
+	codeplug_kv_cursor_t c;
+	uint16_t k;
+	codeplug_kv_begin(&c, key, key);
+	return kv_next_at(&c, &k, buf, max, offset);
 }
 
 bool codeplug_kv_get_id(uint16_t key, uint32_t *id)

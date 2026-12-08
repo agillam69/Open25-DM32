@@ -33,7 +33,11 @@ typedef struct {
 	p25_follow_cfg_t cfg;
 	p25_follow_cc_t cc[P25_CP_CTL_MAX];
 	p25_follow_iden_t iden[P25_FOLLOW_IDENS];
-	uint16_t groups[P25_CP_GROUPS_MAX];	// Open25: the channel's RX group list (the load is gone once voice runs)
+	// The talk groups followed besides the channel's own: its RX group list's (nbase: Open25's load, P25_CP_GROUPS_MAX
+	// of them), then W2WFP's scan's (w2wfp.md 26, the zone's or scan list's talk group channels of this system) while
+	// it runs. Open25's zone scan of a whole system swaps cfg.groups to its own set instead (scan_apply)
+	uint16_t groups[RADIO_P25_TRUNK_GROUPS];
+	uint8_t nbase;
 	// The last retune the follower asked (its tune hook, from either task): want moves past done until the radio
 	// task has carried it out
 	volatile uint8_t want, done;
@@ -412,8 +416,9 @@ static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
-// and a missing unit ID or talk group keep the transmit side off
-static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_engine_cfg_t *cfg)
+// and a missing unit ID or talk group keep the transmit side off. bad_crc: the channel's Accept invalid CRC
+static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool bad_crc, uint16_t rx_list,
+			 p25_engine_cfg_t *cfg)
 {
 	p25_follow_cfg_t *c = &t->cfg;
 
@@ -427,10 +432,26 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 		c->flags |= P25_FOLLOW_PLAN_ONLY;
 	if (l->follow_all)
 		c->flags |= P25_FOLLOW_ALL_GROUPS;
+	if (bad_crc)
+		c->flags |= P25_FOLLOW_BAD_CRC;
 	c->unit_id = (set.unit_id != 0 ? set.unit_id : l->unit_id) & 0xFFFFFFu;
 	c->talk_group = l->talk_group;
-	memcpy(t->groups, l->groups, sizeof(t->groups));
-	c->ngroups = l->ngroups;
+	_Static_assert(P25_CP_GROUPS_MAX <= RADIO_P25_TRUNK_GROUPS, "the load's groups fit the follower's");
+	memcpy(t->groups, l->groups, (size_t)l->ngroups * sizeof(t->groups[0]));
+	t->nbase = l->ngroups;
+	// W2WFP (w2wfp.md 26): the channel's RX group list read here when the load brought none (Open25's load reads the
+	// same list: this is for a load that didn't)
+	if (t->nbase == 0 && rx_list != 0) {
+		static listen_list_t list;	// the radio task's
+		contact_t k;
+		if (codeplug_listen_list(rx_list, &list)) {
+			for (uint8_t i = 0; i < list.count && t->nbase < RADIO_P25_TRUNK_GROUPS; i++) {
+				if (codeplug_contact(list.contacts[i], &k) && k.type != CONTACT_PRIVATE && k.id != 0 && k.id <= 0xFFFFu)
+					t->groups[t->nbase++] = (uint16_t)k.id;
+			}
+		}
+	}
+	c->ngroups = t->nbase;
 	c->groups = t->groups;
 	if (CONFIG_P25_TRUNK_TX && tx && !l->listen_only && c->unit_id != 0 && c->talk_group != 0)
 		c->flags |= P25_FOLLOW_TX;
@@ -485,6 +506,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 #define P2_AHEAD	6	// handed to the voice path ahead of its playing, at most
 #define P2_FRAME_MS	20
 #define P2_TAIL_MS	200	// no frame for this long after the last: the voice path's call ends
+static uint8_t p2_play = RADIO_P2_PLAY_FULL;	// Open25 (dev41rw): the debug link can change it (P2_TAP_PLAY)
 #define P2_STALL_MS	100	// Open25 (dev31): no samples for this long on a visit: the tap is stalled (a half is 32 ms)
 
 // Open25 (dev31): the platform's tap view and re-arm (platform/hrc7000/dmr_glue.c); none elsewhere
@@ -492,6 +514,11 @@ __attribute__((weak)) bool radio_tap_diag(radio_tap_diag_t *d)
 {
 	(void)d;
 	return false;
+}
+
+__attribute__((weak)) void radio_tap_quiet_mic(bool on)
+{
+	(void)on;
 }
 
 __attribute__((weak)) bool radio_tap_rearm(void)
@@ -514,7 +541,7 @@ static struct {
 	// Open25 (dev31): the stall watch. t_start: the visit's start; t_samp: the last samples (or re-arm); t_poll: the
 	// last poll; voice_ms, voice_halves: the first voice frame's time and the tap's halves then
 	uint32_t t_start, t_samp, t_poll, voice_ms, voice_halves;
-	uint32_t now;		// Open25 (dev34): the poll's time, for the receiver's hooks (the follower ticks with it)
+	uint32_t now;		// Open25 (dev42rw): the poll's time, for the receiver's hooks (the follower ticks with it)
 	bool stalled, rearm_wait;
 	radio_tap_diag_t at_start;
 	p25_engine_cfg_t cfg;	// the engine's, to open it again
@@ -588,7 +615,7 @@ static void p2_voice(const uint8_t frame[P25P2_AMBE_BYTES], void *ctx)
 static void p2_mac(const uint8_t *pdu, uint8_t len, void *ctx)
 {
 	p25_mem_t *m = ctx;
-	uint32_t now = p2.now;	// Open25 (dev34): the poll's, not a later one
+	uint32_t now = p2.now;	// Open25 (dev42rw): the poll's, not a later one
 	p25p2_ptt_t p;
 
 	(void)len;
@@ -678,6 +705,7 @@ static bool p2_start(p25_mem_t *m, uint8_t slot)
 	p2.stalled = p2.rearm_wait = false;
 	if (!radio_tap_diag(&p2.at_start))
 		memset(&p2.at_start, 0, sizeof(p2.at_start));
+	radio_tap_quiet_mic(true);	// Open25 (dev40rw): the voice played without the mic PCM, which stops the copy
 	ambeVoiceStart();
 	p2.on = true;
 	if (p2raw.state == P2_RAW_ARMED) {	// dev24: this visit's samples captured
@@ -725,6 +753,7 @@ static void p2_stop(p25_mem_t *m, bool back)
 		board.baseband->rx_stop();
 	p2_voice_end();
 	ambeVoiceStop();
+	radio_tap_quiet_mic(false);
 	p2_add(&p2.st, &p2.rx.st, &p2.call.st);
 	if (p2raw.state == P2_RAW_TAKING)
 		p2raw.state = p2raw.n ? P2_RAW_DONE : P2_RAW_ARMED;	// the visit ended first: what came is kept
@@ -761,10 +790,10 @@ static void p2_poll(uint32_t now)
 	}
 	// Open25 (dev31): the stall watch. Samples stopped for P2_STALL_MS: the tap and the chip as they are now, once a
 	// visit, then the copy set-up written again (every P2_STALL_MS while they stay away)
-	if ((int32_t)(now - p2.t_poll) > (int32_t)p2.st.gap_max)	// Open25 (dev34): signed
+	if ((int32_t)(now - p2.t_poll) > (int32_t)p2.st.gap_max)
 		p2.st.gap_max = now - p2.t_poll;
 	p2.t_poll = now;
-	if ((int32_t)(now - p2.t_samp) >= (int32_t)P2_STALL_MS) {	// Open25 (dev34): signed, no stall at a visit's start
+	if ((int32_t)(now - p2.t_samp) >= (int32_t)P2_STALL_MS) {	// Open25 (dev41rw): signed, no stall at a visit's start
 		if (!p2.stalled) {
 			p2.stalled = true;
 			p2.st.stalls++;
@@ -787,6 +816,16 @@ static void p2_poll(uint32_t now)
 		p2.t_tok += steps * P2_FRAME_MS;
 		p2.tokens = (uint8_t)(p2.tokens + steps > P2_AHEAD ? P2_AHEAD : p2.tokens + steps);
 	}
+	if (p2_play == RADIO_P2_PLAY_PC && p2.ft != p2.fh) {
+		if (!p2.voice_ms) {
+			radio_tap_diag_t d;
+
+			p2.voice_ms = now - p2.t_start ? now - p2.t_start : 1;
+			p2.voice_halves = radio_tap_diag(&d) ? d.halves : 0;
+		}
+		p2.st.drops += (uint8_t)(p2.fh - p2.ft);	// the PC plays them (from the tap)
+		p2.ft = p2.fh;
+	}
 	while (p2.tokens && p2.ft != p2.fh) {
 		if (!p2.voice) {
 			if (s->begin)
@@ -800,7 +839,8 @@ static void p2_poll(uint32_t now)
 				p2.voice_halves = radio_tap_diag(&d) ? d.halves : 0;
 			}
 		}
-		s->frame(p2.fifo[p2.ft & (P2_FIFO - 1)], s->ctx);
+		if (p2_play == RADIO_P2_PLAY_FULL)
+			s->frame(p2.fifo[p2.ft & (P2_FIFO - 1)], s->ctx);
 		p2.ft++;
 		p2.tokens--;
 		p2.st.played++;
@@ -808,6 +848,17 @@ static void p2_poll(uint32_t now)
 	}
 	if (p2.voice && p2.ft == p2.fh && now - p2.t_frame > P2_TAIL_MS)
 		p2_voice_end();
+}
+
+void radio_p25_p2_play_set(uint8_t mode)
+{
+	if (mode < RADIO_P2_PLAY_MODES)
+		p2_play = mode;
+}
+
+uint8_t radio_p25_p2_play(void)
+{
+	return p2_play;
 }
 
 void radio_p25_p2_stats(radio_p25_p2_stats_t *out)
@@ -1279,7 +1330,7 @@ static bool begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
-		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, &cfg);
+		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, ch->accept_bad_crc, ch->listen_list, &cfg);
 		trunk_no = (uint16_t)(ch->system + 1u);
 		{
 			const p25_follow_mem_t *m = trunk_mem_find(trunk_no);
@@ -1541,6 +1592,34 @@ static void voice_tx(bool on)
 	p25VoiceTx(on);
 #else
 	(void)on;
+#endif
+}
+
+// W2WFP (w2wfp.md 26): the scan's talk groups, followed with the channel's own and its RX group list's; n 0 ends the
+// scan. Radio task. The provider's task reads the list at a grant: the new entries go in before the count that shows them
+void radio_p25_trunk_scan(const uint16_t *ids, uint8_t n)
+{
+#if CONFIG_P25_TRUNK
+	if (mem == NULL || !trunk)
+		return;
+	p25_trunk_t *t = &mem->trunk;
+	if (t->cfg.groups != t->groups)
+		return;	// Open25's zone scan of the whole system has the follower: its set, not this list
+	uint8_t k = t->nbase;
+	t->cfg.ngroups = k;
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	for (uint8_t i = 0; i < n && k < RADIO_P25_TRUNK_GROUPS; i++) {
+		bool have = ids[i] == 0 || ids[i] == t->cfg.talk_group;
+		for (uint8_t j = 0; j < k && !have; j++)
+			have = t->groups[j] == ids[i];
+		if (!have)
+			t->groups[k++] = ids[i];
+	}
+	__atomic_signal_fence(__ATOMIC_SEQ_CST);
+	t->cfg.ngroups = k;
+#else
+	(void)ids;
+	(void)n;
 #endif
 }
 

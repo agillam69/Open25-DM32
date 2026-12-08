@@ -60,6 +60,7 @@ enum {
 	RADIO_TRUNK_WHY_REG_REFUSED,	// the system refused the radio's registration (Tier III Reg_Refused: ID not known)
 	RADIO_TRUNK_WHY_UNMAPPED,	// granted on a channel the codeplug doesn't list (Tier III: radio_t3_brief_t.unmapped)
 	RADIO_TRUNK_WHY_BLOCKED,	// P25: the system's WACN or system ID is blocked, never transmitted on
+	RADIO_TRUNK_WHY_OTHER_KIND,	// no control channel held; a trunking system of another kind heard (Tier III: its FID)
 };
 
 // The radio view's part (radio_view_t.p25): the call heard now, or the last one
@@ -174,6 +175,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id);
 void radio_p25_end(void);
 bool radio_p25_running(void);
 // The engine runs a trunked channel (P25T, CONFIG_P25_TRUNK): the follower tunes
+// W2WFP (w2wfp.md 26): the talk groups a scan adds on a trunked channel (n 0: none). Radio task
+#define RADIO_P25_TRUNK_GROUPS	64u
+void radio_p25_trunk_scan(const uint16_t *ids, uint8_t n);
 bool radio_p25_trunked(void);
 void radio_p25_retuned(void);
 // The settings or the channel's parameters changed: the engine takes them (not while transmitting)
@@ -231,6 +235,12 @@ typedef struct {
 	uint16_t sysid, nac, tg;
 } radio_p25_p2_raw_t;
 void radio_p25_p2_raw_arm(void);
+// Open25 (dev41rw): how a Phase 2 call plays on the radio (the tap stalls once playing starts; these find why).
+// FULL: the voice path as before; PC: nothing played on the radio, the PC decodes from the tap; STREAM: the voice
+// path's call opened (the PCM stream, the speaker) but no frame decoded. RAM only: FULL again at a restart
+enum { RADIO_P2_PLAY_FULL, RADIO_P2_PLAY_PC, RADIO_P2_PLAY_STREAM, RADIO_P2_PLAY_MODES };
+void radio_p25_p2_play_set(uint8_t mode);
+uint8_t radio_p25_p2_play(void);
 uint8_t radio_p25_p2_raw_info(radio_p25_p2_raw_t *out);
 const int16_t *radio_p25_p2_raw_samples(void);	// NULL until DONE
 #endif

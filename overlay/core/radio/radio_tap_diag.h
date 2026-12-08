@@ -19,5 +19,8 @@ typedef struct {
 bool radio_tap_diag(radio_tap_diag_t *d);
 // The copy set-up written again (the tap on, the chip in DMR): false when it could not be
 bool radio_tap_rearm(void);
+// Open25 (dev40rw): the speaker stream without the mic PCM while on (the mic stops the receive copy). The
+// platform's; a weak one in radio_p25.c does nothing
+void radio_tap_quiet_mic(bool on);
 
 #endif

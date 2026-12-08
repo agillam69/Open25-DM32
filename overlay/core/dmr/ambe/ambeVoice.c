@@ -6,6 +6,7 @@
 #include "dmr/ambe/ambeFec.h"
 #include "config.h"
 #include "radio/sigtone.h"
+#include "radio/voice_audio.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -49,6 +50,10 @@ static uint8_t tx_seq, tx_end_seq;	// equal: no call (also at start-up)
 // Audio callback state
 static uint8_t cb_rx_seq, cb_tx_seq;
 static bool cb_rx_playing, cb_rx_primed, cb_rx_live;
+static bool cb_speaker;
+// The stream just (re)started: the speaker route is what its last user left, which may be a beep's own stream that
+// had it on. The first block sends cb_speaker whatever it was, or the route (and the board's amplifier) stays on
+static bool cb_speaker_unsent;
 static uint8_t cb_bad_run;
 static uint32_t cb_call_frames;		// frames played in this call (rx_underrun_at)
 static uint8_t last_bits[VOCODER_BITS];
@@ -95,6 +100,9 @@ static bool cb_enc_opts_set;		// cb_enc_opts is valid
 static void ensure_streaming(void)
 {
 	if (!streaming && aud != NULL) {
+		// Our callback isn't installed yet: its state is the call task's until the start
+		cb_speaker = false;
+		STORE(cb_speaker_unsent, true);
 		streaming = aud->start(ambeVoiceAudioBlock, NULL);
 	}
 }
@@ -280,9 +288,12 @@ static bool source_busy(void *ctx)
 
 static void speaker(bool on)
 {
-	// Another callback may have changed the route. The driver owns and coalesces its actual state.
-	if (aud != NULL && aud->speaker_pcm != NULL) {
-		aud->speaker_pcm(on);
+	if (cb_speaker != on || LOAD(cb_speaker_unsent)) {
+		cb_speaker = on;
+		STORE(cb_speaker_unsent, false);
+		if (aud != NULL && aud->speaker_pcm != NULL) {
+			aud->speaker_pcm(on);
+		}
 	}
 }
 
@@ -559,6 +570,14 @@ static void tx_block(const int16_t *mic)
 		}
 		mic = scaled;
 	}
+	// W2WFP: the microphone's EQ style (w2wfp.md 36)
+	if (voice_audio_eq_style(true) != VOICE_EQ_FLAT) {
+		if (mic != scaled) {
+			memcpy(scaled, mic, sizeof scaled);
+			mic = scaled;
+		}
+		voice_audio_tx(scaled, AUDIO_BLOCK_SAMPLES);
+	}
 #if CONFIG_SIG_TONES
 	// The tone's last block: tone_active stays set until its frame is queued and tone_last_* published below, so
 	// source_busy() never reads false with the end tone's frames still to go. A full queue drops this frame and the
@@ -611,6 +630,7 @@ void ambeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 	// DMR is simplex: TX first (a fresh transmission resets the vocoder), then RX playback (silent while transmitting)
 	tx_block(mic);
 	rx_block(spk);
+	voice_audio_rx(spk, AUDIO_BLOCK_SAMPLES);	// W2WFP: the receive sensitivity gate and the speaker's EQ (w2wfp.md 36)
 	ambe_voice_mixer_t mix = LOAD(mixer);
 	bool mixing = mix != NULL && mix(spk);
 	// Choose once: ending RX must not flush a beep mixed into this same block.
@@ -624,6 +644,11 @@ void ambeVoiceSetMicGain(uint8_t step)
 {
 	static const uint16_t q8[11] = { 81, 102, 128, 161, 203, 256, 322, 406, 511, 643, 810 };
 	STORE(mic_gain_q8, q8[step > 10 ? 10 : step]);
+}
+
+void ambeVoiceSetMicGainDb(int8_t db)
+{
+	STORE(mic_gain_q8, voice_gain_q8(db));
 }
 
 void ambeVoiceSetEncodeOptions(uint32_t opts)

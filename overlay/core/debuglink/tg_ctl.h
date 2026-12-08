@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DL_CMD_TG	0x28
+#define DL_CMD_TG	0x63
 
 // Operations (first payload byte). Little endian. Every answer: status u8, held u16, last u16, n u8, n x tg u16 (the
 // lockout list)

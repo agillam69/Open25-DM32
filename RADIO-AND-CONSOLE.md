@@ -42,7 +42,10 @@ Checked on air 2026-12-06: whole calls play.
 | Settings: audio output and buffer, screen zoom and refresh (normal / slow / off), keypad, history, always on top | `radio_console.py` (Console > Settings) |
 | Raw Phase 2 capture (dev24): Phase 2 > Capture raw Phase 2 signal keeps the next Phase 2 call's first 1.5 s of the radio's 8 kHz receive signal, saved as recordings/p2raw/*.wav with the system's seed; replay offline with `p2pc.py --replay FILE --tap` | `radio_console.py` (Phase 2 menu), `tools/p25p2/p2pc.py` |
 | Phase 2 (TDMA) decode on the PC: plays and records like the rest; needs the Phase 2 firmware build | `radio_console.py` (Phase 2 menu), or `tools/p25p2/p2pc.py` alone |
-| Dual watch (Quick actions: Mark for dual, Dual on/off): two channels of one zone in turn; not trunked channels | `radio_console.py` |
+| Dual watch (Quick actions: Mark for dual, Dual on/off): two channels in turn, of two zones with dev53, with A/B; not trunked channels | `radio_console.py` |
+| Scan activity: the channels a scan stopped on, how often and how long, and steady interference it skips (dev53) | Radio > Scan activity |
+| DMR Tier III channel (LCN) table, up to 64; channels the radio found by itself (dev53) | Codeplug editor > Trunked systems > LCN table, Add found channels |
+| Boot picture and quick jump keys (dev53) | Codeplug editor > Boot screen; the side key settings |
 | Codeplug editing in the console (Codeplug menu): trunked systems, channels, talk groups, RX group lists, zones; read and write the radio with no Python installed, the console letting go of the port meanwhile; a backup before every write, verified after | `radio_console.py` + `codeplug_editor.py` |
 | Talk groups from RadioReference: import a `trs_tg_<system>.csv` export (filter, hide encrypted), into the codeplug and an RX group list | Codeplug editor > Talk groups |
 | Import a Uniden scanner's favorites from a ProScan export: conventional channels the radio can receive as receive-only FM, P25 trunked sites as listen-only systems, a zone per favorites list (frequencies shared between zones) | `tools/import_proscan.py` |
