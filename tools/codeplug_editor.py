@@ -301,6 +301,7 @@ class Editor(tk.Toplevel):
 
     # ── layout ──
     def _build(self, port):
+        self.bind("<F1>", lambda e: self.show_help())
         top = ttk.Frame(self, padding=(8, 6))
         top.pack(fill="x")
         ttk.Label(top, text="Port").pack(side="left")
@@ -1369,6 +1370,17 @@ class Editor(tk.Toplevel):
         self.changed()
 
     # ── boot screen ──
+    def show_help(self):
+        """F1: the help page at the codeplug editor's section (tools/help_open.py)"""
+        try:
+            import help_open
+            if help_open.open_help(os.environ.get("OPEN25_HOME") or None, "6-the-codeplug-editor"):
+                return
+        except Exception:                   # noqa: BLE001
+            pass
+        messagebox.showinfo("Help", "The help page is not in this copy: see docs/help/HELP.md in the source.",
+                            parent=self)
+
     def boot_screen(self):
         """The picture the radio shows at power-on (dev53): a PNG or GIF cut to three colors, previewed, kept in the
         codeplug until Write to radio"""

@@ -55,6 +55,9 @@ def main():
            # rfoundry package and its codec maps), the bootloader route (serial_loader) and the codec merge
            "--hidden-import", "flash_wizard", "--hidden-import", "serial_loader", "--hidden-import", "hrc7000_codec",
            "--hidden-import", "rr_client",
+           # Help > Help contents (F1): the help page and its pictures (tools/help_open.py, docs/help)
+           "--hidden-import", "help_open", "--add-data", f"{HERE.parent / 'docs' / 'help' / 'index.html'};help",
+           "--add-data", f"{HERE.parent / 'docs' / 'help' / 'images'};help/images",
            # imports and the unit ID database (the codeplug editor)
            "--hidden-import", "open25_csv", "--hidden-import", "import_proscan", "--hidden-import", "cps_fast",
            "--hidden-import", "iddb_write", "--hidden-import", "iddb_read",
