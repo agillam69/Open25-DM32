@@ -276,7 +276,7 @@ the next Connect.
 
 ### Recordings
 
-![Recordings](images/recordings.png)
+![Recordings](images/saved-calls.png)
 
 **Record > Recordings: play, name, export...**
 - **Find** searches the title, talk group, name, channel and caller. **Day** limits the list to one day.
@@ -505,7 +505,7 @@ Encrypted calls are never followed, so they are never recorded.
 
 ## 9. Systems from RadioReference
 
-![Download from RadioReference](images/editor-radioreference.png)
+![Download from RadioReference](images/editor-rr-download.png)
 
 With a RadioReference **Premium** subscription:
 1. Open **Talk groups > Download from RadioReference...**
