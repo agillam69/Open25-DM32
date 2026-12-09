@@ -1663,7 +1663,29 @@ class Console:
         c.add_separator()
         c.add_command(label="Add the selected call's talk group...", command=self.add_call_tg)
         bar.add_cascade(label="Codeplug", menu=c)
+        h = tk.Menu(bar, tearoff=0)
+        h.add_command(label="Help contents", accelerator="F1", command=self.show_help)
+        h.add_command(label="About", command=self.about)
+        bar.add_cascade(label="Help", menu=h)
+        self.win.bind("<F1>", lambda e: self.show_help())
         self.win.configure(menu=bar)
+
+    def show_help(self, section=""):
+        """Help > Help contents (F1): docs/help/index.html in the web browser (tools/help_open.py)"""
+        try:
+            import help_open
+            if help_open.open_help(home(), section):
+                return
+        except Exception as e:              # noqa: BLE001
+            log_error("help", type(e), e, e.__traceback__)
+        messagebox.showinfo("Help", "The help page is not in this copy of the console: see docs/help/HELP.md in "
+                            "the source.", parent=self.win)
+
+    def about(self):
+        messagebox.showinfo("About", "Open25 console for the Baofeng DM-32UV\n\nThe radio's screen, keys "
+                            "and audio on the PC, call history, recording, the codeplug editor and the firmware "
+                            "wizard.\n\nMIT licence; see CREDITS.md for the projects it builds on.\n\nHelp: F1",
+                            parent=self.win)
 
     def scan_options(self):
         if not self.link:

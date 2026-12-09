@@ -93,6 +93,8 @@ def main():
     setup = (HERE / "release" / "SETUP.md").read_text(encoding="utf-8")
     (dest / "SETUP.md").write_text(setup.replace("{VERSION}", ver), encoding="utf-8", newline="\n")
 
+    # the help (also inside the exe: Help > Help contents, F1)
+    shutil.copytree(ROOT / "docs" / "help", dest / "help")
     for f in ("MMR-RMR.md", "RADIO-REFERENCE.md"):
         shutil.copy2(HERE / "release" / f, dest / f)
 

@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- made by tools/help_build.py from HELP.md: edit that -->
+<html lang="en"><head><meta charset="utf-8"><title>Open25 help</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+body { font: 15px/1.55 "Segoe UI", system-ui, sans-serif; color: #1d1d1f; background: #fafafa; margin: 0; }
+main { max-width: 980px; margin: 0 auto; padding: 24px 32px 64px; background: #fff; }
+h1 { font-size: 28px; border-bottom: 3px solid #1aa6a6; padding-bottom: 8px; }
+h2 { font-size: 22px; margin-top: 40px; border-bottom: 1px solid #ddd; padding-bottom: 4px; }
+h3 { font-size: 17px; margin-top: 28px; }
+img { max-width: 100%; border: 1px solid #ccc; border-radius: 4px; margin: 8px 8px 8px 0; vertical-align: top;
+      box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+table { border-collapse: collapse; margin: 12px 0; width: 100%; }
+th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: #eef7f7; }
+code { background: #f1f1f1; padding: 1px 4px; border-radius: 3px; font-size: 13px; }
+blockquote { margin: 12px 0; padding: 8px 14px; background: #fff7e6; border-left: 4px solid #f0a020; }
+a { color: #0b7a7a; }
+img[src*="radio-"] { width: 220px; }
+hr { border: 0; border-top: 1px solid #ddd; margin: 24px 0; }
+</style></head><body><main>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Open25-DM32 Contributors -->
+
+<h1 id="open25-for-the-baofeng-dm-32uv-help">Open25 for the Baofeng DM-32UV: help</h1>
+<p>This is the help for the Open25 firmware on the radio and for the Windows program that goes with it,
+<code>Open25Console.exe</code>: the <strong>console</strong> (the radio on your PC) and its <strong>codeplug editor</strong>.</p>
+<p>In the console, <strong>Help &gt; Help contents</strong> (or <strong>F1</strong>) opens this page. Press <strong>F1</strong> in the codeplug editor to jump to
+its section.</p>
+<p>The screenshots use a made-up demo codeplug. Your channels, zones and talk groups will be your own.</p>
+<h2 id="contents">Contents</h2>
+<ol>
+<li><a href="#1-what-open25-is">What Open25 is</a></li>
+<li><a href="#2-installing-and-updating-the-firmware">Installing and updating the firmware</a></li>
+<li><a href="#3-using-the-radio-on-its-own">Using the radio on its own</a></li>
+<li><a href="#4-the-console">The console</a></li>
+<li><a href="#5-console-menus-and-windows">Console menus and windows</a></li>
+<li><a href="#6-the-codeplug-editor">The codeplug editor</a></li>
+<li><a href="#7-scanning-dual-watch-lockout-and-hold">Scanning, dual watch, lockout and hold</a></li>
+<li><a href="#8-recording-calls">Recording calls</a></li>
+<li><a href="#9-systems-from-radioreference">Systems from RadioReference</a></li>
+<li><a href="#10-troubleshooting">Troubleshooting</a></li>
+<li><a href="#11-where-files-are-kept">Where files are kept</a></li>
+</ol>
+<hr />
+<h2 id="1-what-open25-is">1. What Open25 is</h2>
+<p>Open25 turns a Baofeng DM-32UV into a scanner for digital trunked radio systems:</p>
+<ul>
+<li><strong>P25 Phase 1 trunking.</strong> The radio follows a system's control channel and plays the talk groups you choose.</li>
+<li><strong>P25 Phase 2 (two-slot TDMA), experimental.</strong> Calls play on the radio itself. They're fine on a strong signal but
+  can break up on a weak one.</li>
+<li><strong>DMR Tier III trunking, experimental.</strong> Each system has a table of up to 64 channels (LCNs).</li>
+<li><strong>Conventional channels:</strong> FM, DMR, P25 and NXDN. A zone can mix them with trunked channels and be scanned as one.</li>
+<li><strong>Air band AM receive, GPS, dual watch across zones, scan lists, screen styles and a boot picture.</strong></li>
+</ul>
+<p>On trunked systems the radio <strong>only listens</strong>. It never registers, affiliates or calls. <strong>Encrypted calls are always
+skipped</strong>, and nothing in Open25 decrypts them.</p>
+<p>The radio works on its own with no PC. Plug in the programming cable and the console adds:
+- the radio's screen, keys and audio on the PC
+- a list of every call, with talk group names and who is talking
+- recording
+- the codeplug editor</p>
+<blockquote>
+<p>Flashing firmware can leave a radio unusable until it is flashed again. You do it at your own risk, and there is no
+warranty.</p>
+</blockquote>
+<h2 id="2-installing-and-updating-the-firmware">2. Installing and updating the firmware</h2>
+<p>You need:
+- the radio, charged
+- the DM-32 USB programming cable
+- a Windows 10 or 11 PC
+- for a <strong>first install</strong> only, Baofeng's own firmware file <code>DM32.01.01.049.bin</code> from Baofeng's website. The radio's
+  voice codec is taken from it on your PC. Keep the file: flashing it back is how you return the radio to stock.</p>
+<p>Open the wizard with <strong>Console &gt; Install or update firmware...</strong></p>
+<p><img alt="The firmware wizard" src="images/firmware-wizard.png" /></p>
+<ol>
+<li><strong>The radio runs:</strong>
+   - Choose <strong>Open25 (or RadioFoundry) already: update it</strong> for an update. Your codeplug is backed up to <code>backup/</code>
+     and kept.
+   - Choose <strong>Baofeng's stock firmware: first install</strong> the first time. The wizard then asks for <code>DM32.01.01.049.bin</code>
+     and merges the codec into the image on your PC.</li>
+<li><strong>Cable port:</strong> the programming cable's COM port.</li>
+<li><strong>Firmware:</strong> in a release download this is <code>firmware/rfoundry_dm32.bin</code>, already filled in.</li>
+<li>Put the radio in <strong>update mode</strong>:</li>
+<li>Switch it off.</li>
+<li>Hold <strong>PTT</strong> and <strong>SK1</strong> (the side key just below PTT) and switch it on.</li>
+<li>The green LED lights and the screen stays dark. Let go of the keys.</li>
+<li>Click <strong>Write the firmware</strong>. The old firmware is erased (up to 15 seconds), the new one is written, and the radio
+   restarts.</li>
+<li>When the Open25 home screen shows, click <strong>Check the radio</strong>.</li>
+</ol>
+<p>The console lets go of the cable while the wizard uses it, and connects again afterwards.</p>
+<p><strong>Going back to stock:</strong> flash <code>DM32.01.01.049.bin</code> with Baofeng's own update tool. Open25 never writes the stock
+codeplug, the factory calibration or the bootloader, so your stock settings come back as they were.</p>
+<h2 id="3-using-the-radio-on-its-own">3. Using the radio on its own</h2>
+<h3 id="the-home-screen">The home screen</h3>
+<p><img alt="The radio's home screen" src="images/radio-home.png" /></p>
+<p>From the top:
+- <strong>Status bar:</strong> the state (IDLE, RX, SCAN), the mode (FM, DMR, P25), the signal and the battery.
+- <strong>Zone and position:</strong> "UHF CB REPEATER", channel 1 of 16.
+- <strong>Channel:</strong> its number and name, big.
+- <strong>Frequency:</strong> the arrow means a repeater (transmit offset).
+- <strong>Settings line:</strong> tone, bandwidth, power and squelch.
+- <strong>Activity area:</strong> while a call plays it shows the talk group and the caller (with a name from the contacts or ID
+  database). When it's quiet, it shows the last call.
+- <strong>Bottom line:</strong> what the keys do here. OK opens the menu and * opens the Quick menu.</p>
+<p>On a trunked channel the talk line shows the talk group and its name, for example "TG 1001 Fire Dispatch".</p>
+<h3 id="keys">Keys</h3>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Up / Down</td>
+<td>The next or previous channel in the zone</td>
+</tr>
+<tr>
+<td>OK</td>
+<td>The main menu</td>
+</tr>
+<tr>
+<td>*</td>
+<td>The Quick menu</td>
+</tr>
+<tr>
+<td>Back</td>
+<td>Back one screen; on Home it clears a message</td>
+</tr>
+<tr>
+<td>0-9 on Home</td>
+<td>Find a channel, zone or setting by typing</td>
+</tr>
+<tr>
+<td>SK1, SK2</td>
+<td>What you set under Settings &gt; Keys (or in the editor's Side keys tab)</td>
+</tr>
+<tr>
+<td>PTT</td>
+<td>Unused on trunked channels: the radio never transmits on them</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-main-menu">The main menu</h3>
+<p><img alt="The main menu" src="images/radio-menu.png" /></p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 Contacts</td>
+<td>The codeplug's contacts and talk groups</td>
+</tr>
+<tr>
+<td>2 Messages</td>
+<td>DMR text messages received</td>
+</tr>
+<tr>
+<td>3 Recent</td>
+<td>The calls heard most recently</td>
+</tr>
+<tr>
+<td>4 Zones</td>
+<td>Pick a zone. The current one is shown on the right</td>
+</tr>
+<tr>
+<td>5 Channels</td>
+<td>The channels of the current zone</td>
+</tr>
+<tr>
+<td>6 Tools</td>
+<td>Scan, position (GPS), diagnostics, satellite passes</td>
+</tr>
+<tr>
+<td>7 Settings</td>
+<td>Everything else</td>
+</tr>
+</tbody>
+</table>
+<p>Press the item's number to go straight to it.</p>
+<h3 id="tools-and-settings">Tools and Settings</h3>
+<p><img alt="Tools" src="images/radio-tools.png" /> <img alt="Settings" src="images/radio-settings.png" /></p>
+<ul>
+<li><strong>Tools &gt; Scan</strong> starts or stops a scan of the zone (or of its scan list). <strong>OK, 6, 1</strong> does it from Home.</li>
+<li><strong>Settings:</strong></li>
+<li>Sound, Display, Talk &amp; listen, Privacy, Location, Connections and Power saving: the radio's options.</li>
+<li><strong>Keys:</strong> what the side keys do. You can also set them in the editor.</li>
+<li><strong>Key lock</strong>.</li>
+<li><strong>My radio:</strong> the radio's DMR ID and name.</li>
+<li><strong>Settings &gt; P25 trunking:</strong> shown on a trunked channel. It sets Skip encrypted, Motorola, Scan sites and Stay
+    for replies for that channel's system.</li>
+</ul>
+<h3 id="the-quick-menu">The Quick menu</h3>
+<p><img alt="The Quick menu" src="images/radio-quick.png" /></p>
+<p>Press <strong>*</strong> on Home. Each tile changes one thing on the current channel: <strong>1</strong> power, <strong>2</strong> squelch, <strong>3</strong> tone,
+<strong>4</strong> copy the channel to the VFO, <strong>5</strong> monitor, <strong>7</strong> dual watch, <strong>8</strong> bandwidth, <strong>9</strong> screen brightness.
+<strong>0</strong> opens all settings.</p>
+<h2 id="4-the-console">4. The console</h2>
+<p>Start <code>Open25Console.exe</code>, pick the cable's COM port and click <strong>Connect</strong>. To connect at start-up, run
+<code>Open25Console.exe --port auto</code>, which uses the first programming cable found.</p>
+<p><img alt="The console" src="images/console-main.png" /></p>
+<h3 id="top-row">Top row</h3>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Port</td>
+<td>The cable's COM port</td>
+</tr>
+<tr>
+<td>Refresh</td>
+<td>Look for COM ports again</td>
+</tr>
+<tr>
+<td>Find radios</td>
+<td>Try each port for a radio running Open25</td>
+</tr>
+<tr>
+<td>Connect / Disconnect</td>
+<td>Take the cable, or let it go so another program can use it</td>
+</tr>
+<tr>
+<td>New window</td>
+<td>A second console window, for a second radio on another cable</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-radios-screen">The radio's screen</h3>
+<p>The left side is a live copy of the radio's screen. Under it are:
+- the channel and the signal strength in dBm
+- the connection state
+- <strong>Show P25 scan:</strong> a frequency sweep looking for P25 control channels</p>
+<h3 id="keypad">Keypad</h3>
+<p>These buttons press the radio's keys: Menu/OK, Up, Down, Left, Right, Back, 0-9, * and #. <strong>Monitor</strong> opens the
+squelch while held. <strong>Right click</strong> any key for a long press.</p>
+<h3 id="quick-actions">Quick actions</h3>
+<table>
+<thead>
+<tr>
+<th>Button</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SK1, SK1 long, SK2, SK2 long</td>
+<td>Press the side keys, as you set them in the codeplug</td>
+</tr>
+<tr>
+<td>Scan on/off</td>
+<td>Start or stop a scan</td>
+</tr>
+<tr>
+<td>Lock out TG</td>
+<td>Never follow the last call's talk group again (press again on its next call to let it back in)</td>
+</tr>
+<tr>
+<td>Hold TG</td>
+<td>Follow only the last call's talk group</td>
+</tr>
+<tr>
+<td>Release hold</td>
+<td>Go back to following every talk group</td>
+</tr>
+<tr>
+<td>Prev zone, Next zone, Home zone</td>
+<td>Change zone (Home zone is the first zone in the codeplug)</td>
+</tr>
+<tr>
+<td>Name talker...</td>
+<td>Give the last caller's radio ID a name</td>
+</tr>
+<tr>
+<td>Mark for dual</td>
+<td>Mark this channel as the second channel for dual watch</td>
+</tr>
+<tr>
+<td>Dual on/off</td>
+<td>Watch the marked channel and the current channel in turn</td>
+</tr>
+<tr>
+<td>Dual A/B</td>
+<td>Swap which of the two is selected</td>
+</tr>
+</tbody>
+</table>
+<h3 id="audio">Audio</h3>
+<p><strong>PC volume</strong> and <strong>Mute</strong> change only what the PC plays, not the radio's own speaker. The line under it names the
+log file for this session. <strong>Recording off/on</strong> shows whether calls are being saved.</p>
+<h3 id="the-calls-panel">The Calls panel</h3>
+<p>Every call is listed with:
+- <strong>Time</strong> and <strong>TG</strong> (talk group)
+- <strong>Name:</strong> from the codeplug or your RadioReference download
+- <strong>Channel</strong>
+- <strong>From:</strong> the caller's radio ID, with its name if you have one
+- <strong>Sec:</strong> how long the call lasted
+- <strong>Rec:</strong> whether it was recorded</p>
+<p><strong>Double click</strong> a call to play its recording. <strong>Right click</strong> a call for more:
+- Play, or Name this recording
+- Name unit NNN (the caller)
+- Add the talk group to the codeplug
+- Lock out the talk group, let it back in, hold on it, or release the hold
+- Always or never record this talk group, or this channel</p>
+<p><strong>Play</strong> and <strong>Name...</strong> work on the selected call, <strong>Recordings...</strong> opens the recordings window, and <strong>Clear</strong>
+empties the list. Clear doesn't delete any recordings.</p>
+<h2 id="5-console-menus-and-windows">5. Console menus and windows</h2>
+<h3 id="menus">Menus</h3>
+<table>
+<thead>
+<tr>
+<th>Menu</th>
+<th>Items</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Console</td>
+<td>Settings...; Install or update firmware...; Open recordings folder; Open logs folder; New window; Close window</td>
+</tr>
+<tr>
+<td>View</td>
+<td>Keypad; Call history; Always on top; Show / hide P25 scan</td>
+</tr>
+<tr>
+<td>Record</td>
+<td>Record calls; Recordings: play, name, export...; Recording options...; Open recordings folder</td>
+</tr>
+<tr>
+<td>Radio</td>
+<td>Scan options (on the radio)...; Locked-out talk groups...; Scan activity...</td>
+</tr>
+<tr>
+<td>Phase 2</td>
+<td>Decode Phase 2 on the PC; Phase 2 options...; Capture raw Phase 2 signal (next call); Keep capturing every Phase 2 call</td>
+</tr>
+<tr>
+<td>Codeplug</td>
+<td>Codeplug editor...; Read from radio...; Add the selected call's talk group...</td>
+</tr>
+<tr>
+<td>Help</td>
+<td>Help contents (F1); About</td>
+</tr>
+</tbody>
+</table>
+<h3 id="settings">Settings</h3>
+<p><strong>Console &gt; Settings...</strong> has four tabs. <strong>Save</strong> keeps the changes.</p>
+<p><img alt="Settings: Recording" src="images/settings-recording.png" /></p>
+<p><strong>Recording:</strong>
+- <strong>Record calls:</strong> on or off.
+- <strong>Folder:</strong> where recordings go. Leave it empty for <code>recordings/</code> beside the program.
+- <strong>Talk group rule</strong> and <strong>Talk groups:</strong>
+  - "all" records every talk group.
+  - "only" records just the talk groups listed (for example <code>30584, 30580-30589</code>).
+  - "except" records all but those.
+- <strong>Channel rule</strong> and <strong>Channels:</strong> the same, by channel name or number.
+- <strong>Record when:</strong>
+  - "both" saves a call only if both rules allow it.
+  - "either" saves it if one rule does.
+- <strong>Shortest kept (s):</strong> shorter calls are thrown away.
+- <strong>Call ends after (s):</strong> a reply within this many seconds of silence goes in the same file.
+- <strong>File names:</strong> a pattern made from <code>{date} {time} {tg} {name} {channel} {from} {who} {kind}</code>.</p>
+<p><img alt="Settings: Audio" src="images/settings-audio.png" /></p>
+<p><strong>Audio:</strong> the PC's output device and the buffer. A bigger buffer means fewer dropouts but more delay. Changes apply at
+the next Connect.</p>
+<p><img alt="Settings: Interface" src="images/settings-interface.png" /></p>
+<p><strong>Interface:</strong>
+- <strong>Screen zoom:</strong> "auto" fits your display.
+- <strong>Screen refresh:</strong> "slow" or "off" leaves more of the cable for audio and Phase 2.
+- <strong>Keypad</strong>, <strong>Call history</strong> and <strong>Always on top:</strong> show or hide these.</p>
+<p><img alt="Settings: Phase 2" src="images/settings-phase2.png" /></p>
+<p><strong>Phase 2:</strong>
+- Decode Phase 2 (two-slot) voice on the PC instead of the radio.
+- <strong>Both time slots</strong> plays both slots, not only the granted one.
+- <strong>Voice library</strong> is the voice decoder. The public download doesn't include it, so Phase 2 on the PC needs one you
+  provide. The radio plays Phase 2 on its own without it.</p>
+<h3 id="recordings">Recordings</h3>
+<p><img alt="Recordings" src="images/recordings.png" /></p>
+<p><strong>Record &gt; Recordings: play, name, export...</strong>
+- <strong>Find</strong> searches the title, talk group, name, channel and caller. <strong>Day</strong> limits the list to one day.
+- <strong>Play</strong> and <strong>Stop</strong> play the selected recording.
+- <strong>Name...</strong> gives a recording a title.
+- <strong>Export selected</strong> saves the selected calls one of three ways:
+  - as separate WAV files
+  - as one joined WAV
+  - as a zip
+- <strong>Select all</strong> and <strong>Refresh</strong> work on the whole list.</p>
+<h3 id="scan-options-scan-activity-and-locked-out-talk-groups">Scan options, Scan activity and Locked-out talk groups</h3>
+<p><strong>Radio &gt; Scan options (on the radio)...</strong> sets the radio's own scan:
+- <strong>Listen time per channel:</strong> how long a quiet channel is listened to (50-1000 ms).
+- <strong>Priority:</strong> go back to the start channel after every two others.
+- <strong>Move on:</strong> after the hold time, when the signal ends, or never (stop on the first signal).
+- <strong>Hold time on a signal</strong> and <strong>Wait after a signal ends</strong>.</p>
+<p><strong>Radio &gt; Scan activity...</strong> lists the channels the scan stopped on for calls, with:
+- how often and for how long
+- when each was last heard
+- the stops it is leaving out as interference: a steady carrier with nothing on it is skipped for 5 minutes</p>
+<p>It updates every 10 seconds.</p>
+<p><strong>Radio &gt; Locked-out talk groups...</strong> shows the talk groups that are never followed. The console keeps this list and
+sends it to the radio every time it connects, because the radio forgets it when switched off. Select one and remove
+it to let it back in.</p>
+<h2 id="6-the-codeplug-editor">6. The codeplug editor</h2>
+<p><strong>Codeplug &gt; Codeplug editor...</strong> opens the editor. <strong>Codeplug &gt; Read from radio...</strong> opens it and reads the radio
+first. The editor works on a copy on your PC. Nothing changes on the radio until you click <strong>Write to radio</strong>.</p>
+<h3 id="the-top-of-the-window">The top of the window</h3>
+<table>
+<thead>
+<tr>
+<th>Control</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Port</td>
+<td>The cable. The console lets go of it during a read or write and connects again after</td>
+</tr>
+<tr>
+<td>Read from radio</td>
+<td>Read the radio's codeplug into the editor</td>
+</tr>
+<tr>
+<td>Write to radio</td>
+<td>Write the editor's codeplug to the radio. It is checked against the radio afterwards</td>
+</tr>
+<tr>
+<td>Back up radio first</td>
+<td>On by default: the radio's codeplug is saved to <code>backup/</code> before every write</td>
+</tr>
+<tr>
+<td>Open..., Save, Save as...</td>
+<td>Codeplug files (<code>.bin</code>) on the PC</td>
+</tr>
+<tr>
+<td>Import</td>
+<td>Add from a codeplug <code>.bin</code>, an Open25 CSV (channels, zones, talk groups), a RadioReference talk group CSV or download, or a ProScan export (Uniden favorites). Imports only add; they never delete. Motorola CPS import is planned</td>
+</tr>
+<tr>
+<td>Boot screen...</td>
+<td>The picture shown when the radio starts</td>
+</tr>
+<tr>
+<td>Export</td>
+<td>An Open25 CSV (channels, zones, talk groups) to edit in a spreadsheet and import again, or a codeplug <code>.bin</code></td>
+</tr>
+<tr>
+<td>Close editor (back to console)</td>
+<td>Close the editor</td>
+</tr>
+</tbody>
+</table>
+<p>The two bars show how full the codeplug's two settings blocks are, and how many of the 256 system entries are in use.</p>
+<h3 id="trunked-systems">Trunked systems</h3>
+<p><img alt="Trunked systems" src="images/editor-trunked-systems.png" /></p>
+<p>On the left is the list of systems. Use <strong>New system...</strong> (P25) or <strong>New DMR system...</strong> (DMR Tier III) to add one,
+and <strong>Delete</strong> to remove one.</p>
+<p>For a <strong>P25 system</strong>:
+- <strong>Name, WACN, System ID</strong> and <strong>Control channel NAC.</strong> Leave a box blank to accept any value. RadioReference gives
+  these.
+- <strong>Hold after a call (s):</strong> how long the radio stays on a talk group after a call, waiting for a reply.
+- <strong>Change site below (dBm):</strong> with site scan, the signal at which the radio looks for a better site. 0 uses the
+  radio's own setting.
+- <strong>Unit ID on this system:</strong> 0 uses the radio's DMR ID.
+- <strong>Skip encrypted calls:</strong> on by default, and recommended.
+- <strong>Use only the programmed channel plan:</strong> ignore the plan the control channel announces.
+- <strong>Don't register:</strong> the radio never registers in any case. This box is kept for older codeplugs.
+- <strong>Scan sites while idle:</strong> move between the system's sites to find a good one.
+- <strong>Motorola system:</strong> decodes Motorola grants and patches (for example on Motorola-built state networks).
+- <strong>Stay on the voice channel for replies.</strong>
+- Click <strong>Apply</strong> after changing any of these.</p>
+<p><strong>Control channels</strong> are hunted in order, and the first is the primary.
+- <strong>Add...</strong> adds one, and <strong>Paste list...</strong> takes a list of frequencies.
+- <strong>Edit..., Remove, Up</strong> and <strong>Down</strong> work on the selected one.</p>
+<p><strong>Channel plan</strong> is optional, because the radio learns it from the control channel. Fill it in only if a system needs
+it.</p>
+<p>For a <strong>DMR Tier III system</strong>:
+- <strong>LCN table...</strong> holds up to 64 rows of logical channel number and frequency. Mark at least one row as a control
+  channel with a "c" after its frequency. Type or paste the table.
+- <strong>Add found channels</strong> adds the channels the radio found for itself while following calls.</p>
+<p><strong>Channels on this system</strong> lists the codeplug channels that use the system. <strong>New channel...</strong> makes another.</p>
+<h3 id="channels">Channels</h3>
+<p><img alt="Channels" src="images/editor-channels.png" /></p>
+<p>Every channel, with its mode, frequency, system, Follow all, talk group, RX group list and zones. The buttons:
+- <strong>New trunked channel...</strong>, <strong>New FM...</strong>, <strong>New P25...</strong>, <strong>New DMR...</strong> add a channel. New conventional channels
+  are receive only.
+- <strong>Rename...</strong>, <strong>Edit...</strong> and <strong>Delete</strong> change the selected channel.
+- <strong>Follow all on</strong> / <strong>Follow all off:</strong> a trunked channel with Follow all plays every talk group of its system.
+  Without it, it plays only its talk group and RX group list.
+- <strong>Make trunked...</strong> turns the channel into a trunked one.
+- <strong>Talk group...</strong> and <strong>RX group list...</strong> set what a trunked channel listens to.
+- <strong>Add to zone</strong> puts the channel in a zone.</p>
+<h3 id="talk-groups">Talk groups</h3>
+<p><img alt="Talk groups" src="images/editor-talk-groups.png" /></p>
+<p>The codeplug's contacts: name, ID, type and what uses each one.
+- <strong>New..., Edit..., Delete.</strong>
+- <strong>Add to RX group list...</strong>
+- <strong>Import RadioReference CSV...</strong> takes a talk group export from RadioReference.
+- <strong>Download from RadioReference...</strong> gets them straight from RadioReference (see section 9).</p>
+<p>The radio and the console show these names on calls.</p>
+<h3 id="rx-group-lists">RX group lists</h3>
+<p><img alt="RX group lists" src="images/editor-rx-group-lists.png" /></p>
+<p>A list holds up to 32 talk groups. A trunked channel without Follow all plays its talk group and its list's talk
+groups.
+- <strong>New list..., Rename..., Delete list</strong> work on the lists on the left.
+- <strong>Add talk groups..., Remove, Up</strong> and <strong>Down</strong> work on the talk groups on the right.
+- <strong>Use on channels...</strong> sets the list on several channels at once.</p>
+<p>Phase 2 calls are followed only for talk groups in a channel's talk group or RX group list, not through Follow all.</p>
+<h3 id="zones">Zones</h3>
+<p><img alt="Zones" src="images/editor-zones.png" /></p>
+<p>On the left are the zones. In the middle are all the channels (type in <strong>Find</strong> to filter them). On the right are the
+channels of the selected zone.
+- <strong>Drag</strong> channels between the boxes, or <strong>double click</strong> a channel, or use <strong>Add →</strong> and <strong>← Remove</strong>.
+- <strong>Move up</strong> and <strong>Move down</strong> (or dragging inside the zone) change the order.
+- A zone holds up to 80 channels. Taking a channel out of a zone doesn't delete the channel.
+- <strong>New..., Rename..., Delete</strong> work on the zones. The first zone is the Home zone.</p>
+<h3 id="unit-ids">Unit IDs</h3>
+<p><img alt="Unit IDs" src="images/editor-unit-ids.png" /></p>
+<p>Names for radio (unit) IDs. The console uses them to name callers, and so can the radio once they are written to it.
+- <strong>Add..., Edit..., Delete.</strong>
+- <strong>Import CSV..., Export CSV...</strong>
+- Right clicking a call in the console and choosing <strong>Name unit...</strong> adds to this list too.</p>
+<p>The list is kept in <code>data/radio_ids.csv</code> on your PC.</p>
+<h3 id="side-keys">Side keys</h3>
+<p><img alt="Side keys" src="images/editor-side-keys.png" /></p>
+<p>What each key does on a <strong>press</strong> and on a <strong>long press</strong>:
+- <strong>SK1</strong> is the side key just below PTT, and <strong>SK2</strong> the one below it.
+- <strong>P1</strong> and <strong>P2</strong> are the left and right arrow keys. They act on the Home screen only.</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Default</td>
+<td>What the key does without Open25's setting (SK1: Monitor)</td>
+</tr>
+<tr>
+<td>Nothing</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Monitor</td>
+<td>Opens the squelch while held (press only)</td>
+</tr>
+<tr>
+<td>Power level</td>
+<td>The next power level</td>
+</tr>
+<tr>
+<td>Next zone, Prev zone</td>
+<td>Change zone</td>
+</tr>
+<tr>
+<td>Scan</td>
+<td>Scan on or off</td>
+</tr>
+<tr>
+<td>Key lock</td>
+<td>Lock or unlock the keys</td>
+</tr>
+<tr>
+<td>Home zone</td>
+<td>The first zone</td>
+</tr>
+<tr>
+<td>Copy to VFO</td>
+<td>The channel into the VFO</td>
+</tr>
+<tr>
+<td>Dual watch</td>
+<td>Dual watch on or off</td>
+</tr>
+<tr>
+<td>A/B</td>
+<td>The other dual watch channel</td>
+</tr>
+<tr>
+<td>VFO/Channel</td>
+<td>Between the channel and the VFO</td>
+</tr>
+<tr>
+<td>TG name / number</td>
+<td>Show the talk group's name or its number first</td>
+</tr>
+<tr>
+<td>Lock out TG</td>
+<td>Lock out the talk group of the trunked call followed now (or last)</td>
+</tr>
+<tr>
+<td>Hold TG</td>
+<td>Hold on that talk group, or release it</td>
+</tr>
+<tr>
+<td>Night mode</td>
+<td>Night mode on or off</td>
+</tr>
+<tr>
+<td>Scan: list / zone</td>
+<td>Scan the zone's scan list, or its own channels</td>
+</tr>
+<tr>
+<td>Bright / Dark mode</td>
+<td>The screen style</td>
+</tr>
+<tr>
+<td>Quick jump 1-4</td>
+<td>Go straight to a zone and channel, set under <strong>Quick jumps</strong> below</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Quick jumps:</strong> pick a zone and a channel for each of the four. <strong>Clear</strong> removes one.</p>
+<p>Changes go to the radio with <strong>Write to radio</strong>.</p>
+<h3 id="boot-screen">Boot screen</h3>
+<p><strong>Boot screen...</strong> sets the picture the radio shows while it starts. A PNG or GIF with flat colours works best. It
+is cut to three colours, and black or transparent parts show the screen's background. You see a preview, and the
+picture goes to the radio with <strong>Write to radio</strong>. With no picture, the radio shows its built-in mark.</p>
+<h2 id="7-scanning-dual-watch-lockout-and-hold">7. Scanning, dual watch, lockout and hold</h2>
+<p><strong>Scanning a zone</strong>
+- Start it with <strong>OK, 6, 1</strong>, with a side key set to <strong>Scan</strong>, or with <strong>Scan on/off</strong> in the console.
+- A zone can mix FM, DMR, P25 and trunked channels.
+- The trunked channels of one system make <strong>one stop</strong>, which listens for all their talk groups at once and holds on
+  a call it follows.
+- If one system's trunked channels are the zone's only stop, the radio stays on its control channel and follows calls
+  as they come.
+- <strong>Scan: list / zone</strong> switches between the zone's scan list and its own channels.
+- Steady interference with nothing on it is skipped for 5 minutes. <strong>Radio &gt; Scan activity</strong> shows what was skipped.</p>
+<p><strong>Dual watch</strong> watches two channels in turn. They can be in different zones.
+1. Go to the first channel and press <strong>Mark for dual</strong>.
+2. Go to the second channel and press <strong>Dual on/off</strong>.
+3. <strong>Dual A/B</strong> swaps which one is selected.</p>
+<p>Trunked channels can't be used for dual watch.</p>
+<blockquote>
+<p><strong>Scan and dual watch:</strong> pressing Scan while dual watch is on turns dual watch off first. The radio is then left on
+dual watch's <em>selected</em> channel, and the scan runs in <strong>that channel's zone</strong>. If the selected channel is in
+another zone, the radio seems to jump zones when you press Scan. Turn dual watch off first to scan the zone you are
+looking at.</p>
+</blockquote>
+<p><strong>Lockout and hold</strong> (trunked calls):
+- <strong>Lock out TG</strong> skips the talk group from then on. Press it again on its next call to let it back in.
+- <strong>Hold TG</strong> follows only that talk group until you press it again.
+- Both are on the side keys, in the console's Quick actions and on the Calls panel's right click menu.
+- The console sends its lockout list to the radio every time it connects.</p>
+<h2 id="8-recording-calls">8. Recording calls</h2>
+<ol>
+<li>Turn it on with <strong>Record &gt; Record calls</strong>.</li>
+<li>Each call is saved as its own WAV file in <code>recordings/&lt;date&gt;/</code>, with an index in <code>recordings/calls.csv</code>.</li>
+<li>Rules by talk group and by channel are in <strong>Record &gt; Recording options...</strong> (section 5). Right click a call to
+   always or never record its talk group or channel.</li>
+</ol>
+<p>Encrypted calls are never followed, so they are never recorded.</p>
+<h2 id="9-systems-from-radioreference">9. Systems from RadioReference</h2>
+<p><img alt="Download from RadioReference" src="images/editor-radioreference.png" /></p>
+<p>With a RadioReference <strong>Premium</strong> subscription:
+1. Open <strong>Talk groups &gt; Download from RadioReference...</strong>
+2. Enter the system id: the number in the system's page address, <code>radioreference.com/db/sid/NNNN</code>.
+3. Enter your user name and password, and the application key if asked.
+   - <strong>Remember</strong> keeps the user name and key on this PC, never the password.
+4. The talk groups are offered for import, with encrypted ones hidden. They are also saved in <code>data/</code> for the console
+   to name calls.
+5. For a P25 system, the editor then offers to add the system under <strong>Trunked systems</strong>, with its WACN, System ID
+   and every site's control channels. If the system is already there, it offers to add the control channels it lacks.</p>
+<p>Without an account, export the talk groups from RadioReference's website as CSV and use <strong>Import RadioReference
+CSV...</strong>, or type them in.</p>
+<h2 id="10-troubleshooting">10. Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No COM port in the list</td>
+<td>Plug in the cable and click <strong>Refresh</strong>. Device Manager &gt; Ports should show it. Install the cable's driver if it doesn't</td>
+</tr>
+<tr>
+<td>"Access denied" on the port</td>
+<td>Another program has the cable: another console window, the editor, the firmware wizard or a CPS. Close it, or click <strong>Disconnect</strong> there</td>
+</tr>
+<tr>
+<td>Connected but no sound</td>
+<td>Check <strong>PC volume</strong>, <strong>Mute</strong> and Settings &gt; Audio &gt; Output. The console needs firmware of its own version or newer: an older radio gets no sound, only a hint to update</td>
+</tr>
+<tr>
+<td>The editor's <strong>Write to radio</strong> fails ("Write failed", "reply b'Di'" or similar)</td>
+<td>A burst of noise on the cable spoiled one request. Click <strong>Write to radio</strong> again. If it keeps failing, close the console windows, unplug and replug the cable, read the radio and write again. Your backup is in <code>backup/</code></td>
+</tr>
+<tr>
+<td>Verify fails just after a write</td>
+<td>The radio restarts after a write. Wait a few seconds and read it again</td>
+</tr>
+<tr>
+<td>Side key does something else</td>
+<td>Check <strong>Side keys</strong> for both <strong>Press</strong> and <strong>Long press</strong>, then <strong>Write to radio</strong>. Scan with dual watch on: see section 7</td>
+</tr>
+<tr>
+<td>The radio won't enter update mode</td>
+<td>Switch it fully off. Hold PTT and SK1, switch on, and keep holding until the green LED lights</td>
+</tr>
+<tr>
+<td>A trunked system plays nothing</td>
+<td>Check the WACN, System ID and control channels. Check the channel has Follow all or a talk group / RX group list. Encrypted talk groups are skipped by design</td>
+</tr>
+<tr>
+<td>Phase 2 calls break up</td>
+<td>Phase 2 is experimental: a stronger signal (a better antenna, or a nearer site) helps</td>
+</tr>
+<tr>
+<td>The console closes unexpectedly</td>
+<td>Send <code>logs/console-errors.txt</code> and <code>logs/console-crash.txt</code> with your report</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-where-files-are-kept">11. Where files are kept</h2>
+<p>The console keeps its files in <code>C:\o25</code> if that folder exists, otherwise beside <code>Open25Console.exe</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Folder or file</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>backup/</code></td>
+<td>The radio's codeplug from before every write and every firmware update</td>
+</tr>
+<tr>
+<td><code>codeplugs/</code></td>
+<td>Codeplugs read from the radio</td>
+</tr>
+<tr>
+<td><code>recordings/</code></td>
+<td>Recorded calls, by date, with <code>calls.csv</code></td>
+</tr>
+<tr>
+<td><code>logs/</code></td>
+<td>Trunk logs, errors, crash reports</td>
+</tr>
+<tr>
+<td><code>data/</code></td>
+<td>Talk group names (<code>trs_tg_&lt;sid&gt;.csv</code>) and unit names (<code>radio_ids.csv</code>)</td>
+</tr>
+<tr>
+<td><code>console_settings.json</code></td>
+<td>The console's settings</td>
+</tr>
+</tbody>
+</table>
+<p>Keep <code>backup/</code> safe: it is how you put a codeplug back.</p>
+</main></body></html>

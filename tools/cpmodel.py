@@ -775,7 +775,9 @@ class Codeplug:
         if len(self.zones()) <= 1:
             raise CodeplugError("the radio needs at least one zone")
         base = ZONE_DATA + slot * 0xB0
-        self.img[base:base + 0xB0] = bytes([0xFF]) * 0xB0
+        # Name 0xFF (not in use), members 0: zone 0's members hold 0x806F, the zone layout byte (0-4: 80 channels per
+        # zone), and 0xFF there made the radio and this editor read every zone in the old 16-channel layout
+        self.img[base:base + 0xB0] = bytes([0xFF]) * 16 + bytes(160)
         self.img[ZONE_BITMAP + slot // 8] &= ~(1 << (slot % 8)) & 0xFF
         self.dirty = True
 

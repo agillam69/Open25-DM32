@@ -24,10 +24,11 @@ please don't send them bug reports about it.
 - **Windows console:** the radio's screen, keys and audio on the PC; every call listed with its talk group and caller;
   recording; and a codeplug editor that can download systems from RadioReference.
 
-**In the source, not in a release yet (dev53):** the firmware now builds on [RadioWorks](https://github.com/w2wfp/radioworks)
+**New in dev53:** the firmware now builds on [RadioWorks](https://github.com/w2wfp/radioworks)
 and adds screen styles, scan lists, GPS, air band AM receive, dual watch across zones, 64 channels per DMR trunked system
 (was 8), skipping of steady interference while scanning, a scan activity log, quick jump keys, a boot picture,
-Motorola-style tones and faster menus. The console and editor in the source need it; the released console goes with dev35.
+Motorola-style tones and faster menus. The console and editor in this release need dev53 on the radio, and the zip
+has both. The console now has a help file with screenshots (F1).
 
 On trunked systems it only receives: registering, affiliating and calling are left out of the firmware. Encrypted calls
 are skipped.
@@ -56,6 +57,8 @@ You need:
 
 Guides, also in the zip:
 
+- [Help](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/docs/help/HELP.md): the whole program with
+  screenshots, also in the console under **Help > Help contents** (F1).
 - [SETUP.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/SETUP.md): programming a trunked system, scanning and recording.
 - [RADIO-REFERENCE.md](https://github.com/agillam69/Open25-DM32/blob/feature/p25-trunking/tools/release/RADIO-REFERENCE.md): downloading a system with your RadioReference Premium
   account.
