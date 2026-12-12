@@ -162,6 +162,29 @@ static bool r_ref_trim(int16_t ppb) { ref_trim_ppb = ppb; return true; }
 static bool (*direct_q)(void);	// hal_radio_t.dmr_direct_query: what the board asks as it keys a burst
 static void r_dmr_direct_query(bool (*q)(void)) { direct_q = q; }
 static int direct_now(void) { return direct_q != NULL ? direct_q() : -1; }	// the board's answer at a burst now
+#if CONFIG_ACARS
+static bool fake_acars_listening;
+static unsigned fake_acars_reads;
+static bool fake_rx_am(uint32_t hz, radio_bw_t bw)
+{
+	const subtone_t none = { TONE_NONE, 0 };
+	return r_rx(hz, bw, &none);
+}
+static bool fake_acars_start(void) { fake_acars_listening = true; return true; }
+static void fake_acars_stop(void) { fake_acars_listening = false; }
+static uint16_t fake_acars_read(int16_t *samples, uint16_t count)
+{
+	if (!fake_acars_listening)
+		return 0;
+	fake_acars_reads++;
+	memset(samples, 0, count * sizeof samples[0]);
+	return count;
+}
+static const hal_afsk_t fake_acars_audio = {
+	.rx_rate_hz = ACARS_AUDIO_HZ, .rx_start = fake_acars_start,
+	.rx_stop = fake_acars_stop, .rx_read = fake_acars_read,
+};
+#endif
 static hal_radio_t fake_radio = { .init = r_init, .set_mode = r_set_mode, .rx = r_rx, .tx = r_tx, .tx_off = r_tx_off,
 					.status = r_status, .audio = r_audio, .tx_tone = r_tx_tone,
 					.tx_tone_key = r_tx_tone_key, .tx_dtmf = r_tx_dtmf, .ref_trim = r_ref_trim,
@@ -311,7 +334,8 @@ static struct {
 	uint32_t cc_hz, voice_hz;
 	uint16_t grant_tg, grant_ch;	// a group voice grant sent, 0: none
 	bool grant_enc;
-	bool iden2;			// identifier 2 (out of the radio's bands) sent too
+	bool iden2;
+	bool discovery_details;			// identifier 2 (out of the radio's bands) sent too
 	uint32_t units, rot;
 	uint8_t unit[P25_UNIT_BYTES_MAX];
 	uint16_t unit_syms, unit_at;
@@ -484,11 +508,24 @@ static void air_step(void);	// with the far radio's engine, below
 static bool far_on_air(void) { return false; }
 #endif
 
+#if CONFIG_POCSAG
+static bool fake_tap_active;
+static bool fake_tap_start(void) { fake_tap_active = true; return true; }
+static void fake_tap_stop(void) { fake_tap_active = false; }
+static uint16_t fake_tap_read(int16_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
+static const hal_baseband_t fake_tap = {
+	.rx_rate_hz = 8000, .rx_channels = 1, .rx_start = fake_tap_start,
+	.rx_stop = fake_tap_stop, .rx_read = fake_tap_read,
+};
+#endif
 const board_t board = {
 	.name = "fake",
 	.hwopts = fake_hwopts,
 	.hwopt_count = 1,
-	.caps = CAP_GPS,
+	.caps = CAP_GPS | (CONFIG_ACARS ? CAP_AM_RX | CAP_AM_AUDIO : 0),
+#if CONFIG_ACARS
+	.afsk = &fake_acars_audio,
+#endif
 	.gps = &fake_gps,
 	.bands = bands,
 	.band_count = 4,
@@ -511,6 +548,9 @@ const board_t board = {
 	.vocoder = &fake_vocoder,
 #if CONFIG_AIR
 	.air = &fake_air0,
+#if CONFIG_POCSAG
+	.baseband = &fake_tap,
+#endif
 #endif
 	.flash = &sim_flash,		// no map until test_factory_reset: RAM only, as on a radio without one
 };
@@ -974,7 +1014,7 @@ static radio_sm_t sm;
 
 static void req(uint8_t type, int32_t arg)
 {
-	radio_req_t r = { type, arg, 0 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 }
 
@@ -3033,7 +3073,7 @@ static void test_hotspot(void)
 	req(RREQ_HS_ENTER, 0);
 	CHECK(sm.hotspot && sm.view.hotspot && !sim.started && sim.cb == NULL && !sm.view.dmr.active);
 	CHECK(hw.set_mode_calls == modes);	// already in DMR
-	radio_req_t r = { RREQ_HS_FREQ, 438800000, 438800000 };
+	radio_req_t r = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(hw.rx_hz == 438800000 && hw.tx_hz == 438800000 && hw.tx_calls == tx0 + 1 &&
 		hw.tx_power == 1);
@@ -3069,7 +3109,7 @@ static void test_hotspot(void)
 	CHECK(!sm.hs_power_due);
 	sim.tx_active = false;
 	req(RREQ_HS_POWER, 255);
-	radio_req_t f = { RREQ_HS_FREQ, 438800000, 438800000 };
+	radio_req_t f = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
 	radio_sm_request(&sm, &f, now);
 	CHECK(!sm.dmr_keyed && hw.tx_calls == tx0 + 3);
 	set.tx_inhibit = false;
@@ -4227,7 +4267,7 @@ void radio_req_scan_w2(uint8_t cmd, bool zone_only) { (void)zone_only; req(RREQ_
 void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
 void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
 {
-	radio_req_t r = { RREQ_DUAL, 0, 0 };
+	radio_req_t r = { .type = RREQ_DUAL, .arg = 0, .arg2 = 0 };
 	if (ref != NULL) {
 		r.arg = (int32_t)radio_dual_arg(&ref[0], sel == 0);
 		r.arg2 = radio_dual_arg(&ref[1], sel != 0);
@@ -4255,7 +4295,7 @@ void radio_req_roam(uint8_t cmd) { req(RREQ_ROAM, cmd); }
 void radio_req_beep(uint8_t b) { req(RREQ_BEEP, b); }
 void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
 {
-	radio_req_t r = { RREQ_BEEP, b, delay_ms };
+	radio_req_t r = { .type = RREQ_BEEP, .arg = b, .arg2 = delay_ms };
 	radio_sm_request(&sm, &r, now);
 }
 void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
@@ -7630,7 +7670,7 @@ static void test_air_bench(void)
 	start();
 	req(RREQ_ZONE_POS, 3);			// DMR rptr, power 2
 	CHECK(sm.dmr_running);
-	radio_req_t r = { RREQ_AIR_BENCH, 1 | (5 << 8), 0 };
+	radio_req_t r = { .type = RREQ_AIR_BENCH, .arg = 1 | (5 << 8), .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(sm.air_bench && sm.bench_seq == 5 && !sm.dmr_running && hw_mode == RADIO_MODE_DMR && hw.rx_bw == RADIO_BW_12K5);
 	req(RREQ_PTT, 1);			// PTT gives way to the bench
@@ -7644,7 +7684,7 @@ static void test_air_bench(void)
 	for (int i = 0; i < AIR_DEPTH; i++) {
 		CHECK(fake_air0.tx_queue(&c));
 	}
-	r = (radio_req_t){ RREQ_AIR_TX, 1 | (6 << 8), 200 };
+	r = (radio_req_t){ .type = RREQ_AIR_TX, .arg = 1 | (6 << 8), .arg2 = 200 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(sm.bench_keyed && hw.keyed && fair[0].on && sm.view.state == RS_TX && sm.view.tx_auto);
 	CHECK(hw.tx_hz == 438500000 && hw.tx_bw == RADIO_BW_12K5 && hw.tx_tone.type == TONE_NONE);
@@ -7657,21 +7697,143 @@ static void test_air_bench(void)
 	radio_sm_request(&sm, &r, now);
 	CHECK(!sm.bench_keyed && !hw.keyed);
 	sm.set.tx_inhibit = false;
+	sm.view.ch.tx_hz = POCSAG_TX_DENIED_HZ;
+	int tx_calls = hw.tx_calls;
+	radio_sm_request(&sm, &r, now);
+	CHECK(!sm.bench_keyed && !hw.keyed && hw.tx_calls == tx_calls);
 	fake_air0.close();
 	// Leave: the channel again, DMR takes the modem back
-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(!sm.air_bench && sm.dmr_running);
 	// From a P25 channel: the engine stops for the bench and comes back after
 	req(RREQ_ZONE_POS, 2);
 	CHECK(radio_p25_running());
-	r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 1, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(sm.air_bench && !radio_p25_running());
-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
+	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
 	radio_sm_request(&sm, &r, now);
 	CHECK(!sm.air_bench && radio_p25_running());
 }
+
+#if CONFIG_PAGER_TX
+static void test_pager_tx(void)
+{
+	setup_codeplug_p25();
+	start();
+	uint32_t hz = sm.view.ch.tx_hz;
+	pager_tx_settings_t settings = { .hz = PAGER_TX_DEFAULT_HZ, .baud = 1200 };
+	pocsag_tx_page_t page;
+	CHECK(pocsag_tx_encode(&page, 1234567, "TEST"));
+	int tx_calls = hw.tx_calls;
+	radio_sm_pager_tx(&sm, (pager_tx_settings_t){ .hz = POCSAG_TX_DENIED_HZ, .baud = 1200 }, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_DENIED_FREQ && !sm.air_bench && !hw.keyed && hw.tx_calls == tx_calls);
+	radio_sm_pager_tx(&sm, (pager_tx_settings_t){ .hz = 1, .baud = 1200 }, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed);
+	radio_sm_pager_tx(&sm, (pager_tx_settings_t){ .hz = settings.hz, .baud = 513 }, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed);
+	radio_sm_pager_tx(&sm, (pager_tx_settings_t){ .hz = settings.hz, .baud = 1200,
+			   .power = board.power_count }, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed);
+	sm.set.tx_inhibit = true;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed);
+	sm.set.tx_inhibit = false;
+	req(RREQ_PTT, 1);
+	CHECK(hw.keyed && hw.tx_hz == hz);
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && hw.keyed && hw.tx_hz == hz && !sm.air_bench);
+	req(RREQ_PTT, 0);
+	rx_signal(radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT) - 10, true);
+	poll_for(200);
+	CHECK(sm.view.state == RS_RX && hw.audio);
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENDING && !hw.keyed && !hw.audio && hw.rx_hz == settings.hz);
+	rx_signal(120, true);
+	run(50);
+	CHECK(hw.keyed && hw.tx_power == 0 && hw.tx_hz == settings.hz);
+	CHECK(fair[0].q[0].syms[0] == 0xFF && fair[0].q[0].syms[1] == 0x55);
+	radio_req_t bench = { .type = RREQ_AIR_BENCH, .arg = 1 | (7 << 8), .arg2 = 0 };
+	radio_sm_request(&sm, &bench, now);
+	CHECK(sm.bench_seq == 7 && sm.view.pager_tx == PAGER_TX_SENDING);
+	run(2200);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENT && !hw.keyed && !sm.air_bench && !fair[0].open);
+	CHECK(fair[0].sent == 128u * page.count && fair[0].underruns == 0);
+	CHECK(sm.view.ch.tx_hz == hz && hw.rx_hz == hz && hw_mode == RADIO_MODE_FM);
+	settings.hz += 12500;
+	settings.baud = 2400;
+	settings.power = 1;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	run(50);
+	CHECK(hw.keyed && hw.tx_power == 1 && hw.tx_hz == settings.hz);
+	CHECK(fair[0].q[0].syms[0] == 0xF5 && fair[0].q[0].syms[1] == 0xF5);
+	run(1300);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENT && !hw.keyed && hw.rx_hz == hz);
+	CHECK(fair[0].sent == 64u * page.count && fair[0].underruns == 0);
+	settings.baud = 512;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	run(50);
+	CHECK(hw.keyed && hw.tx_hz == settings.hz);
+	// The alternating preamble takes nine or ten symbols per bit, continuously across chunks.
+	unsigned start_bit = 0;
+	for (unsigned q = 0; q < fair[0].qn; q++) {
+		const air_tx_chunk_t *chunk = &fair[0].q[q];
+		for (unsigned i = 0; i < chunk->nsyms; i++) {
+			unsigned at = q * AIR_CHUNK + i;
+			while (at >= ((start_bit + 1u) * 75u + 4u) / 8u)
+				start_bit++;
+			unsigned symbol = (chunk->syms[i / 4u] >> (6u - 2u * (i % 4u))) & 3u;
+			CHECK(symbol == (start_bit % 2u ? 1u : 3u));
+		}
+	}
+	run(3800);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENT && !hw.keyed && hw.rx_hz == hz);
+	CHECK(fair[0].sent == 300u * page.count && fair[0].underruns == 0);
+	sm.set.bcl = RADIO_BCL_CARRIER;
+	hw.st.carrier = true;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	run(50);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed && hw.rx_hz == hz);
+	sm.set.bcl = RADIO_BCL_OFF;
+	hw.st.carrier = false;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed && !sm.air_bench);
+	req(RREQ_PTT, 0);
+
+	req(RREQ_ZONE_POS, 3);	// The conventional DMR repeater.
+	const uint32_t dmr_rx = sm.view.ch.rx_hz, dmr_tx = sm.view.ch.tx_hz;
+	CHECK(sm.dmr_running && sm.view.channel_number == 4 && hw_mode == RADIO_MODE_DMR);
+	settings.baud = 1200;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENDING && !sm.dmr_running && hw.rx_hz == settings.hz);
+	run(50);
+	CHECK(hw.keyed && hw.tx_hz == settings.hz);
+	run(2200);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENT && !hw.keyed && !sm.air_bench && sm.dmr_running);
+	CHECK(sm.view.channel_number == 4 && sm.view.ch.tx_hz == dmr_tx && hw.rx_hz == dmr_rx && hw_mode == RADIO_MODE_DMR);
+
+	sm.view.ch.rx_only = true;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed && !sm.air_bench && sm.dmr_running);
+	sm.view.ch.rx_only = false;
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	req(RREQ_PTT, 1);
+	CHECK(sm.view.pager_tx == PAGER_TX_FAILED && !hw.keyed && !sm.air_bench && sm.dmr_running && hw.rx_hz == dmr_rx);
+	req(RREQ_PTT, 0);
+	req(RREQ_ZONE_POS, 2);
+	const uint32_t p25_rx = sm.view.ch.rx_hz;
+	CHECK(sm.view.channel_number == 3 && radio_p25_running());
+	radio_sm_pager_tx(&sm, settings, &page, now);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENDING && !radio_p25_running() && hw.rx_hz == settings.hz);
+	run(50);
+	CHECK(hw.keyed && hw.tx_hz == settings.hz);
+	run(2200);
+	CHECK(sm.view.pager_tx == PAGER_TX_SENT && !hw.keyed && radio_p25_running());
+	CHECK(sm.view.channel_number == 3 && hw.rx_hz == p25_rx);
+}
+#endif
 
 // The codec's side (core/p25/p25_codeplug.c, tested in p25CodeplugTest): a stored channel's set-up, by number, and
 // the radio-wide unit ID
@@ -8097,7 +8259,7 @@ static void site_unit(void)
 	}
 	while (n < 2) {
 		p25_tsbk_t m = { 0 };
-		switch (site.rot++ % 4) {
+		switch (site.rot++ % (site.discovery_details ? 6 : 4)) {
 		case 0:
 			m.kind = P25_TSBK_NET;
 			m.u.net.lra = 1;
@@ -8112,6 +8274,19 @@ static void site_unit(void)
 			m.u.site.rfss = 1;
 			m.u.site.site = 7;
 			m.u.site.ch = 0x1001;
+			break;
+		case 4:
+			m.kind = P25_TSBK_ADJ;
+			m.u.site.sysid = TS_SYSID;
+			m.u.site.rfss = 1;
+			m.u.site.site = 8;
+			m.u.site.ch = 0x1003;
+			break;
+		case 5:
+			m.kind = P25_TSBK_SCCB;
+			m.u.sccb.rfss = 1;
+			m.u.sccb.site = 7;
+			m.u.sccb.ch[0] = 0x1004;
 			break;
 		case 2:
 			if (!site.iden2) {
@@ -8865,6 +9040,9 @@ static void test_p25(void)
 	test_p25_leave();
 	test_p25_vfo();
 	test_air_bench();
+#if CONFIG_PAGER_TX
+	test_pager_tx();
+#endif
 	// Off P25 for the tests after: an FM channel, nothing of P25 left running
 	setup_codeplug();
 	req(RREQ_RELOAD, 0);
@@ -10872,7 +11050,7 @@ static void test_t3_dial(void)
 	radio_t3_dial_args("0123456789*#01234567", w);	// the first 16
 	CHECK(w[0] == 0x01234567u && w[1] == 0x89AB0123u);
 	radio_t3_dial_args("5551234", w);
-	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	radio_req_t r = { .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
 	unsigned from = sim.air_count;
@@ -10912,7 +11090,7 @@ static void test_t3_dial(void)
 
 	// No digits: refused, nothing asked for
 	radio_t3_dial_args("", w);
-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
+	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
 	radio_sm_request(&sm, &r, now);
 	from = sim.air_count;
 	req(RREQ_PTT, 1);
@@ -12254,8 +12432,354 @@ static void test_t3_stun(void)
 }
 #endif
 
+#if CONFIG_P25_DISCOVERY
+static void test_discovery(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	uint32_t original = sm.view.ch.rx_hz;
+	int txs = hw.tx_calls;
+	memset(&site, 0, sizeof site);
+	site.on = true;
+	site.iden2 = true;
+	site.discovery_details = true;
+	site.cc_hz = 419725000u;
+	site.voice_hz = 419800000u;
+	site.grant_tg = 201;
+	site.grant_ch = 0x1002;
+	radio_req_t r = { .type = RREQ_P25_DISCOVERY, .arg = 419718750, .arg2 = 419731250 };
+	const int modes = hw.set_mode_calls;
+	radio_sm_request(&sm, &r, now);
+	CHECK(!sm.dmr_running && hw.set_mode_calls == modes + 2 && hw_mode == RADIO_MODE_DMR);
+	CHECK(sm.discovery_held && hw.rx_hz == 419718750u);
+	req(RREQ_PTT, 1);
+	req(RREQ_AIR_BENCH, 1);
+	req(RREQ_AIR_TX, 1);
+#if CONFIG_POCSAG
+	radio_req_t pager_req = { .type = RREQ_PAGER, .arg = PAGER_DEFAULT_HZ, .arg2 = 512 };
+	radio_sm_request(&sm, &pager_req, now);
+	CHECK(!sm.pager_held);
+#endif
+	req(RREQ_VFO_SET, 145500000);
+	run(5500);
+	p25_discovery_status_t st;
+	p25_discovery_status(&st);
+	CHECK(st.held && !st.scanning && !st.failed && st.checked == 3 && st.count == 1);
+	p25_discovery_site_t found;
+	CHECK(p25_discovery_result(0, &found));
+	CHECK(found.hz == site.cc_hz && found.nac == TS_NAC && found.wacn == TS_WACN &&
+	      found.sysid == TS_SYSID && found.rfss == 1 && found.site == 7 && found.valid > 0);
+	p25_discovery_detail_t detail;
+	bool plan = false, neighbor = false, secondary = false;
+	for (unsigned i = 0; p25_discovery_detail(0, i, &detail); ++i) {
+		plan |= detail.kind == P25_TSBK_IDEN && detail.u.plan.id == 2;
+		neighbor |= detail.kind == P25_TSBK_ADJ && detail.u.neighbor.site == 8;
+		secondary |= detail.kind == P25_TSBK_SCCB && detail.u.secondary.ch[0] == 0x1004;
+	}
+	CHECK(plan && neighbor && secondary);
+	CHECK(!radio_p25_trunked() && !radio_p25_running() && !hw.keyed && hw.tx_calls == txs);
+	CHECK(!site.reg_rx && !site.aff_rx && !site.req_rx && !fair[0].begins);
+	req(RREQ_P25_DISCOVERY, 0); // exit while PTT is held must not key or restore yet
+	CHECK(sm.discovery_held && hw.tx_calls == txs);
+	req(RREQ_PTT, 0);
+	CHECK(!sm.discovery_held && hw.rx_hz == original && hw.tx_calls == txs);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	p25_discovery_status(&st);
+	CHECK(!st.held && st.count == 1);
+	site.on = false;
+	r.arg = 419725000; r.arg2 = 419725000;
+	radio_sm_request(&sm, &r, now);
+	run(600);
+	p25_discovery_status(&st);
+	CHECK(st.held && !st.scanning && st.count == 0 && st.checked == 1);
+	req(RREQ_P25_DISCOVERY, 0);
+	r.arg2 = 419724999;
+	radio_sm_request(&sm, &r, now);
+	p25_discovery_status(&st);
+	CHECK(!st.held && st.failed && hw.tx_calls == txs);
+	air_nofit = true;
+	r.arg2 = 419725000;
+	radio_sm_request(&sm, &r, now);
+	CHECK(!sm.discovery_held && hw.tx_calls == txs);
+	air_nofit = false;
+}
+#endif
+
+#if CONFIG_POCSAG
+static void test_pager(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	uint32_t original = sm.view.ch.rx_hz;
+	int txs = hw.tx_calls;
+	radio_req_t r = { .type = RREQ_PAGER, .arg = PAGER_DEFAULT_HZ, .arg2 = 1200 };
+	const int modes = hw.set_mode_calls;
+	radio_sm_request(&sm, &r, now);
+	CHECK(!sm.dmr_running && hw.set_mode_calls == modes + 2 && hw_mode == RADIO_MODE_DMR);
+	CHECK(sm.pager_held && fake_tap_active && hw.rx_hz == PAGER_DEFAULT_HZ);
+	req(RREQ_PTT, 1);
+	radio_sm_tick(&sm, now + 10);
+	radio_sm_poll(&sm, now + 20);
+	CHECK(hw.tx_calls == txs && !hw.keyed);
+	req(RREQ_VFO_SET, 145500000);
+	CHECK(hw.rx_hz == PAGER_DEFAULT_HZ);
+	req(RREQ_PTT, 0);
+	req(RREQ_PAGER, 0);
+	CHECK(!sm.pager_held && !fake_tap_active && hw.rx_hz == original);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	CHECK(hw.tx_calls == txs);
+
+#if CONFIG_SFR
+	chans[4].sfr_flag1 = SFR_CHANNEL_FLAG1_ENABLED;
+	chans[4].sfr_a = SFR_ROLE_RPT_STANDARD;
+	reload_channel();
+	CHECK(sm.sfr_rpt && sm.dmr_keyed && !sm.view.dmr.sfr_keyed);
+	txs = hw.tx_calls;
+	radio_sm_request(&sm, &r, now);
+	CHECK(sm.pager_held && !sm.sfr_rpt && !sm.dmr_keyed && hw.tx_calls == txs);
+	req(RREQ_PAGER, 0);
+	CHECK(!sm.pager_held && sm.sfr_rpt && sm.dmr_keyed && hw.rx_hz == original);
+#endif
+}
+
+// Open25 (dev60rw): the POCSAG range scan steps 12.5 kHz, passes over weak channels, tries each baud on a strong one,
+// wraps at the end, and never keys
+static void test_pager_scan(void)
+{
+	setup_codeplug();
+	start();
+	const uint32_t original = sm.view.ch.rx_hz;
+	const int txs = hw.tx_calls;
+	const int16_t rssi = hw.st.rssi_dbm;
+	const uint8_t noise = hw.st.noise;
+	const uint32_t far = far_hz;
+	far_hz = 0;	// the strength is hw.st's
+	uint32_t t = now;
+	pager_scan_status_t sc;
+	hw.st.rssi_dbm = -130;	// nothing on any channel: squelch shut
+	hw.st.noise = 250;
+	radio_req_t r = { .type = RREQ_PAGER_SCAN, .arg = 148000000, .arg2 = 148025000 };
+	radio_sm_request(&sm, &r, t);
+	radio_sm_pager_scan(&sc);
+	CHECK(sm.pager_held && fake_tap_active && sc.on && !sc.holding && hw.rx_hz == 148000000u);
+	t += 70;
+	radio_sm_tick(&sm, t);
+	CHECK(hw.rx_hz == 148012500u);
+	t += 70;
+	radio_sm_tick(&sm, t);
+	CHECK(hw.rx_hz == 148025000u);
+	t += 70;
+	radio_sm_tick(&sm, t);
+	radio_sm_pager_scan(&sc);
+	CHECK(hw.rx_hz == 148000000u && sc.sweeps == 1 && sc.rssi_dbm == -130);
+	// A carrier: the decoder at each rate in turn, then the next channel (the fake tap gives no sync word)
+	hw.st.rssi_dbm = -90;
+	hw.st.noise = 0;
+	t += 70;
+	radio_sm_tick(&sm, t);
+	CHECK(hw.rx_hz == 148000000u && fake_tap_active && pager_view()->status.baud == 512);
+	t += 2500;
+	radio_sm_tick(&sm, t);
+	CHECK(hw.rx_hz == 148000000u && pager_view()->status.baud == 1200);
+	t += 1300;
+	radio_sm_tick(&sm, t);
+	CHECK(hw.rx_hz == 148000000u && pager_view()->status.baud == 2400);
+	t += 800;
+	radio_sm_tick(&sm, t);
+	radio_sm_pager_scan(&sc);
+	CHECK(hw.rx_hz == 148012500u && sc.on && sc.hits == 0);
+	// Stopping the scan leaves Pager RX on; Pager RX off ends both and brings the channel back
+	r.arg = r.arg2 = 0;
+	radio_sm_request(&sm, &r, t);
+	radio_sm_pager_scan(&sc);
+	CHECK(!sc.on && sm.pager_held);
+	r.arg = 148000000;
+	r.arg2 = 148025000;
+	radio_sm_request(&sm, &r, t);
+	req(RREQ_PAGER, 0);
+	radio_sm_pager_scan(&sc);
+	CHECK(!sc.on && !sm.pager_held && hw.rx_hz == original && hw.tx_calls == txs);
+	hw.st.rssi_dbm = rssi;
+	hw.st.noise = noise;
+	far_hz = far;
+}
+#endif
+#if CONFIG_WATERFALL
+static void test_waterfall(void)
+{
+	setup_codeplug();
+	start();
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	const uint32_t center = 446100000u, step = WATERFALL_STEP_DEFAULT;
+	const uint32_t original = sm.view.ch.rx_hz;
+	const int txs = hw.tx_calls;
+	radio_req_t sweep = { .type = RREQ_WATERFALL, .arg = (int32_t)center, .arg2 = step };
+	radio_sm_request(&sm, &sweep, now);
+	CHECK(!sm.dmr_running && hw_mode == RADIO_MODE_FM);
+	CHECK(sm.waterfall_held && sm.view.waterfall.state == WATERFALL_SWEEPING);
+	CHECK(hw.rx_hz == center - 24u * step && sm.view.ch.rx_hz == original);
+	hw.st.rssi_dbm = -99;
+	run(1400);
+	CHECK(sm.view.waterfall.row == 0);
+	run(40);
+	CHECK(sm.view.waterfall.row == 1 && sm.view.waterfall.strength[0] == 31);
+	CHECK(sm.view.waterfall.strength[WATERFALL_BINS - 1] == 31);
+	req(RREQ_WATERFALL, -1);
+	run(1500);
+	CHECK(sm.view.waterfall.state == WATERFALL_PAUSED && sm.view.waterfall.row == 1);
+	req(RREQ_WATERFALL, -1);
+	run(1460);
+	CHECK(sm.view.waterfall.state == WATERFALL_SWEEPING && sm.view.waterfall.row == 2);
+	req(RREQ_PTT, 1);
+	req(RREQ_VFO_SET, 145500000);
+	req(RREQ_P25_DISCOVERY, 419725000);
+	CHECK(sm.waterfall_held && hw.tx_calls == txs && sm.view.ch.rx_hz == original);
+	req(RREQ_WATERFALL, 0);
+	CHECK(sm.waterfall_held && sm.view.waterfall.state == WATERFALL_IDLE && hw.tx_calls == txs);
+	req(RREQ_PTT, 0);
+	CHECK(!sm.waterfall_held && hw.rx_hz == original && hw.tx_calls == txs);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+
+	sweep.arg = 174000000;
+	radio_sm_request(&sm, &sweep, now);
+	CHECK(sm.view.waterfall.state == WATERFALL_FAILED && !sm.waterfall_held && hw.rx_hz == original);
+#if CONFIG_POCSAG
+	radio_req_t pager = { .type = RREQ_PAGER, .arg = PAGER_DEFAULT_HZ, .arg2 = 1200 };
+	radio_sm_request(&sm, &pager, now);
+	CHECK(sm.pager_held);
+	sweep.arg = center;
+	radio_sm_request(&sm, &sweep, now);
+	CHECK(sm.pager_held && !sm.waterfall_held && sm.view.waterfall.state == WATERFALL_FAILED);
+	req(RREQ_PAGER, 0);
+#endif
+}
+#endif
+
+#if CONFIG_ACARS
+static void test_acars_receiver(void)
+{
+	setup_codeplug();
+	fake_radio.rx_am = fake_rx_am;
+	start();
+	req(RREQ_ZONE_POS, 3);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	uint32_t original = sm.view.ch.rx_hz;
+	int tx_calls = hw.tx_calls;
+	fake_acars_reads = 0;
+	req(RREQ_ACARS, ACARS_DEFAULT_HZ);
+	CHECK(!sm.dmr_running && hw_mode == RADIO_MODE_FM);
+	CHECK(sm.acars_held && fake_acars_listening && hw.rx_hz == ACARS_DEFAULT_HZ && hw_mode == RADIO_MODE_FM);
+	sm.view.squelch = 9;
+	hw.st.noise = 120;	// speaker squelch closed
+	run(400);
+	CHECK(fake_acars_reads > 0 && sm.view.acars_count == 0 && !hw.audio);
+	uint32_t serial = sm.serial;
+	run(1100);
+	CHECK(sm.view.acars_stats.samples >= ACARS_AUDIO_HZ && sm.view.acars_count == 0);
+	// The UI only fetches a new view when its serial changes.
+	CHECK(sm.serial != serial);
+	req(RREQ_ACARS, 131450000);
+	CHECK(sm.acars_held && fake_acars_listening && hw.rx_hz == 131450000u);
+	req(RREQ_PTT, 1);
+	req(RREQ_VFO_SET, 146525000);
+	req(RREQ_AIR_BENCH, 1);
+	run(100);
+	CHECK(hw.tx_calls == tx_calls && sm.view.ch.rx_hz == original && hw.rx_hz == 131450000u);
+	req(RREQ_ACARS, 0);
+	CHECK(sm.acars_held && !fake_acars_listening && hw.tx_calls == tx_calls);
+	req(RREQ_PTT, 0);
+	CHECK(!sm.acars_held && hw.rx_hz == original && hw.tx_calls == tx_calls);
+	CHECK(sm.dmr_running && hw_mode == RADIO_MODE_DMR);
+	req(RREQ_ACARS, 155000000);
+	CHECK(sm.view.acars_state == ACARS_FAILED && !sm.acars_held && hw.rx_hz == original);
+	fake_radio.rx_am = NULL;
+}
+#endif
+
+#if CONFIG_SMARTSCAN
+static void smart_expect_next(uint16_t number)
+{
+	uint32_t stop = sm.scan.steps;
+	for (unsigned t = 0; t < 3000 && sm.scan.steps == stop; t += RADIO_POLL_MS)
+		poll_for(RADIO_POLL_MS);
+	CHECK(sm.scan.steps == stop + 1 && sm.view.channel_number == number);
+}
+
+static void test_smartscan(void)
+{
+	setup_codeplug();
+	zones[0].count = 3;
+	zones[0].channels[2] = 6;
+	zones[1].count = 2;
+	zones[1].channels[0] = 2;	// duplicate: one normal stop per sweep
+	zones[1].channels[1] = 7;
+	start();
+	radio_req_t r = {
+		.type = RREQ_SMARTSCAN,
+		.smartscan = { .zones = { 3 }, .hot_minutes = 1, .hot_interval = 2 },
+	};
+	radio_sm_request(&sm, &r, now);
+	CHECK(sm.view.scan == SCAN_SMART && sm.view.channel_number == 1);
+	rx_signal(8, true);
+	poll_for(100);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	rx_signal(120, true);
+	smart_expect_next(2);
+	rx_signal(8, true);
+	poll_for(100);
+	CHECK(sm.view.scan_phase == SCAN_PH_HOLD);
+	rx_signal(120, true);
+	smart_expect_next(1);	// hot revisit after two normal stops
+	smart_expect_next(6);	// resume the same normal sweep
+	smart_expect_next(7);	// from the other zone, skipping its duplicate
+	CHECK(sm.view.zone_index == 1);
+	smart_expect_next(2);	// rotate to the other hot channel across zones
+
+	now += 60000;
+	smart_expect_next(1);	// expired, so this is the normal wrap
+	smart_expect_next(2);
+	smart_expect_next(6);	// no hot revisit after expiration
+	smart_expect_next(7);
+	req(RREQ_SCAN, RSCAN_CANCEL);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_index == 0 && sm.view.channel_number == 1);
+
+	r.smartscan.zones[0] = 2;
+	radio_sm_request(&sm, &r, now);
+	CHECK(sm.view.scan == SCAN_SMART && sm.view.zone_index == 1 && sm.view.channel_number == 2);
+	req(RREQ_SCAN, RSCAN_NUISANCE);
+	CHECK(sm.view.channel_number == 7 && sm.view.scan_skipped == 1);
+	req(RREQ_SCAN, RSCAN_NUISANCE);
+	CHECK(sm.view.scan == SCAN_OFF && sm.view.zone_index == 0 && sm.view.channel_number == 1);
+
+	r.smartscan.zones[0] = 0;
+	radio_sm_request(&sm, &r, now);
+	CHECK(sm.view.smartscan_failed && sm.view.scan == SCAN_OFF);
+}
+#endif
+
 int main(void)
 {
+#if CONFIG_SMARTSCAN
+	test_smartscan();
+#endif
+#if CONFIG_ACARS
+	test_acars_receiver();
+#endif
+#if CONFIG_WATERFALL
+	test_waterfall();
+#endif
+#if CONFIG_P25_DISCOVERY
+	test_discovery();
+#endif
+#if CONFIG_POCSAG
+	test_pager();
+	test_pager_scan();
+#endif
 	test_tx_limit_op();
 	test_startup();
 #if CONFIG_SATELLITE_TLE

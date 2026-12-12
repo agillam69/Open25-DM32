@@ -384,6 +384,30 @@
 #ifndef CONFIG_P25_TRUNK
 #define CONFIG_P25_TRUNK		0
 #endif
+#ifndef CONFIG_P25_DISCOVERY
+#define CONFIG_P25_DISCOVERY 0
+#endif
+#ifndef CONFIG_ACARS
+#define CONFIG_ACARS		0
+#endif
+#ifndef CONFIG_WATERFALL
+#define CONFIG_WATERFALL		0
+#endif
+#ifndef CONFIG_SMARTSCAN
+#define CONFIG_SMARTSCAN		0
+#endif
+#if CONFIG_SMARTSCAN && !CONFIG_SCAN
+#error "CONFIG_SMARTSCAN needs CONFIG_SCAN"
+#endif
+#ifndef CONFIG_SYSTEM_STATS
+#define CONFIG_SYSTEM_STATS		0
+#endif
+#ifndef CONFIG_PAGER_TX
+#define CONFIG_PAGER_TX		0
+#endif
+#ifndef CONFIG_POCSAG
+#define CONFIG_POCSAG			0
+#endif
 #ifndef CONFIG_SPK_TAP
 #define CONFIG_SPK_TAP			0	// the speaker tap on the debug link (Open25, spk_tap.h)
 #endif
@@ -549,6 +573,15 @@
 #endif
 #if CONFIG_NET_PPP && !(CONFIG_HOSTLINK && CONFIG_DMR_IP_GATEWAY)
 #error "CONFIG_NET_PPP needs CONFIG_HOSTLINK and CONFIG_DMR_IP_GATEWAY"
+#endif
+#if CONFIG_P25_DISCOVERY && !CONFIG_P25_TRUNK
+#error "CONFIG_P25_DISCOVERY needs CONFIG_P25_TRUNK"
+#endif
+#if CONFIG_POCSAG && !CONFIG_AIR
+#error "CONFIG_POCSAG needs CONFIG_P25 or CONFIG_NXDN"
+#endif
+#if CONFIG_PAGER_TX && !CONFIG_AIR_RAW
+#error "CONFIG_PAGER_TX needs CONFIG_AIR_RAW"
 #endif
 #if CONFIG_HRC7000_NATIVE_RX && !CONFIG_AIR
 #error "CONFIG_HRC7000_NATIVE_RX needs CONFIG_P25 or CONFIG_NXDN (an air-framed mode)"

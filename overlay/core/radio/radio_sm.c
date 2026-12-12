@@ -30,6 +30,12 @@
 #if CONFIG_DMR_PRIVACY
 #include "dmr/dmrPrivacy.h"
 #endif
+#if CONFIG_P25_DISCOVERY
+#include "p25/p25_discovery.h"
+#endif
+#if CONFIG_POCSAG
+#include "pocsag/pager.h"
+#endif
 #include "radio/beep.h"	// beep_t (beep_play only with CONFIG_BEEP)
 #include "radio/beep_style.h"	// Open25 (dev45rw)
 #include "radio/sigtone.h"
@@ -1127,6 +1133,13 @@ static void satellite_apply_pending(radio_sm_t *sm, uint32_t now_ms);
 
 static void tune(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_P25_DISCOVERY
+	if (sm->discovery_held) return;
+#endif
+#if CONFIG_POCSAG
+	if (sm->pager_held)
+		return;
+#endif
 	#if CONFIG_SATELLITE_TLE
 	if ((sm->satellite_session || (sm->satellite_pending && sm->satellite_restore_config_pending)) &&
 	    !satellite_same_channel(sm)) {
@@ -1711,7 +1724,20 @@ static bool sfr_repeats_now(void)
 // can't key there would
 static bool tx_held(const radio_sm_t *sm)
 {
-	return sm->set.tx_inhibit || (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
+	return sm->set.tx_inhibit ||
+#if CONFIG_ACARS
+	       sm->acars_held ||
+#endif
+#if CONFIG_WATERFALL
+	       sm->waterfall_held ||
+#endif
+#if CONFIG_P25_DISCOVERY
+	       sm->discovery_held ||
+#endif
+#if CONFIG_POCSAG
+	       sm->pager_held ||
+#endif
+	       (board_hwopt_pending() != NULL) || (sm->batt.level == BATT_CRITICAL);
 }
 
 static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
@@ -1726,21 +1752,21 @@ static bool key_tx(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t pow
 	return board.radio->tx(hz, bw, power, tone);
 }
 
-static uint8_t tx_check(const radio_sm_t *sm)
+static uint8_t tx_check_on(const radio_sm_t *sm, uint32_t hz, bool check_bcl)
 {
 	const channel_t *ch = &sm->view.ch;
 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
 	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
-	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(ch->tx_hz))) {
+	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(hz))) {
 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
 	}
 #if CONFIG_AM_RX
-	if (sm->view.am || radio_am_tx_refused(ch->tx_hz)) {
+	if (sm->view.am || radio_am_tx_refused(hz)) {
 		return TXDENY_AM;	// the air band is receive only, whatever the codeplug says
 	}
 #endif
 #if CONFIG_BCAST_FM
-	if (sm->view.bcast || radio_bcast_tx_refused(ch->tx_hz)) {
+	if (sm->view.bcast || radio_bcast_tx_refused(hz)) {
 		return TXDENY_BCAST;	// so is the broadcast band
 	}
 #endif
@@ -1756,7 +1782,7 @@ static uint8_t tx_check(const radio_sm_t *sm)
 #else
 		return TXDENY_RX_ONLY;
 #endif
-	} else if (ch->tx_hz == 0) {
+	} else if (hz == 0) {
 		return TXDENY_NO_FREQ;
 	} else if (ch->rx_only) {
 		return TXDENY_RX_ONLY;
@@ -1765,8 +1791,8 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : !CONFIG_FM) {
 		return TXDENY_MODE;
 	}
-	if (!trunk && (!board_in_band(ch->tx_hz, true) ||
-	    (ch->mode == RADIO_MODE_P25 && !radio_p25_tx_allowed(ch->tx_hz)))) {
+	if (!trunk && (!board_in_band(hz, true) ||
+	    (ch->mode == RADIO_MODE_P25 && !radio_p25_tx_allowed(hz)))) {
 		return TXDENY_BAND;
 	}
 	if (board_hwopt_pending() != NULL) {
@@ -1776,10 +1802,15 @@ static uint8_t tx_check(const radio_sm_t *sm)
 	if (sm->batt.level == BATT_CRITICAL) {
 		return TXDENY_BATTERY;
 	}
-	if (bcl_busy(sm)) {
+	if (check_bcl && bcl_busy(sm)) {
 		return TXDENY_BUSY;
 	}
 	return TXDENY_NONE;
+}
+
+static uint8_t tx_check(const radio_sm_t *sm)
+{
+	return tx_check_on(sm, sm->view.ch.tx_hz, true);
 }
 
 // The board didn't key a frequency tx_check passed: a hardware option it still needs, or its own refusal (no
@@ -2693,6 +2724,13 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
 	}
 	uint8_t st = sm->view.dmr.state;
 	if (st != sm->dmr_prev_state) {
+#if CONFIG_SCAN
+		// Open25: a call the scan passes over (another talk group, a private call, one privacy keeps muted) still
+		// counts in its activity log. The scan itself never holds on it
+		if (st == RDMR_RX_OTHER && (sm->scan.kind == SCAN_ZONE || sm->scan.kind == SCAN_VFO)) {
+			scan_activity_hit(sm->view.vfo ? 0u : sm->view.channel_number, sm->view.ch.name, now_ms);
+		}
+#endif
 		// W2WFP Auto timeslot: the slot of a call that plays (not one digital monitor plays), learned when it ends
 		if (st == RDMR_RX) {
 			sm->ts_auto_rx = sm->view.dmr.hear_all ? 0 : sm->view.dmr.rx_ts;
@@ -5455,6 +5493,136 @@ static void scan_publish(radio_sm_t *sm)
 	}
 }
 
+#if CONFIG_SMARTSCAN
+// Only the radio task uses this session state. Keep it out of the hot radio view and task stack.
+static struct {
+	smartscan_cfg_t cfg;
+	zone_t zone_cache;
+	struct {
+		uint32_t heard_ms;
+		uint16_t number;
+		uint8_t zone, pos;
+	} hot[SMARTSCAN_HOT_MAX];
+	uint8_t seen[(CODEPLUG_CHANNELS_MAX + 7u) / 8u];
+	uint8_t skipped[(CODEPLUG_CHANNELS_MAX + 7u) / 8u];
+	uint16_t origin_zone, cache_index, next_zone, next_pos;
+	uint8_t hot_next, normal_stops;
+} smart RFOUNDRY_COLD_RAM;
+
+static const zone_t *smart_zone(radio_sm_t *sm, uint16_t index)
+{
+	if (sm->view.zone_index == index)
+		return &sm->zone;
+	if (smart.cache_index == index)
+		return &smart.zone_cache;
+	smart.cache_index = UINT16_MAX;
+	if (!read_zone(index, &smart.zone_cache))
+		return NULL;
+	smart.cache_index = index;
+	return &smart.zone_cache;
+}
+
+static bool smart_bit(const uint8_t *bits, uint16_t index)
+{
+	return (bits[index / 8u] & (1u << (index % 8u))) != 0;
+}
+
+static void smart_set(uint8_t *bits, uint16_t index)
+{
+	bits[index / 8u] |= (uint8_t)(1u << (index % 8u));
+}
+
+static bool smart_skipped(uint16_t number)
+{
+	return number == 0 || number > CODEPLUG_CHANNELS_MAX || smart_bit(smart.skipped, number - 1u);
+}
+
+static bool smart_tune(radio_sm_t *sm, uint16_t zi, const zone_t *zone, uint16_t pos, uint32_t now_ms)
+{
+	channel_t ch;
+	uint16_t number = zone->channels[pos];
+	if (smart_skipped(number) || !channel_read(number, &ch) || ch.scan_skip || !scan_listens(&ch, number))
+		return false;
+	set_zone(sm, zi, zone);
+	set_channel(sm, pos, &ch);
+	tune(sm, now_ms);
+	return true;
+}
+
+static bool smart_step(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (smart.normal_stops >= smart.cfg.hot_interval) {
+		smart.normal_stops = 0;
+		for (unsigned n = 0; n < SMARTSCAN_HOT_MAX; n++) {
+			unsigned i = smart.hot_next;
+			smart.hot_next = (uint8_t)((i + 1u) % SMARTSCAN_HOT_MAX);
+			uint16_t number = smart.hot[i].number;
+			if (!number)
+				continue;
+			if (now_ms - smart.hot[i].heard_ms >= smart.cfg.hot_minutes * 60000u) {
+				smart.hot[i].number = 0;
+				continue;
+			}
+			if (number == sm->view.channel_number || smart_skipped(number))
+				continue;
+			uint16_t zi = smart.hot[i].zone, pos = smart.hot[i].pos;
+			const zone_t *zone = smart_zone(sm, zi);
+			if (zone && pos < zone->count && zone->channels[pos] == number &&
+			    smart_tune(sm, zi, zone, pos, now_ms))
+				return true;
+		}
+	}
+	// Finish the current sweep and allow a fresh sweep after clearing its duplicate-channel map.
+	uint16_t zones = codeplug_zone_count();
+	if (zones > CODEPLUG_ZONES_MAX)
+		zones = CODEPLUG_ZONES_MAX;
+	for (unsigned n = 0; n <= zones; n++) {
+		if (smart.next_zone >= zones) {
+			smart.next_zone = 0;
+			memset(smart.seen, 0, sizeof smart.seen);
+		}
+		uint16_t zi = smart.next_zone;
+		const zone_t *zone = smart_bit(smart.cfg.zones, zi) ? smart_zone(sm, zi) : NULL;
+		while (zone && smart.next_pos < zone->count) {
+			uint16_t pos = smart.next_pos++;
+			uint16_t number = zone->channels[pos];
+			if (smart_skipped(number) || smart_bit(smart.seen, number - 1u))
+				continue;
+			smart_set(smart.seen, number - 1u);
+			if (smart_tune(sm, zi, zone, pos, now_ms)) {
+				smart.normal_stops++;
+				return true;
+			}
+		}
+		smart.next_zone++;
+		smart.next_pos = 0;
+	}
+	return false;
+}
+
+static void smart_heard(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint16_t number = sm->view.channel_number;
+	unsigned replace = 0;
+	uint32_t oldest = 0;
+	for (unsigned i = 0; i < SMARTSCAN_HOT_MAX; i++) {
+		if (smart.hot[i].number == number) {
+			replace = i;
+			break;
+		}
+		uint32_t age = smart.hot[i].number ? now_ms - smart.hot[i].heard_ms : UINT32_MAX;
+		if (age > oldest) {
+			oldest = age;
+			replace = i;
+		}
+	}
+	smart.hot[replace].number = number;
+	smart.hot[replace].heard_ms = now_ms;
+	smart.hot[replace].zone = (uint8_t)sm->view.zone_index;
+	smart.hot[replace].pos = (uint8_t)sm->view.zone_pos;
+}
+#endif
+
 // End the scan: stay where it is, or (cancel) go back to where it started
 static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 {
@@ -5487,6 +5655,17 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 			if (!dual_here(sm, sm->dual_sel)) {
 				dual_tune(sm, sm->dual_sel, now_ms);	// dual watch: back on the selected channel
 			}
+#if CONFIG_SMARTSCAN
+		} else if (kind == SCAN_SMART) {
+			uint16_t zi = smart.origin_zone;
+			const zone_t *zone = smart_zone(sm, zi);
+			channel_t ch;
+			if (zone && sc->origin_pos < zone->count && channel_read(zone->channels[sc->origin_pos], &ch)) {
+				set_zone(sm, zi, zone);
+				set_channel(sm, sc->origin_pos, &ch);
+				tune(sm, now_ms);
+			}
+#endif
 		} else if (kind == SCAN_VFO) {
 			if (sm->view.ch.rx_hz != sc->origin_hz) {
 				vfo_set_hz(sm, sc->origin_hz);
@@ -5562,6 +5741,10 @@ static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 	for (uint16_t pos = from; pos < n; pos++) {
 		uint16_t num = scan_stop_number(sm, pos);
 		channel_t ch;
+#if CONFIG_SMARTSCAN
+		if (sm->scan.kind == SCAN_SMART && smart_skipped(sm->zone.channels[pos]))
+			continue;
+#endif
 		if (pos == fm || num == 0 || scan_pos_skipped(&sm->scan, pos) || !channel_read(num, &ch) ||
 		    ch.scan_skip || ch.kind == CODEPLUG_KIND_P25_TRUNK || ch.rx_hz != sm->view.ch.rx_hz || !scan_listens(&ch, num)) {
 			continue;
@@ -5583,7 +5766,7 @@ static int scan_twin_pos(const radio_sm_t *sm, uint16_t fm, uint16_t from)
 static bool scan_mixed(radio_sm_t *sm, uint8_t was, scan_act_t act, bool heard, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
-	if (sc->kind != SCAN_ZONE) {
+	if (sc->kind != SCAN_ZONE && sc->kind != SCAN_SMART) {
 		return false;
 	}
 	if (sm->scan_twin_fm != SCAN_NO_POS) {
@@ -5646,6 +5829,13 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 			return false;
 		}
 		dual_busy_set(sm, (uint8_t)(sm->view.dual_busy & ~(1u << sm->dual_at)));	// the watch hears it itself now
+#if CONFIG_SMARTSCAN
+	} else if (sc->kind == SCAN_SMART) {
+		if (!smart_step(sm, now_ms)) {
+			scan_stop(sm, true, now_ms);
+			return false;
+		}
+#endif
 	} else if (sc->kind == SCAN_VFO) {
 		uint32_t hz = scan_next_hz(sc, sm->view.ch.rx_hz, sm->view.vfo_step_hz);
 		if (hz == 0 || !board_in_band(hz, false)) {
@@ -5971,6 +6161,46 @@ static void scan_start(radio_sm_t *sm, uint8_t kind, uint32_t lo_hz, uint32_t hi
 	activity(sm, now_ms);
 	scan_step(sm, now_ms);
 }
+
+#if CONFIG_SMARTSCAN
+static void smart_start(radio_sm_t *sm, const smartscan_cfg_t *cfg, uint32_t now_ms)
+{
+	if (sm->view.vfo || !sm->have_channels || !codeplug_zone_count() || scan_on(&sm->scan) ||
+	    codeplug_kind_trunked(sm->view.ch.kind) || sm->power_off_req
+#if CONFIG_SFR
+	    || sm->sfr_rpt
+#endif
+	) {
+		sm->view.smartscan_failed = true;
+		changed(sm);
+		return;
+	}
+	sm->view.smartscan_failed = false;
+	memset(&smart, 0, sizeof smart);
+	smart.cfg = *cfg;
+	if (cfg->hot_minutes == 0 || cfg->hot_minutes > 60)
+		smart.cfg.hot_minutes = SMARTSCAN_DEFAULT_MINUTES;
+	if (cfg->hot_interval == 0 || cfg->hot_interval > 16)
+		smart.cfg.hot_interval = SMARTSCAN_DEFAULT_INTERVAL;
+	smart.origin_zone = sm->view.zone_index;
+	smart.cache_index = UINT16_MAX;
+
+	scan_cfg_t scan_cfg;
+	scan_config(sm, SCAN_SMART, &scan_cfg);
+	scan_cfg.priority = false;
+	if (scan_cfg.resume == SCAN_RESUME_STOP)
+		scan_cfg.resume = SCAN_RESUME_CARRIER;
+	sm->scan.origin_pos = sm->view.zone_pos;
+#if CONFIG_DMR
+	sm->scan_hear_all = hear_all_on(sm);
+#endif
+	scan_begin(&sm->scan, SCAN_SMART, &scan_cfg, now_ms);
+	if (!scan_step(sm, now_ms)) {
+		sm->view.smartscan_failed = true;
+		changed(sm);
+	}
+}
+#endif
 
 // Dual watch on ref[0] and ref[1], ref[sel] selected. Asked again with the same pair: only the selection changes. A
 // new pair keeps the receiver where it is (a call it holds too) if that channel is still one of the two, else it
@@ -6309,6 +6539,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 		scan_publish(sm);
 		return;
 	}
+#if CONFIG_SMARTSCAN
+	if (sc->kind == SCAN_SMART && active && (sc->phase == SCAN_PH_HOLD || act == SCAN_ACT_STOP))
+		smart_heard(sm, now_ms);
+#endif
 	switch (act) {
 	case SCAN_ACT_NEXT:
 		scan_step(sm, now_ms);
@@ -6392,7 +6626,25 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		}
 #endif
 		if (scan_on(&sm->scan)) {
-			scan_stop_asked(sm, false, now_ms);
+#if CONFIG_DUAL_WATCH
+			if (sm->scan.kind == SCAN_DUAL) {
+				sm->view.dual_stops++;
+				sm->dual_keep[0].valid = sm->dual_keep[1].valid = false;
+				scan_stop(sm, false, now_ms);
+				if (dual_tune(sm, 0, now_ms)) {
+					sm->w2_zone_only = req->arg2 != 0;
+#if CONFIG_P25_TRUNK && CONFIG_SCAN
+					if (!sm->view.vfo && tscan_start(sm)) {
+						break;
+					}
+#endif
+					scan_start(sm, sm->view.vfo ? SCAN_VFO : SCAN_ZONE, 0, 0, now_ms);
+				}
+			} else
+#endif
+			{
+				scan_stop_asked(sm, false, now_ms);
+			}
 		} else {
 			sm->w2_zone_only = req->arg2 != 0;	// W2WFP (w2wfp.md 19)
 #if CONFIG_P25_TRUNK && CONFIG_SCAN
@@ -6404,6 +6656,15 @@ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms
 		}
 		break;
 	case RSCAN_NUISANCE:
+#if CONFIG_SMARTSCAN
+		if (sm->scan.kind == SCAN_SMART && !smart_skipped(sm->view.channel_number)) {
+			smart_set(smart.skipped, sm->view.channel_number - 1u);
+			if (sm->scan.skipped < UINT8_MAX)
+				sm->scan.skipped++;
+			scan_step(sm, now_ms);
+			break;
+		}
+#endif
 		if (scan_on(&sm->scan) && !dual_running(sm)) {	// dual watch: both channels were picked
 			// W2WFP: a scan list's stops are its entries (scan_pos), not zone positions
 			bool ok = sm->scan.kind == SCAN_VFO ? scan_nuisance_hz(&sm->scan, sm->view.ch.rx_hz)
@@ -8724,6 +8985,46 @@ static void hotspot_leave(radio_sm_t *sm, uint32_t now_ms)
 }
 #endif
 
+#if CONFIG_AIR_RAW || CONFIG_POCSAG || CONFIG_P25_DISCOVERY || CONFIG_WATERFALL || CONFIG_ACARS
+static bool tools_tx_busy(const radio_sm_t *sm)
+{
+	if (sm->ptt || sm->view.state == RS_TX)
+		return true;
+#if CONFIG_AIR
+	if (sm->air_keyed)
+		return true;
+#endif
+#if CONFIG_SFR_CWID
+	if (sm->cw_phase != CW_OFF)
+		return true;
+#endif
+#if CONFIG_SFR
+	if (sm->sfr_rpt) {
+		// The board is armed even when the repeater has no outbound burst.
+		radio_sfr_view_t v;
+		radio_sfr_get_view(&v);
+		return v.keyed;
+	}
+#endif
+#if CONFIG_DMR
+	return sm->dmr_keyed;
+#else
+	return false;
+#endif
+}
+#endif
+
+#if CONFIG_AIR_RAW || CONFIG_POCSAG || CONFIG_P25_DISCOVERY
+static void tools_raw_mode(radio_sm_t *sm)
+{
+	// The board may treat set_mode(DMR) as a no-op. Release the digital channel's modem state before raw capture.
+	if (sm->board_mode == RADIO_MODE_DMR)
+		board.radio->set_mode(RADIO_MODE_FM);
+	board.radio->set_mode(RADIO_MODE_DMR);
+	sm->board_mode = RADIO_MODE_DMR;
+}
+#endif
+
 #if CONFIG_AIR_RAW
 // --- The debug link's air interface bench (debuglink_air.h): it takes the modem as a hotspot does, and keys only
 // through here ---
@@ -8742,20 +9043,25 @@ static void bench_unkey(radio_sm_t *sm)
 
 // The DMR stack and P25 stopped, the board receiving in its digital mode on the channel's frequency. Refused while
 // transmitting or a hotspot (the bench asks again)
-static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
+static bool bench_enter(radio_sm_t *sm, uint32_t hz, bool paging, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
-	bool keyed = false;
-#if CONFIG_DMR
-	keyed = sm->dmr_keyed;
-#endif
-	if (sm->air_bench || sm->hotspot || sm->ptt || sm->view.state == RS_TX || keyed) {
-		return;
+	if (sm->air_bench || sm->hotspot || tools_tx_busy(sm)) {
+		return false;
 	}
 #if CONFIG_SFR_CWID
 	cw_cancel(sm);
 #endif
 	scan_stop(sm, false, now_ms);
+#if CONFIG_DMR_TRUNK
+	if (paging && sm->t3_on) {
+		// Reacquire the control channel after paging instead of retaining a stale traffic grant.
+		t3_leave(sm);
+		sm->t3_pending = true;
+	}
+#else
+	(void)paging;
+#endif
 	end_reception(sm, now_ms);
 #if CONFIG_BCAST_FM
 	bcast_power(sm, false);
@@ -8764,17 +9070,13 @@ static void bench_enter(radio_sm_t *sm, uint32_t now_ms)
 	if (sm->board_mode == RADIO_MODE_DMR) {
 		dmr_end(sm);	// the call stack and P25 let go of the modem
 	}
-	if (sm->board_mode != RADIO_MODE_DMR) {
-		sm->board_mode = RADIO_MODE_DMR;
-		board.radio->set_mode(RADIO_MODE_DMR);
-	}
-	if (sm->view.ch.rx_hz != 0 && board_in_band(sm->view.ch.rx_hz, false)) {
-		board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
-	}
+	tools_raw_mode(sm);
+	bool tuned = hz != 0 && board_in_band(hz, false) && board.radio->rx(hz, RADIO_BW_12K5, &none);
 	sm->air_bench = true;
 	sm->view.state = RS_IDLE;
 	outputs(sm);
 	changed(sm);
+	return tuned;
 }
 
 static void bench_leave(radio_sm_t *sm, uint32_t now_ms)
@@ -8787,15 +9089,20 @@ static void bench_leave(radio_sm_t *sm, uint32_t now_ms)
 	tune(sm, now_ms);	// the channel again: DMR or P25 take the modem back
 }
 
-// The core's transmit checks, the transmitter on the channel's TX frequency at the lowest power, then the provider's
-// tx_begin (the bench queued its first chunk). Off again after max_ms at most, or at the channel's time-out
-static void bench_key(radio_sm_t *sm, uint16_t max_ms, uint32_t now_ms)
+// After the client queues its first chunk, validate and key the requested frequency and power.
+// Off again after max_ms at most, or at the channel's time-out.
+static void bench_key(radio_sm_t *sm, uint32_t hz, uint8_t power, bool authorized,
+		      uint16_t max_ms, uint32_t now_ms)
 {
 	static const subtone_t none = { TONE_NONE, 0 };
-	if (!sm->air_bench || sm->bench_keyed || board.air == NULL || max_ms == 0 || tx_check(sm) != TXDENY_NONE) {
+	// Raw symbol streams can carry POCSAG without identifying the protocol.
+	if (hz == POCSAG_TX_DENIED_HZ)
+		return;
+	if (!sm->air_bench || sm->bench_keyed || board.air == NULL || max_ms == 0 ||
+	    !authorized || !board_in_band(hz, true)) {
 		return;
 	}
-	if (!key_tx(sm, sm->view.ch.tx_hz, RADIO_BW_12K5, 0, &none)) {	// level 0: the board's lowest (bench signals)
+	if (!key_tx(sm, hz, RADIO_BW_12K5, power, &none)) {
 		return;
 	}
 	if (!board.air->tx_begin()) {
@@ -8827,6 +9134,195 @@ static void bench_tick(radio_sm_t *sm, uint32_t now_ms)
 		bench_unkey(sm);
 	}
 }
+#if CONFIG_PAGER_TX
+// The same continuous profile as the bench encoder, with firmware timing for all three paging rates.
+static const air_profile_t pager_tx_profile = {
+	.sym_rate = 4800, .levels = 2, .shape = AIR_SHAPE_NRZ,
+	.dev_outer_hz = 4500, .timing = AIR_TIMING_CONTINUOUS, .idle = 0xFF,
+};
+
+enum { PAGE_STARTED = 1, PAGE_DONE = 2, PAGE_UNDERRUN = 4 };
+
+bool radio_sm_pager_tx_available(void)
+{
+	const hal_air_t *air = board.air;
+	if (air == NULL || air->tx_chunk_syms < 4 || air->tx_chunk_syms > AIR_CHUNK_SYMS_MAX ||
+	    air->tx_chunk_syms % 4 || !air->tx_queue_depth)
+		return false;
+	return (air->fit(&pager_tx_profile) & (AIR_FIT_TX | AIR_FIT_RATE_DOUBLED)) == AIR_FIT_TX;
+}
+
+static void pager_tx_event(const air_event_t *event, void *ctx)
+{
+	radio_sm_t *sm = ctx;
+	uint8_t bit = event->kind == AIR_EV_TX_DONE ? PAGE_DONE :
+		event->kind == AIR_EV_TX_STARTED ? PAGE_STARTED : event->kind == AIR_EV_TX_UNDERRUN ? PAGE_UNDERRUN : 0;
+	if (bit)
+		__atomic_store_n(&sm->pager_tx_events, __atomic_load_n(&sm->pager_tx_events, __ATOMIC_RELAXED) | bit,
+				 __ATOMIC_RELEASE);
+}
+
+static unsigned pager_tx_symbols(const radio_sm_t *sm)
+{
+	unsigned baud = sm->pager_tx_settings.baud;
+	unsigned bits = 32u * sm->pager_tx_page->count;
+	return (bits * pager_tx_profile.sym_rate + baud - 1u) / baud;
+}
+
+static void pager_tx_fill(radio_sm_t *sm)
+{
+	const hal_air_t *air = board.air;
+	unsigned end = pager_tx_symbols(sm);
+	unsigned at = sm->pager_tx_symbol;
+	unsigned baud = sm->pager_tx_settings.baud;
+	unsigned rate = pager_tx_profile.sym_rate;
+	// Round each bit boundary to the nearest modem symbol. At 512 baud, eight bits take 75 symbols.
+	unsigned pos = at * baud + (baud - 1u) / 2u;
+	unsigned bit = pos / rate;
+	unsigned phase = pos % rate;
+	while (at < end && air->tx_space()) {
+		air_tx_chunk_t chunk = { 0 };
+		unsigned n = end - at;
+		if (n > air->tx_chunk_syms)
+			n = air->tx_chunk_syms;
+		chunk.nsyms = (uint16_t)n;
+		if (at + n == end)
+			chunk.flags = AIR_TX_LAST;
+		for (unsigned i = 0; i < n; i++) {
+			uint32_t word = sm->pager_tx_page->words[bit / 32u];
+			unsigned symbol = (word & (0x80000000u >> (bit % 32u))) ? 3u : 1u;
+			chunk.syms[i / 4u] |= symbol << (6u - 2u * (i % 4u));
+			phase += baud;
+			if (phase >= rate) {
+				phase -= rate;
+				bit++;
+			}
+		}
+		if (!air->tx_queue(&chunk))
+			break;
+		at += n;
+	}
+	// A full queue can reject a chunk. Resume from the last accepted symbol on the next fill.
+	sm->pager_tx_symbol = (uint16_t)at;
+}
+
+static void pager_tx_finish(radio_sm_t *sm, bool sent, uint32_t now_ms)
+{
+	if (sm->pager_tx_open) {
+		if (!sent)
+			board.air->tx_abort();
+		bench_unkey(sm);
+		board.air->close();
+		sm->pager_tx_open = false;
+	}
+	sm->pager_tx_page = NULL;
+	sm->view.pager_tx = sent ? PAGER_TX_SENT : PAGER_TX_FAILED;
+	bench_leave(sm, now_ms);
+	changed(sm);
+}
+
+static void pager_tx_start(radio_sm_t *sm, uint32_t now_ms)
+{
+	const pager_tx_settings_t *settings = &sm->pager_tx_settings;
+	if (sm->set.bcl != RADIO_BCL_OFF) {
+		// Paging has no sub-audio tone. Either lockout setting therefore treats a carrier as busy.
+		radio_status_t status = { 0 };
+		board.radio->status(&status);
+		if (status.carrier || carrier_heard(sm, status.noise)) {
+			pager_tx_finish(sm, false, now_ms);
+			return;
+		}
+	}
+	__atomic_store_n(&sm->pager_tx_events, 0, __ATOMIC_RELAXED);
+	sm->pager_tx_open = board.air->open(&pager_tx_profile, pager_tx_event, sm);
+	if (sm->pager_tx_open) {
+		pager_tx_fill(sm);
+		unsigned bits = 32u * sm->pager_tx_page->count;
+		unsigned duration = (bits * 1000u + settings->baud - 1u) / settings->baud;
+		// Channel authorization was checked before suspending its engine. key_tx checks current RF inhibits.
+		if (sm->pager_tx_symbol != 0)
+			bench_key(sm, settings->hz, settings->power, true, (uint16_t)(duration + 1000u), now_ms);
+	}
+	if (!sm->bench_keyed)
+		pager_tx_finish(sm, false, now_ms);
+}
+
+void radio_sm_pager_tx(radio_sm_t *sm, pager_tx_settings_t settings,
+		      const pocsag_tx_page_t *page, uint32_t now_ms)
+{
+	sm->view.pager_tx = settings.hz == POCSAG_TX_DENIED_HZ ? PAGER_TX_DENIED_FREQ : PAGER_TX_FAILED;
+	changed(sm);
+	if (sm->view.pager_tx == PAGER_TX_DENIED_FREQ)
+		return;
+	if (!radio_sm_pager_tx_available() || !page->count || sm->air_bench || sm->ptt ||
+	    sm->power_off_req || (sm->view.state != RS_IDLE && sm->view.state != RS_RX) ||
+	    (settings.baud != 512 && settings.baud != 1200 && settings.baud != 2400) || settings.power >= board.power_count ||
+	    !board_in_band(settings.hz, true) || !tx_limit_allows(settings.hz) ||
+	    tx_check_on(sm, settings.hz, false) != TXDENY_NONE)
+		return;
+#if CONFIG_DMR_TRUNK
+	if ((sm->t3_on || sm->t3_pending) &&
+	    ((t3s.cfg.opts & T3_OPT_LISTEN_ONLY) || t3m.stunned || sm->dmr_killed))
+		return;
+#endif
+#if CONFIG_APRS_AFSK
+	if (sm->aprs_phase != APRS_RF_OFF)
+		return;
+#endif
+#if CONFIG_SATELLITE_TLE
+	if (sm->satellite_view.tracking)
+		return;
+#endif
+#if CONFIG_POCSAG
+	if (sm->pager_held)
+		return;
+#endif
+#if CONFIG_P25_DISCOVERY
+	if (sm->discovery_held)
+		return;
+#endif
+#if CONFIG_WATERFALL
+	if (sm->waterfall_held)
+		return;
+#endif
+#if CONFIG_ACARS
+	if (sm->acars_held)
+		return;
+#endif
+	if (!bench_enter(sm, settings.hz, true, now_ms)) {
+		bench_leave(sm, now_ms);
+		return;
+	}
+	sm->pager_tx_page = page;
+	sm->pager_tx_settings = settings;
+	sm->pager_tx_symbol = 0;
+	sm->pager_tx_ready_ms = now_ms + 50u;	// let the receiver settle on the page frequency before carrier sensing
+	sm->view.pager_tx = PAGER_TX_SENDING;
+	changed(sm);
+}
+
+static void pager_tx_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->pager_tx_open) {
+		if ((int32_t)(now_ms - sm->pager_tx_ready_ms) >= 0)
+			pager_tx_start(sm, now_ms);
+		return;
+	}
+	uint8_t events = __atomic_load_n(&sm->pager_tx_events, __ATOMIC_ACQUIRE);
+	if ((events & PAGE_UNDERRUN) || tx_held(sm) || !tx_limit_allows(sm->pager_tx_settings.hz)) {
+		pager_tx_finish(sm, false, now_ms);
+	} else if (events & PAGE_DONE) {
+		bool sent = (events & PAGE_STARTED) && sm->pager_tx_symbol == pager_tx_symbols(sm);
+		pager_tx_finish(sm, sent, now_ms);
+	} else {
+		bench_tick(sm, now_ms);
+		if (sm->bench_keyed)
+			pager_tx_fill(sm);
+		else
+			pager_tx_finish(sm, false, now_ms);
+	}
+}
+#endif
 #endif
 
 // --- Settings: what the radio was set to, back at power-on (core/settings), and saved when it changes ---
@@ -9405,6 +9901,10 @@ static uint32_t zone_sum(const radio_sm_t *sm)
 
 static void reload(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_SMARTSCAN
+	if (sm->scan.kind == SCAN_SMART)
+		scan_stop(sm, false, now_ms);
+#endif
 	settings_t *st = &st_copy;
 	roam_cancel(sm, now_ms);	// back to the site the search started from first
 	settings_read(st);
@@ -10401,12 +10901,13 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 	bool on = (req->arg & 0xFF) != 0;
 	if (req->type == RREQ_AIR_BENCH) {
 		if (on) {
-			bench_enter(sm, now_ms);
+			bench_enter(sm, sm->view.ch.rx_hz, false, now_ms);
 		} else {
 			bench_leave(sm, now_ms);
 		}
 	} else if (on) {
-		bench_key(sm, (uint16_t)(req->arg2 > 0xFFFFu ? 0xFFFFu : req->arg2), now_ms);
+		bench_key(sm, sm->view.ch.tx_hz, 0, tx_check(sm) == TXDENY_NONE,
+			  (uint16_t)(req->arg2 > 0xFFFFu ? 0xFFFFu : req->arg2), now_ms);
 	} else {
 		bench_unkey(sm);
 	}
@@ -10416,8 +10917,642 @@ static void bench_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_m
 }
 #endif
 
+#if CONFIG_POCSAG || CONFIG_P25_DISCOVERY || CONFIG_WATERFALL || CONFIG_ACARS
+// Hand the receiver to a passive session without changing the selected channel.
+static void passive_receive(radio_sm_t *sm, radio_mode_t mode, uint32_t now_ms)
+{
+	aprs_rf_abort(sm, now_ms);
+	roam_cancel(sm, now_ms);
+	end_reception(sm, now_ms);
+#if CONFIG_APRS_RX
+	aprs_rx_release();
+#endif
+#if CONFIG_SFR_CWID
+	cw_cancel(sm);
+#endif
+#if CONFIG_BCAST_FM
+	bcast_power(sm, false);
+	sm->view.bcast = sm->view.bcast_fault = false;
+#endif
+	dmr_end(sm);
+#if CONFIG_POCSAG || CONFIG_P25_DISCOVERY
+	if (mode == RADIO_MODE_DMR)
+		tools_raw_mode(sm);
+	else
+#endif
+	{
+		board.radio->set_mode(mode);
+		sm->board_mode = mode;
+	}
+	sm->view.state = RS_IDLE;
+	sm->view.monitor = false;
+	outputs(sm);
+}
+#endif
+
+#if CONFIG_P25_DISCOVERY
+static bool discovery_tune(radio_sm_t *sm, uint32_t now)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	p25_discovery_status_t st;
+	p25_discovery_status(&st);
+	sm->discovery_open = false;
+	sm->discovery_since = now;
+	return board.radio->rx(st.hz, RADIO_BW_12K5, &none);
+}
+
+static void discovery_leave(radio_sm_t *sm, uint32_t now)
+{
+	p25_discovery_stop();
+	sm->discovery_open = sm->discovery_held = sm->discovery_exit = false;
+	tune(sm, now);
+	changed(sm);
+}
+
+static void discovery_enter(radio_sm_t *sm, uint32_t start, uint32_t end, uint32_t now)
+{
+	if (sm->discovery_held || sm->hotspot || BENCH_HELD(sm) || tools_tx_busy(sm) ||
+	    codeplug_kind_trunked(sm->view.ch.kind) ||
+#if CONFIG_POCSAG
+	    sm->pager_held ||
+#endif
+#if CONFIG_SATELLITE_TLE
+	    sm->satellite_session || sm->satellite_pending ||
+#endif
+	    sm->view.scan || start > end || (end - start) % P25_DISCOVERY_STEP ||
+	    !board_in_band(start, false) || !board_in_band(end, false) ||
+	    radio_listen_band(start) || radio_listen_band(end) ||
+	    !p25_discovery_begin(board.air, start, end)) {
+		if (!sm->discovery_held) { p25_discovery_fail(); changed(sm); }
+		return;
+	}
+	sm->discovery_held = true;
+	passive_receive(sm, RADIO_MODE_DMR, now);
+	if (!discovery_tune(sm, now)) p25_discovery_fail();
+	changed(sm);
+}
+
+static void discovery_tick(radio_sm_t *sm, uint32_t now)
+{
+	p25_discovery_status_t st;
+	p25_discovery_status(&st);
+	if (!st.scanning) return; // still RX-only until explicit exit
+	if (!sm->discovery_open) {
+		if (now - sm->discovery_since < 50u) return;
+		if (!p25_discovery_open()) { p25_discovery_fail(); changed(sm); return; }
+		sm->discovery_open = true;
+		sm->discovery_since = now;
+		return;
+	}
+	uint32_t dwell = p25_discovery_signal() ? 4000u : 200u;
+	if (now - sm->discovery_since < dwell) return;
+	radio_status_t rx_status = {0};
+	if (board.radio->status) board.radio->status(&rx_status);
+	p25_discovery_finish_frequency(rx_status.rssi_dbm);
+	sm->discovery_open = false;
+	p25_discovery_status(&st);
+	if (st.scanning && (!board_in_band(st.hz, false) || radio_listen_band(st.hz) || !discovery_tune(sm, now)))
+		p25_discovery_fail();
+	changed(sm);
+}
+#endif
+
+#if CONFIG_POCSAG
+static void pscan_cancel(void);
+static void pager_leave(radio_sm_t *sm, uint32_t now_ms)
+{
+	if (!sm->pager_held)
+		return;
+	pscan_cancel();
+	pager_stop();
+#if CONFIG_BEEP
+	if (permit_busy()) {
+		sm->pager_stopping = true;
+		return;
+	}
+#endif
+	sm->pager_stopping = false;
+	sm->pager_held = false;
+	tune(sm, now_ms);
+	changed(sm);
+}
+
+static void pager_enter(radio_sm_t *sm, uint32_t hz, uint32_t baud, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	if (sm->pager_stopping || sm->hotspot || BENCH_HELD(sm) || tools_tx_busy(sm) ||
+	    !board.baseband || !board_in_band(hz, false) || radio_listen_band(hz) ||
+	    (baud != 512 && baud != 1200 && baud != 2400)) {
+		pager_fail();
+		changed(sm);
+		return;
+	}
+	// Own the modem before tuning so other requests cannot use it until the channel is restored.
+	bool retune = sm->pager_held;
+	sm->pager_held = true;
+	if (retune) {
+		pager_stop();
+	} else {
+		scan_stop(sm, false, now_ms);
+		passive_receive(sm, RADIO_MODE_DMR, now_ms);
+	}
+	if (!board.radio->rx(hz, RADIO_BW_12K5, &none) || !pager_start(board.baseband, hz, baud)) {
+		pager_fail();
+		pager_leave(sm, now_ms);
+	}
+	changed(sm);
+}
+
+// Open25 (dev60rw): the POCSAG range scan (radio.h PAGER_SCAN_*). Runs inside the Pager RX session: the RF is retuned
+// with the decoder running, so the inbox and Home's pager view stay up; a baud change restarts the decoder within the
+// same tick (under the pager lock). A channel: settle, then the radio's own squelch test (dev61rw: the noise reading
+// against the squelch level, as FM uses; dev60rw's -118 dBm strength gate passed every channel, the floor being about
+// -100 dBm), so a quiet channel costs one settle; a carrier gets each baud for about two of its batches; a sync word
+// holds it until the channel has been quiet PAGER_SCAN_QUIET_MS
+#define PSCAN_SETTLE_MS 60u
+enum { PSCAN_SETTLE, PSCAN_TRY, PSCAN_HOLD };
+static const uint16_t pscan_bauds[] = { 512, 1200, 2400 };
+static const uint16_t pscan_dwell_ms[] = { 2400, 1200, 700 };	// a preamble and a batch at each rate, with margin
+static struct {
+	pager_scan_status_t st;
+	uint8_t phase, baud_i;
+	uint32_t since_ms, quiet_ms, syncs;
+} pscan;
+
+void radio_sm_pager_scan(pager_scan_status_t *out) { *out = pscan.st; }
+
+static void pscan_cancel(void)
+{
+	pscan.st.on = pscan.st.holding = false;
+}
+
+static bool pscan_decode(uint32_t hz, uint32_t baud)
+{
+	pager_stop();
+	if (!pager_start(board.baseband, hz, baud))
+		return false;
+	pscan.syncs = pager_view()->status.stats.syncs;
+	return true;
+}
+
+static bool pscan_tune(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	(void)sm;
+	pscan.st.hz = hz;
+	pscan.st.holding = false;
+	pscan.phase = PSCAN_SETTLE;
+	pscan.since_ms = now_ms;
+	return board_in_band(hz, false) && !radio_listen_band(hz) && board.radio->rx(hz, RADIO_BW_12K5, &none);
+}
+
+static void pscan_next(radio_sm_t *sm, uint32_t now_ms)
+{
+	uint32_t hz = pscan.st.hz + PAGER_SCAN_STEP_HZ;
+	if (hz > pscan.st.last_hz) {
+		hz = pscan.st.first_hz;
+		if (pscan.st.sweeps < UINT16_MAX)
+			++pscan.st.sweeps;
+	}
+	// A channel outside the radio's bands is passed over; a whole range of them ends the scan
+	for (uint32_t n = 0; !pscan_tune(sm, hz, now_ms); n++) {
+		hz = hz + PAGER_SCAN_STEP_HZ > pscan.st.last_hz ? pscan.st.first_hz : hz + PAGER_SCAN_STEP_HZ;
+		if (n > (pscan.st.last_hz - pscan.st.first_hz) / PAGER_SCAN_STEP_HZ) {
+			pscan_cancel();
+			return;
+		}
+	}
+}
+
+static void pscan_start(radio_sm_t *sm, uint32_t first, uint32_t last, uint32_t now_ms)
+{
+	if (first > last) {
+		uint32_t t = first;
+		first = last;
+		last = t;
+	}
+	if (!sm->pager_held) {
+		pager_enter(sm, first, pscan_bauds[0], now_ms);
+		if (!sm->pager_held)
+			return;
+	}
+	memset(&pscan.st, 0, sizeof pscan.st);
+	pscan.st.on = true;
+	pscan.st.first_hz = first;
+	pscan.st.last_hz = last;
+	pscan.st.hz = last;	// the first step wraps to first
+	pscan.st.sweeps = 0;
+	pscan_next(sm, now_ms);
+	pscan.st.sweeps = 0;
+	changed(sm);
+}
+
+static void pscan_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	const pocsag_stats_t *stats = &pager_view()->status.stats;
+	switch (pscan.phase) {
+	case PSCAN_SETTLE: {
+		if (now_ms - pscan.since_ms < PSCAN_SETTLE_MS)
+			return;
+		radio_status_t status = { .rssi_dbm = 0, .noise = 0 };	// no reading: noise 0 = a carrier, tried
+		if (board.radio->status)
+			board.radio->status(&status);
+		pscan.st.rssi_dbm = status.rssi_dbm;
+		if (!carrier_heard(sm, status.noise)) {
+			pscan_next(sm, now_ms);
+			return;
+		}
+		pscan.baud_i = 0;
+		if (!pscan_decode(pscan.st.hz, pscan_bauds[0])) {
+			pscan_next(sm, now_ms);
+			return;
+		}
+		pscan.phase = PSCAN_TRY;
+		pscan.since_ms = now_ms;
+		return;
+	}
+	case PSCAN_TRY:
+		if (stats->syncs != pscan.syncs || stats->locked) {
+			pscan.phase = PSCAN_HOLD;
+			pscan.st.holding = true;
+			pscan.st.found_hz = pscan.st.hz;
+			pscan.st.found_baud = pscan_bauds[pscan.baud_i];
+			if (pscan.st.hits < UINT16_MAX)
+				++pscan.st.hits;
+			pscan.syncs = stats->syncs;
+			pscan.quiet_ms = now_ms;
+			changed(sm);
+			return;
+		}
+		if (now_ms - pscan.since_ms < pscan_dwell_ms[pscan.baud_i])
+			return;
+		if (++pscan.baud_i < sizeof pscan_bauds / sizeof pscan_bauds[0] &&
+		    pscan_decode(pscan.st.hz, pscan_bauds[pscan.baud_i])) {
+			pscan.since_ms = now_ms;
+			return;
+		}
+		pscan_next(sm, now_ms);
+		changed(sm);
+		return;
+	default:	// PSCAN_HOLD
+		if (stats->syncs != pscan.syncs || stats->locked) {
+			pscan.syncs = stats->syncs;
+			pscan.quiet_ms = now_ms;
+		} else if (now_ms - pscan.quiet_ms >= PAGER_SCAN_QUIET_MS) {
+			pscan_next(sm, now_ms);
+			changed(sm);
+		}
+		return;
+	}
+}
+#endif
+
+#if CONFIG_WATERFALL
+#define WATERFALL_SETTLE_MS 30u
+
+static void waterfall_leave(radio_sm_t *sm, waterfall_state_t state, uint32_t now_ms)
+{
+	sm->view.waterfall.state = state;
+	sm->waterfall_exit = sm->ptt && sm->waterfall_held;
+	if (sm->waterfall_held && !sm->waterfall_exit) {
+		sm->waterfall_held = false;
+		tune(sm, now_ms);
+	}
+	changed(sm);
+}
+
+static bool waterfall_tune(radio_sm_t *sm, uint32_t now_ms)
+{
+	static const subtone_t none = { TONE_NONE, 0 };
+	const waterfall_view_t *view = &sm->view.waterfall;
+	uint32_t hz = view->first_hz + sm->waterfall_bin * view->step_hz;
+	sm->waterfall_tuned_ms = now_ms;
+	return board_in_band(hz, false) && !radio_listen_band(hz) &&
+	       board.radio->rx(hz, RADIO_BW_12K5, &none);
+}
+
+static bool waterfall_range(uint32_t center, uint32_t step, uint32_t *first)
+{
+	if ((step != 6250u && step != WATERFALL_STEP_DEFAULT && step != 25000u) ||
+	    center < WATERFALL_BINS / 2u * step || center > UINT32_MAX - WATERFALL_BINS / 2u * step)
+		return false;
+	*first = center - WATERFALL_BINS / 2u * step;
+	for (unsigned i = 0; i < WATERFALL_BINS; i++) {
+		uint32_t hz = *first + i * step;
+		if (!board_in_band(hz, false) || radio_listen_band(hz))
+			return false;
+	}
+	return true;
+}
+
+static void waterfall_enter(radio_sm_t *sm, uint32_t center, uint32_t step, uint32_t now_ms)
+{
+	uint32_t first;
+	if (sm->waterfall_held)
+		return;
+	if (sm->hotspot || BENCH_HELD(sm) || tools_tx_busy(sm) ||
+	    !board.radio->status || codeplug_kind_trunked(sm->view.ch.kind) || sm->view.scan ||
+#if CONFIG_POCSAG
+	    sm->pager_held ||
+#endif
+#if CONFIG_P25_DISCOVERY
+	    sm->discovery_held ||
+#endif
+#if CONFIG_SATELLITE_TLE
+	    sm->satellite_session || sm->satellite_pending ||
+#endif
+	    !waterfall_range(center, step, &first)) {
+		waterfall_leave(sm, WATERFALL_FAILED, now_ms);
+		return;
+	}
+
+	sm->waterfall_held = true;
+	passive_receive(sm, RADIO_MODE_FM, now_ms);
+#if CONFIG_BATTERY_SAVE
+	sm->save_on = sm->save_asleep = false;
+	sm->view.rx_sleeping = false;
+#endif
+	sm->view.waterfall.first_hz = first;
+	sm->view.waterfall.step_hz = step;
+	sm->view.waterfall.state = WATERFALL_SWEEPING;
+	sm->waterfall_bin = 0;
+	outputs(sm);
+	if (!waterfall_tune(sm, now_ms))
+		waterfall_leave(sm, WATERFALL_FAILED, now_ms);
+	changed(sm);
+}
+
+static void waterfall_tick(radio_sm_t *sm, uint32_t now_ms)
+{
+	waterfall_view_t *view = &sm->view.waterfall;
+	if (view->state != WATERFALL_SWEEPING || now_ms - sm->waterfall_tuned_ms < WATERFALL_SETTLE_MS)
+		return;
+	radio_status_t status = { .rssi_dbm = WATERFALL_RSSI_MIN };
+	board.radio->status(&status);
+	int dbm = status.rssi_dbm < WATERFALL_RSSI_MIN ? WATERFALL_RSSI_MIN :
+		status.rssi_dbm > WATERFALL_RSSI_MAX ? WATERFALL_RSSI_MAX : status.rssi_dbm;
+	sm->waterfall_row[sm->waterfall_bin++] = (uint8_t)(dbm - WATERFALL_RSSI_MIN);
+	if (sm->waterfall_bin == WATERFALL_BINS) {
+		sm->waterfall_bin = 0;
+		memcpy(view->strength, sm->waterfall_row, sizeof view->strength);
+		++view->row;
+		changed(sm);
+	}
+	if (!waterfall_tune(sm, now_ms))
+		waterfall_leave(sm, WATERFALL_FAILED, now_ms);
+}
+
+static void waterfall_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+{
+	if (req->arg > 0) {
+		waterfall_enter(sm, (uint32_t)req->arg, req->arg2, now_ms);
+	} else if (sm->waterfall_held) {
+		if (req->arg == 0) {
+			waterfall_leave(sm, WATERFALL_IDLE, now_ms);
+		} else if (sm->view.waterfall.state == WATERFALL_SWEEPING) {
+			sm->view.waterfall.state = WATERFALL_PAUSED;
+			changed(sm);
+		} else if (sm->view.waterfall.state == WATERFALL_PAUSED) {
+			sm->view.waterfall.state = WATERFALL_SWEEPING;
+			// Start a fresh row so it represents one sweep without the paused interval.
+			sm->waterfall_bin = 0;
+			if (!waterfall_tune(sm, now_ms))
+				waterfall_leave(sm, WATERFALL_FAILED, now_ms);
+			changed(sm);
+		}
+	}
+}
+#endif
+
+#if CONFIG_ACARS
+bool radio_acars_available(void)
+{
+	return radio_am_capable() && (board.caps & CAP_AM_AUDIO) != 0 && board.radio->status && board.afsk &&
+	       board.afsk->rx_rate_hz == ACARS_AUDIO_HZ && board.afsk->rx_start &&
+	       board.afsk->rx_read && board.afsk->rx_stop;
+}
+
+static void acars_leave(radio_sm_t *sm, acars_state_t state, uint32_t now_ms)
+{
+	if (sm->acars_open) {
+		board.afsk->rx_stop();
+		sm->acars_open = false;
+	}
+	sm->view.acars_state = state;
+	sm->acars_exit = sm->acars_held && sm->ptt;
+	if (sm->acars_held && !sm->acars_exit) {
+		sm->acars_held = false;
+		tune(sm, now_ms);
+	}
+	changed(sm);
+}
+
+static void acars_enter(radio_sm_t *sm, uint32_t hz, uint32_t now_ms)
+{
+	if (!radio_acars_available() || !radio_am_band(hz) || !board_in_band(hz, false) ||
+	    sm->hotspot || BENCH_HELD(sm) || tools_tx_busy(sm) ||
+	    codeplug_kind_trunked(sm->view.ch.kind) || sm->view.scan ||
+#if CONFIG_POCSAG
+	    sm->pager_held ||
+#endif
+#if CONFIG_P25_DISCOVERY
+	    sm->discovery_held ||
+#endif
+#if CONFIG_WATERFALL
+	    sm->waterfall_held ||
+#endif
+#if CONFIG_SATELLITE_TLE
+	    sm->satellite_session || sm->satellite_pending ||
+#endif
+	    sm->power_off_req) {
+		if (!sm->acars_held)
+			acars_leave(sm, ACARS_FAILED, now_ms);
+		return;
+	}
+	if (sm->acars_open && sm->view.acars_hz == hz)
+		return;
+	if (sm->acars_open) {
+		board.afsk->rx_stop();
+		sm->acars_open = false;
+	}
+	sm->acars_held = true;
+	passive_receive(sm, RADIO_MODE_FM, now_ms);
+	acars_rx_reset(&sm->acars);
+	sm->view.acars_stats = sm->acars.stats;
+	sm->view.acars_hz = hz;
+	if (!board.radio->rx_am(hz, RADIO_BW_25K) || !board.afsk->rx_start()) {
+		acars_leave(sm, ACARS_FAILED, now_ms);
+		return;
+	}
+	sm->acars_open = true;
+	sm->view.am = true;
+	sm->view.acars_state = ACARS_LISTENING;
+	changed(sm);
+}
+
+static void acars_publish(radio_sm_t *sm)
+{
+	sm->view.acars_count = sm->acars.count;
+	sm->view.acars_unread = sm->acars.unread;
+	sm->view.acars_last_id = sm->acars.next_id;
+	changed(sm);
+}
+
+static void acars_tick(radio_sm_t *sm)
+{
+	if (!sm->acars_open)
+		return;
+	uint16_t previous = sm->acars.next_id;
+	uint32_t previous_samples = sm->view.acars_stats.samples;
+	// Drain at most 20 ms of audio in a 10 ms tick, including any short scheduling delay.
+	int16_t samples[80];
+	for (unsigned i = 0; i < 2; i++) {
+		uint16_t n = board.afsk->rx_read(samples, sizeof samples / sizeof samples[0]);
+		if (!n)
+			break;
+		acars_rx_samples(&sm->acars, samples, n);
+	}
+	sm->view.acars_stats = sm->acars.stats;
+	if (previous != sm->acars.next_id)
+		acars_publish(sm);
+	else if (previous_samples / ACARS_AUDIO_HZ != sm->view.acars_stats.samples / ACARS_AUDIO_HZ)
+		changed(sm);	// The UI reloads on serial changes. Refresh once per second of audio.
+}
+#endif
+
 void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 {
+#if CONFIG_ACARS
+	if (req->type == RREQ_ACARS_ACK || req->type == RREQ_ACARS_CLEAR) {
+		if (req->type == RREQ_ACARS_ACK)
+			acars_ack(&sm->acars, (uint16_t)req->arg);
+		else
+			acars_clear(&sm->acars);
+		acars_publish(sm);
+		return;
+	}
+	if (req->type == RREQ_ACARS) {
+		if (req->arg > 0)
+			acars_enter(sm, (uint32_t)req->arg, now_ms);
+		else
+			acars_leave(sm, ACARS_IDLE, now_ms);
+		return;
+	}
+	if (sm->acars_held) {
+		if (req->type == RREQ_PTT) {
+			sm->ptt = req->arg != 0;
+			if (!sm->ptt && sm->acars_exit)
+				acars_leave(sm, sm->view.acars_state, now_ms);
+			return;
+		}
+		if (req->type != RREQ_POWER_OFF)
+			return;
+		acars_leave(sm, ACARS_IDLE, now_ms);
+	}
+#endif
+#if CONFIG_WATERFALL
+	if (req->type == RREQ_WATERFALL) {
+		waterfall_request(sm, req, now_ms);
+		return;
+	}
+	if (sm->waterfall_held) {
+		if (req->type == RREQ_PTT) {
+			sm->ptt = req->arg != 0;
+			if (!sm->ptt && sm->waterfall_exit)
+				waterfall_leave(sm, sm->view.waterfall.state, now_ms);
+			return;
+		}
+		if (req->type != RREQ_POWER_OFF)
+			return;
+		waterfall_leave(sm, WATERFALL_IDLE, now_ms);
+	}
+#endif
+#if CONFIG_PAGER_TX
+	if (sm->pager_tx_page != NULL) {
+		if (req->type == RREQ_PTT) {
+			sm->ptt = req->arg != 0;
+			if (sm->ptt)
+				pager_tx_finish(sm, false, now_ms);
+			return;
+		}
+		if (req->type == RREQ_POWER_OFF) {
+			pager_tx_finish(sm, false, now_ms);
+		} else {
+			if (req->type == RREQ_AIR_BENCH || req->type == RREQ_AIR_TX)
+				sm->bench_seq = (uint8_t)(req->arg >> 8);
+			return;
+		}
+	}
+#endif
+#if CONFIG_P25_DISCOVERY
+	if (req->type == RREQ_P25_DISCOVERY) {
+		if (req->arg > 0) discovery_enter(sm, (uint32_t)req->arg, req->arg2, now_ms);
+		else if (sm->discovery_held) {
+			if (sm->ptt) { p25_discovery_cancel(); sm->discovery_exit = true; changed(sm); }
+			else discovery_leave(sm, now_ms);
+		}
+		return;
+	}
+	if (sm->discovery_held) {
+		if (req->type == RREQ_PTT) {
+			sm->ptt = req->arg != 0;
+			if (!sm->ptt && sm->discovery_exit) discovery_leave(sm, now_ms);
+		}
+		if (req->type == RREQ_POWER_OFF) {
+			sm->power_off_req = req->arg == 0;
+			sm->power_off_busy = false;
+		}
+		return;
+	}
+#endif
+#if CONFIG_POCSAG
+	if (req->type == RREQ_PAGER) {
+		pscan_cancel();	// a frequency or baud set by hand ends the range scan
+		if (req->arg > 0)
+			pager_enter(sm, (uint32_t)req->arg, req->arg2, now_ms);
+		else
+			pager_leave(sm, now_ms);
+		return;
+	}
+	if (req->type == RREQ_PAGER_SCAN) {
+		if (req->arg > 0 && req->arg2 > 0) {
+			pscan_start(sm, (uint32_t)req->arg, req->arg2, now_ms);
+		} else if (pscan.st.on) {
+			pscan_cancel();
+			changed(sm);
+		}
+		return;
+	}
+	if (req->type == RREQ_PAGER_DELETE_ALL) {
+		pager_delete_all();
+		changed(sm);
+		return;
+	}
+	if (req->type == RREQ_PAGER_ACK) {
+		pager_ack((uint16_t)req->arg);
+		changed(sm);
+		return;
+	}
+	if (sm->pager_held) {
+		// No tuning, PTT, host transmit, scanning or signaling requests while receiving pages.
+		if (req->type == RREQ_PTT) {
+			sm->ptt = req->arg != 0;
+			return;
+		}
+		if (req->type == RREQ_POWER_OFF) {
+			sm->power_off_req = req->arg == 0;
+			sm->power_off_busy = false;
+			return;
+		}
+		if (req->type == RREQ_VOLUME)
+			sm->vol_step = (uint8_t)(req->arg < 0 ? 0 : req->arg > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : req->arg);
+		else if (req->type == RREQ_VOLUME_OVERRIDE)
+			sm->vol_override = (int8_t)(req->arg < 0 ? -1 : req->arg > RADIO_VOLUME_MAX ? RADIO_VOLUME_MAX : req->arg);
+		else if (req->type == RREQ_VOLUME_HOLD)
+			sm->vol_hold = req->arg != 0;
+		return;
+	}
+#endif
 	sm->led_now = now_ms;
 	uint8_t flags = req->type < RREQ_COUNT ? req_flags[req->type] : 0;
 	if ((flags & (RQ_ALERT | RQ_KEEP_APRS)) == 0) {
@@ -10544,6 +11679,16 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 	case RREQ_RELOAD: reload_request(sm, busy, now_ms); break;
 #if CONFIG_SCAN
 	case RREQ_SCAN: scan_request(sm, req, now_ms); break;
+#if CONFIG_SMARTSCAN
+	case RREQ_SMARTSCAN:
+		if (!busy && !sm->ptt)
+			smart_start(sm, &req->smartscan, now_ms);
+		else {
+			sm->view.smartscan_failed = true;
+			changed(sm);
+		}
+		break;
+#endif
 #if CONFIG_DUAL_WATCH
 	case RREQ_DUAL: dual_request(sm, req, now_ms); break;
 #endif
@@ -10969,8 +12114,41 @@ static int16_t rssi_held(radio_sm_t *sm, int16_t rssi_dbm)
 
 void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_ACARS
+	if (sm->acars_held) {
+		// AM AGC lives in the board's status poll, even though ACARS ignores the speech squelch.
+		radio_status_t status = { 0 };
+		board.radio->status(&status);
+		battery_poll(sm, now_ms);
+		return;
+	}
+#endif
+#if CONFIG_WATERFALL
+	if (sm->waterfall_held) {
+		follow_volume(sm);
+		battery_poll(sm, now_ms);
+		return;
+	}
+#endif
+#if CONFIG_P25_DISCOVERY
+	if (sm->discovery_held) {
+		follow_volume(sm);
+		battery_poll(sm, now_ms);
+		return;
+	}
+#endif
 	radio_status_t st;
 	sm->led_now = now_ms;
+#if CONFIG_POCSAG
+	if (sm->pager_held) {
+		follow_volume(sm);
+		battery_poll(sm, now_ms);
+#if CONFIG_BEEP
+		beep_service(false, now_ms);
+#endif
+		return;
+	}
+#endif
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
@@ -11320,6 +12498,42 @@ static void t3_kv_retry(radio_sm_t *sm)
 
 void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 {
+#if CONFIG_ACARS
+	if (sm->acars_held) {
+		acars_tick(sm);
+		return;
+	}
+#endif
+#if CONFIG_WATERFALL
+	if (sm->waterfall_held) {
+		waterfall_tick(sm, now_ms);
+		return;
+	}
+#endif
+#if CONFIG_PAGER_TX
+	if (sm->pager_tx_page != NULL) {
+		pager_tx_tick(sm, now_ms);
+		return;
+	}
+#endif
+#if CONFIG_P25_DISCOVERY
+	if (sm->discovery_held) {
+		discovery_tick(sm, now_ms);
+		return;
+	}
+#endif
+#if CONFIG_POCSAG
+	if (sm->pager_held) {
+		if (sm->pager_stopping)
+			pager_leave(sm, now_ms);
+		else if (pager_poll())
+			beep(sm, BEEP_MESSAGE);
+		if (sm->pager_held && pscan.st.on)
+			pscan_tick(sm, now_ms);
+		changed(sm);
+		return;
+	}
+#endif
 	sm->led_now = now_ms;
 	ptt_gate_tick(sm, now_ms);
 	w2_fm_tick(sm, now_ms);

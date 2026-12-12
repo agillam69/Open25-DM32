@@ -743,4 +743,44 @@ uint32_t p25_chan_hz(uint16_t ch, uint32_t base_hz, uint16_t spacing5, uint8_t s
 	return base_hz + step;
 }
 
+
+// Explicit status broadcasts as one block (RadioFoundry Down Under, MIT): the network or the RFSS status broadcast of an
+// alternate multiple block trunking packet (MFID 0 or 1), normalized to the abbreviated block p25_tsbk_parse reads
+bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
+{
+	uint8_t hdr[P25_TSBK_BYTES], data[P25_TSBK_BYTES];
+	p25_mbt_t h;
+	if (u->duid != P25_DUID_PDU || u->nsyms < p25_blocks_syms(2) ||
+	    p25_block_get(u->air, 0, hdr) < 0 || !p25_mbt_parse(hdr, &h) ||
+	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || (h.mfid != 0 && h.mfid != 1) ||
+	    !(hdr[0] & 0x20) || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST))
+		return false;
+	if (p25_block_decode(u->air, 1, data) < 0)
+		return false;
+	uint32_t want = (uint32_t)data[8] << 24 | (uint32_t)data[9] << 16 | (uint32_t)data[10] << 8 | data[11];
+	if (p25_packet_crc(data, 8) != want)
+		return false;
+	p25_tsbk_t m = { .opcode = h.opcode };
+	uint16_t sysid = (uint16_t)((hdr[4] & 15u) << 8 | hdr[5]);
+	if (h.opcode == P25_OP_NET_STS_BCST) {
+		m.kind = P25_TSBK_NET;
+		m.u.net.lra = hdr[3];
+		m.u.net.sysid = sysid;
+		m.u.net.wacn = (uint32_t)data[0] << 12 | (uint32_t)data[1] << 4 | data[2] >> 4;
+		m.u.net.ch = (uint16_t)(data[3] << 8 | data[4]);
+		m.u.net.ssc = data[7];
+	} else {
+		m.kind = P25_TSBK_RFSS;
+		m.u.site.lra = hdr[3];
+		m.u.site.flags = (hdr[4] >> 4) & 1u;
+		m.u.site.sysid = sysid;
+		m.u.site.rfss = data[0];
+		m.u.site.site = data[1];
+		m.u.site.ch = (uint16_t)(data[2] << 8 | data[3]);
+		m.u.site.ssc = data[6];
+	}
+	p25_tsbk_make(&m, normalized);
+	return true;
+}
+
 #endif

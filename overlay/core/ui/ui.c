@@ -31,8 +31,9 @@
 // radios, the same on macOS and in CI now that the link order is sorted (gotchas 13.10); the quick screen's tiles and
 // the dual Home's layout table (dual_choose) live in frames of their own to stay below it, as a 4 bpp panel's palette
 // lookup adds 48 bytes under every fill. 516 words (2064 bytes) leave the 208 byte port overhead, the 128 byte margin and 8 bytes.
-// Every word here is RAM on all radios: raise it only by what the check shows
-#define UI_TASK_STACK_WORDS	516
+// Every word here is RAM on all radios: raise it only by what the check shows. Open25 (dev56rw): 612 words (+384 bytes)
+// for Down Under's Home additions (the pager inbox and the SmartScan strip), which took the dual Home 216 bytes over
+#define UI_TASK_STACK_WORDS	612
 
 #define SPLASH_MS		1000
 #define FRAME_MIN_MS		50	// at most 20 redraws a second
@@ -115,7 +116,7 @@ static void ui_task(void *arg)
 		ui_w2_splash = ui_svc_w2_splash();	// W2WFP: the owner's start screen (w2wfp.md 5)
 		// the release name when this is one (v26.11), else the commit
 		gfx_frame_begin();
-		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+		ui_draw_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT_SPLASH, line1, line2);
 		gfx_flush();
 	}
 	ui_app_init();

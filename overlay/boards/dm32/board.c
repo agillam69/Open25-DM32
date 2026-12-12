@@ -96,7 +96,7 @@ static bool hw_line(uint8_t i, uint8_t *role, char *buf, uint8_t len)
 const board_t board = {
 	.name = "DM-32UV",
 	.caps = CAP_KEYPAD | CAP_ENCODER | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
-		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
+		(CONFIG_AM_RX ? CAP_AM_RX | CAP_AM_AUDIO : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0),
 	.bands = bands,
 	.band_count = sizeof(bands) / sizeof(bands[0]),
 #if CONFIG_RX_EXT
@@ -240,7 +240,7 @@ void board_early_init(void)
 // "EEPROM" image at 0x700000, a decoded calibration copy from other firmware left alone at 0x710000, the settings ring
 // and the sector journal after it, optional satellite snapshots at 0x71B000..0x71DFFF, the stub write-test sectors at
 // 0x71E000..0x71FFFF, the 1 MB open-firmware "flash" image at 0x720000 with room above it for the DMR ID database, the
-// native codeplug in the last 1 MB. The factory calibration is read only, so the open-firmware CPS gets no calibration window
+// native codeplug below the factory sentinel sector (144 KiB reserved for pager aliases when enabled). The factory calibration is read only, so the open-firmware CPS gets no calibration window
 static const hal_flash_map_t flash_map = {
 	.settings_addr = 0x711000u,
 	.settings_size = 0x008000u,	// 8 sectors
@@ -253,10 +253,13 @@ static const hal_flash_map_t flash_map = {
 	.calibration_addr = 0,
 	.calibration_size = 0,
 	.native_addr = 0xF00000u,
-	.native_size = 0x100000u,
+	.native_size = CONFIG_POCSAG ? 0xDB000u : 0xFF000u,
+	.pager_alias_addr = CONFIG_POCSAG ? 0xFDB000u : 0u,
+	.pager_alias_size = CONFIG_POCSAG ? 0x24000u : 0u,
 };
 static const hrc_flash_cfg_t flash_cfg = {
 	.cs_pin = PIN_FLASH_CS,
+	.write_ceiling = 0xFFF000u, // preserve the factory codeplug sentinel sector
 	.write_floor = 0x700000u,	// hardware-dm32.md 10.1
 	.map = &flash_map,
 };

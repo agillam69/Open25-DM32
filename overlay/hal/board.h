@@ -52,6 +52,8 @@ enum {
 	// talk permit then plays before the first burst: DMR voice keys after a short hold in which the radio still
 	// receives and the tone sounds (dmr_call_config_t.permit_hold_ms)
 	CAP_BEEP_NOT_ON_AIR = 1u << 8,
+	// The analog audio tap can be routed to the AM demodulator on this board.
+	CAP_AM_AUDIO = 1u << 12,
 };
 
 // What a hardware identity line names (board_t.hw_line; docs/spec/support-info.md 2)

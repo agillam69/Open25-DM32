@@ -82,6 +82,16 @@ static void tone(dl_text_t *t, const char *key, const subtone_t *s)
 	dl_text(t, "%s=%s:%u\n", key, s->type < 4 ? types[s->type] : "?", s->value);
 }
 
+#if CONFIG_ACARS
+static void acars_status(const radio_view_t *v, dl_text_t *t)
+{
+	static const char *const states[] = { "idle", "listening", "failed" };
+	dl_text(t, "acars.available=%u\nacars.state=%s\nacars.hz=%u\nacars.count=%u\nacars.unread=%u\n",
+		radio_acars_available(), states[v->acars_state], (unsigned)v->acars_hz, v->acars_count,
+		v->acars_unread);
+}
+#endif
+
 static void core_section(const radio_view_t *v, dl_text_t *t)
 {
 	const char *pw = board_power_name(v->power, v->ch.tx_hz);
@@ -90,6 +100,20 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
 	dl_text(t, "view=%u\n", DL_VIEW_VERSION);
 	dl_text(t, "state=%s\n", state_key((uint8_t)v->state));
 	dl_text(t, "tx_deny=%s\n", deny_key(v->tx_deny));
+#if CONFIG_ACARS
+	acars_status(v, t);
+#endif
+#if CONFIG_WATERFALL
+	static const char *const waterfall_states[] = { "idle", "sweeping", "paused", "failed" };
+	dl_text(t, "waterfall.state=%s\nwaterfall.row=%u\nwaterfall.first_hz=%u\nwaterfall.step_hz=%u\n",
+		waterfall_states[v->waterfall.state], (unsigned)v->waterfall.row,
+		(unsigned)v->waterfall.first_hz, (unsigned)v->waterfall.step_hz);
+#endif
+#if CONFIG_PAGER_TX
+	static const char *const page_states[] = { "idle", "sending", "transmitted", "failed", "frequency_denied" };
+	dl_text(t, "pager_tx.available=%u\npager_tx.state=%s\n", radio_pager_tx_available(),
+		page_states[v->pager_tx]);
+#endif
 	dl_text(t, "can_tx=%u\n", board_can_tx() ? 1u : 0u);
 	{
 		tx_limit_info_t l;
@@ -567,8 +591,9 @@ static void board_section(dl_text_t *t)
 }
 
 // The voice frames captured, in order: 18 hex digits a frame, L a lost one
-// Open25: the scan's activity log, most recently heard first: n=channel:calls:seconds since the last:seconds held:name
-// (':' and control characters in a name as '?'), and the stops left out as birdies. 16 entries at their widest fit
+// Open25: the scan's activity log, most recently heard first: n=channel:calls or passed-over DMR calls:seconds since
+// the last:seconds held:name (':' and control characters in a name as '?'), and the stops left out as birdies. 16
+// entries at their widest fit
 static void scan_act_section(dl_text_t *t)
 {
 #if CONFIG_SCAN
@@ -591,6 +616,53 @@ static void scan_act_section(dl_text_t *t)
 	}
 #else
 	dl_text(t, "scan_act.built=0\n");
+#endif
+}
+
+// Open25 (dev63rw): Pager RX for the PC's Tools window (tools/pc_tools.py). The status, the range scan, then inbox
+// messages from a rotating start, as many as fit a reply: a few reads show the whole inbox and the PC keeps them by id.
+// pager.m.<index>=id:ric:function:unread:truncated:text (index 0 the newest; control characters shown as '?')
+static void pager_section(dl_text_t *t)
+{
+#if CONFIG_POCSAG
+	static uint8_t next;
+	pager_status_t st;
+	radio_pager_status(&st);
+	dl_text(t, "pager.built=1\npager.active=%u\npager.failed=%u\npager.hz=%u\npager.baud=%u\npager.count=%u\n"
+		"pager.unread=%u\npager.last_id=%u\npager.syncs=%u\n", st.active, st.failed, (unsigned)st.hz,
+		(unsigned)st.baud, st.count, st.unread, st.last_id, (unsigned)st.stats.syncs);
+	pager_scan_status_t sc;
+	radio_pager_scan_status(&sc);
+	dl_text(t, "pager.scan=%u\npager.scan_hz=%u\npager.scan_found_hz=%u\npager.scan_sweeps=%u\npager.scan_hits=%u\n",
+		sc.on, (unsigned)sc.hz, (unsigned)sc.found_hz, sc.sweeps, sc.hits);
+	if (st.count == 0) {
+		next = 0;
+		return;
+	}
+	if (next >= st.count)
+		next = 0;
+	uint8_t shown = 0;
+	for (; shown < st.count; ++shown) {
+		uint8_t i = (uint8_t)((next + shown) % st.count);
+		pager_message_t m;
+		if (!radio_pager_message(i, false, &m))
+			break;
+		char text[POCSAG_TEXT_MAX + 1];
+		size_t k = 0;
+		for (; k < POCSAG_TEXT_MAX && m.page.text[k] != '\0'; k++) {
+			char c = m.page.text[k];
+			text[k] = (c < 0x20 || c > 0x7E) ? '?' : c;
+		}
+		text[k] = '\0';
+		size_t before = t->len;
+		dl_text(t, "pager.m.%u=%u:%u:%u:%u:%u:%s\n", i, m.id, (unsigned)m.page.ric, m.page.function, m.unread,
+			m.page.truncated, text);
+		if (t->full || t->len == before)
+			break;
+	}
+	next = (uint8_t)((next + (shown ? shown : 1u)) % st.count);
+#else
+	dl_text(t, "pager.built=0\n");
 #endif
 }
 
@@ -624,7 +696,8 @@ static const char *const section_names[DL_VIEW_COUNT] = { "core", "channel", "dm
 						  "dmr_data_stats", "roam", "aprs", "aprs_set", "dmr_ip", "net", "snmp", "usrp",
 						  "sfr", "tasks", "crash", "watchdog", "reset", "air", "net_svc",
 						  "net_link", "cps", "board", "audio", "t3", "t3_svc", "t3_roam", "voice_cap", "t3_msg",
-						  "t3_ra", "p25", "p25_trunk", "nxdn", "t3_probe", "scan_act", "t3_cand", "t3_follow" };
+						  "t3_ra", "p25", "p25_trunk", "nxdn", "t3_probe", "scan_act", "t3_cand", "t3_follow",
+						  "pager" };
 
 const char *debuglink_view_name(uint8_t section)
 {
@@ -761,6 +834,9 @@ void debuglink_view_section(uint8_t section, const radio_view_t *v, dl_text_t *t
 		break;
 	case DL_VIEW_T3_CAND:
 		debuglink_view_t3_cand(v, t);
+		break;
+	case DL_VIEW_PAGER:
+		pager_section(t);
 		break;
 	case DL_VIEW_T3_FOLLOW:
 		debuglink_view_t3_follow(v, t);

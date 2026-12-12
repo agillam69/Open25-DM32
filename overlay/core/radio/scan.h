@@ -15,7 +15,7 @@
 #include <stdbool.h>
 #include "codeplug/codeplug.h"
 
-typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL } scan_kind_t;
+typedef enum { SCAN_OFF, SCAN_ZONE, SCAN_VFO, SCAN_DUAL, SCAN_SMART } scan_kind_t;
 typedef enum { SCAN_PH_LISTEN, SCAN_PH_PROBE, SCAN_PH_HOLD, SCAN_PH_RESUME, SCAN_PH_PAUSED } scan_phase_t;
 typedef enum { SCAN_RESUME_TIME, SCAN_RESUME_CARRIER, SCAN_RESUME_STOP } scan_resume_t;
 typedef enum { SCAN_ACT_NONE, SCAN_ACT_NEXT, SCAN_ACT_STOP } scan_act_t;
@@ -179,9 +179,10 @@ bool scan_birdie_skipped(uint16_t pos, uint32_t now_ms);
 uint8_t scan_birdies_now(uint32_t now_ms);
 uint32_t scan_birdie_total(void);
 
-// Activity log: the channels the scan stopped on for a call, how many times, for how long in all and when last, for
-// the debug link (and the console's scan activity list). Kept across scans until power off; the least recently heard
-// entry gives way when it is full
+// Activity log: the channels the scan stopped on for a call, plus the DMR calls it passed over (another talk group,
+// a private call, one privacy keeps muted), how many times, for how long in all and when last, for the debug link
+// (and the console's scan activity list). Kept across scans until power off; the least recently heard entry gives
+// way when it is full
 #define SCAN_ACT_MAX		16
 typedef struct {
 	uint16_t ch;		// codeplug channel number (0: VFO)

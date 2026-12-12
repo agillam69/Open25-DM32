@@ -5,11 +5,13 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-08.
+Last updated: 2026-12-13.
 
 **State:** latest release `open25-dm32-trunk-dev53` (2026-12-10, tag commit 3adc957 on main): dev53 firmware (CI 48418302231,
 same bytes as the cfc2e6b build), console with the help file (F1), RadioReference key built in. Zip sha256
 5427b1ddc18fbef96cf72bf67d07a776a7330938c74ae9aa0f264499bc1441f3, download checked; self test ok except the PC Phase 2 decoder (left out).
+
+**Unreleased on main (2026-12-13): dev64.** Firmware only, the console is unchanged. Adds the Custom Tools menu ported from RadioFoundry Down Under (MIT): P25 Site Finder, SmartScan, the POCSAG pager receiver (with a range scan that skips quiet channels, inbox, aliases, frequencies kept over power off) and Pager TX (148.5875 MHz refused, starts at the lowest power). Also: Scan during dual watch returns to the user's own zone; scan activity counts passed-over DMR calls; the scan no longer walks the settings flash for channel tags and hot keys. Not built or released yet: needs a CI build and a test on a radio.
 
 ## 1. The system at a glance
 

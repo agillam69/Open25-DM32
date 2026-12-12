@@ -203,6 +203,11 @@ TESTS   += fxpTest
 fxpTest: fxpTest.c $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ fxpTest.c
 
+# POCSAG framing and sampled bit recovery
+TESTS   += pocsagTest
+pocsagTest: pocsagTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag.h $(CORE)/pocsag/pager.c $(CORE)/pocsag/pager.h $(CORE)/pocsag/pager_alias.h $(CORE)/pocsag/pager_alias_bank.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -o $@ pocsagTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pager.c
+
 # The soft modem's receiver on a modeled tap, alone and under the framer and the P25 receive hooks
 TESTS   += airSoftmodemTest
 airSoftmodemTest: airSoftmodemTest.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem.h $(CORE)/dsp/fxp.h $(CORE)/air/air_framer.c $(P25) $(FEC) $(ROOT)/hal/hal_baseband.h
@@ -280,6 +285,7 @@ run: $(TESTS)
 	./mbeTest | tail -1
 	./imbeEncTest | tail -1
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
+	./pocsagTest
 	./airSoftmodemTest | tail -1
 	./p25EngineTest
 	./p25EngineTrunkTest
@@ -358,7 +364,7 @@ radioCoreTestNoVfoDmr: $(RCORE) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)
 
 # The same with P25 conventional (CONFIG_P25) and the air interface bench (CONFIG_AIR_RAW): a fake board.air whose far
 # end is a second P25 engine, and a vocoder that lends its memory as the HR_C7000 platform's does
-TESTS   += radioCoreTestP25
+TESTS   += radioCoreTestP25 radioCoreTestPager
 RCP25   := $(RCORE) $(CORE)/radio/radio_p25.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c \
            $(P25) $(FEC) $(CORE)/p25/p25Voice.c $(MBE) $(CORE)/debuglink/debuglink_view_p25.c $(CORE)/hostlink/build_info.c
 radioCoreTestP25: $(RCP25) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
@@ -366,9 +372,18 @@ radioCoreTestP25: $(RCP25) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -DCONFIG_SATELLITE_TLE=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25) -lm
 
+radioCoreTestPager: $(RCP25) $(CORE)/pocsag/pager.c $(CORE)/pocsag/pocsag.c
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -DCONFIG_POCSAG=1 -DCONFIG_PAGER_TX=1 -DCONFIG_SATELLITE_TLE=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25) $(CORE)/pocsag/pager.c $(CORE)/pocsag/pocsag.c -lm
+
 # The same with P25 trunking (CONFIG_P25_TRUNK): a trunked site on the fake air, the follower in the radio core
 TESTS   += radioCoreTestP25T
 RCP25T  := $(RCP25) $(CORE)/p25/p25_tsbk.c $(CORE)/p25/p25_follow.c
+TESTS += radioCoreTestDiscovery
+radioCoreTestDiscovery: Makefile $(RCP25T) $(CORE)/pocsag/pager.c $(CORE)/pocsag/pocsag.c $(CORE)/p25/p25_discovery.c $(CORE)/acars/acars.c $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/radio/*.h)
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_DISCOVERY=1 -DCONFIG_WATERFALL=1 -DCONFIG_ACARS=1 -DCONFIG_SMARTSCAN=1 -DCONFIG_POCSAG=1 -DCONFIG_AIR_RAW=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25T) $(CORE)/p25/p25_discovery.c $(CORE)/acars/acars.c $(CORE)/pocsag/pager.c $(CORE)/pocsag/pocsag.c -lm
+
 radioCoreTestP25T: $(RCP25T) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
@@ -518,12 +533,14 @@ clockLocalTest: clockLocalTest.c $(CORE)/ui/clock_local.c $(CORE)/ui/clock_local
 	$(CC) $(CFLAGS) -Wshadow -Wconversion -o $@ clockLocalTest.c $(CORE)/ui/clock_local.c
 
 run: run-core
-run-core: radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
+run-core: radioCoreTestDiscovery radioCoreTestPager radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest miclevelTest resampleTest \
           rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest clockLocalTest
 	./aprsRadioTest
 	./radioCoreTest
 	./radioCoreTestNoVfoDmr
 	./radioCoreTestP25
+	./radioCoreTestPager
+	./radioCoreTestDiscovery
 	./radioCoreTestNxdn
 	./radioCoreTestP25Nxdn
 	./radioCoreTestP25T
@@ -752,7 +769,13 @@ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS
            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
 UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
 TESTS   += uiFlowTest uiFlowTestNoColor uiSim
-TESTS   += uiFlowTestSatellite
+TESTS   += uiFlowTestSatellite uiFlowTestPager uiFlowTestDiscovery
+uiFlowTestDiscovery: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_DISCOVERY=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+
+uiFlowTestPager: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_P25=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+
 
 uiFlowTest: uiFlowTest.c $(UIDEPS)
 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_W2_STYLES=1 -DCONFIG_W2_AUDIO=1 -o $@ uiFlowTest.c $(UIAPP) -lz
@@ -804,16 +827,25 @@ UI_GALLERY_COLORS ?= $(shell sed -n 's/^ *UI_GALLERY_COLORS: *"\([^"]*\)".*/\1/p
 uiSimMm: uiSim.c $(UIDEPS) $(CJK)
 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_SATELLITE_TLE=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_W2_STYLES=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
 
+uiSimPager: uiSim.c $(UIDEPS) $(CJK)
+	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_P25=1 -DCONFIG_SATELLITE_TLE=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+
+uiSimDiscovery: uiSim.c $(UIDEPS) $(CJK)
+	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_DISCOVERY=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+
 ui-gallery: uiSim
 	rm -rf $(ROOT)/docs/ux/screens/*/
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --gallery $(ROOT)/docs/ux/screens
+	$(MAKE) ui-gallery-pager
+	$(MAKE) ui-gallery-discovery
+	$(MAKE) ui-gallery-custom-tools
 
 # Contact sheets only (every screen of a display class on one page, to audit layouts), outside docs/: GEOM=128x64
 ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel w2PowerTest
+run-ui: uiFlowTestDiscovery uiFlowTestPager uiFlowTestCustomTools gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel w2PowerTest
 	./gfxTest
 	./gfxTestZh
 	./gfxFbEdgeTest
@@ -823,6 +855,8 @@ run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault 
 	./i18nTestDefault
 	./uiFlowTest
 	./uiFlowTestNoColor
+	./uiFlowTestPager
+	./uiFlowTestDiscovery
 	./uiFlowTestSatellite
 	./uiSim --layout
 	./beepReel --out out/beep-reel --no-frames > /dev/null	# checks every beep has a scene and the scenes still run
@@ -1703,6 +1737,7 @@ ifneq ($(PYTHON),)
 	$(PYTHON) -B cpsClientTest.py
 	$(PYTHON) -B cpsFastClientTest.py
 	$(PYTHON) -B iddbLookupClientTest.py
+	$(PYTHON) -B pagerAliasesClientTest.py
 else
 	@echo "# cpsClientTest, cpsFastClientTest, iddbLookupClientTest skipped (no python3)"
 endif
@@ -1976,6 +2011,48 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+# Combined feature navigation preview.
+uiSimCustomTools: uiSim.c $(UIDEPS) $(CJK)
+	$(CC) $(UIFLAGS) -DCONFIG_SMARTSCAN=1 -DCONFIG_SYSTEM_STATS=1 -DCONFIG_ACARS=1 -DCONFIG_AM_RX=1 -DCONFIG_WATERFALL=1 -DCONFIG_AIR_RAW=1 -DCONFIG_PAGER_TX=1 -DCONFIG_POCSAG=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_DISCOVERY=1 -DCONFIG_SATELLITE_TLE=1 -o $@ uiSim.c $(UIAPP) $(CJK) -lz
+uiFlowTestCustomTools: uiFlowTest.c $(UIDEPS)
+	$(CC) $(UIFLAGS) -DCONFIG_SMARTSCAN=1 -DCONFIG_SYSTEM_STATS=1 -DCONFIG_ACARS=1 -DCONFIG_AM_RX=1 -DCONFIG_WATERFALL=1 -DCONFIG_AIR_RAW=1 -DCONFIG_PAGER_TX=1 -DCONFIG_POCSAG=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_P25_DISCOVERY=1 -DCONFIG_SATELLITE_TLE=1 -o $@ uiFlowTest.c $(UIAPP) -lz
+
+ui-gallery-custom-tools: uiSimCustomTools
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 7 ok back back back expect:screen=home' --out $(ROOT)/docs/ux/screens/240x320i10x5/smartscan_home.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 7 expect:screen=smartscan' --out $(ROOT)/docs/ux/screens/240x320i10x5/smartscan.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 7 down ok expect:screen=smartscan-zones' --out $(ROOT)/docs/ux/screens/240x320i10x5/smartscan_zones.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 6 down down down down down down ok expect:screen=system-details' --out $(ROOT)/docs/ux/screens/240x320i10x5/system_details.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 6 expect:screen=system-stats' --out $(ROOT)/docs/ux/screens/240x320i10x5/system_stats.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'p25 ok down down down down down down down expect:screen=hub' --out $(ROOT)/docs/ux/screens/240x320i10x5/custom_tools_hub.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'waterfall p25 ok 8 expect:screen=custom-tools' --out $(ROOT)/docs/ux/screens/240x320i10x5/custom_tools.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'dlvfo:446100000 dlmode:fm ok 8 3 expect:screen=pager-tx' --out $(ROOT)/docs/ux/screens/240x320i10x5/pager_tx.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'dlvfo:446100000 dlmode:fm ok 8 3 ok 1 2 3 ok down ok 2 ok down down down down ok expect:screen=pager-tx-confirm' --out $(ROOT)/docs/ux/screens/240x320i10x5/pager_tx_confirm.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'waterfall dlvfo:446100000 ok 8 4 down down ok wait:18000 expect:screen=waterfall-plot' --out $(ROOT)/docs/ux/screens/240x320i10x5/waterfall.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 5 ok acarspage wait:100 expect:screen=acars' --out $(ROOT)/docs/ux/screens/240x320i10x5/acars.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 5 ok acarspage down down ok expect:screen=acars-diagnostics' --out $(ROOT)/docs/ux/screens/240x320i10x5/acars_diagnostics.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 5 acarspage down down down ok expect:screen=acars-message' --out $(ROOT)/docs/ux/screens/240x320i10x5/acars_message.png
+	./uiSimCustomTools --geom 240x320i10x5 --map K --script 'ok 8 5 ok back back back acarspage wait:100 expect:screen=home' --out $(ROOT)/docs/ux/screens/240x320i10x5/acars_home.png
+
+TESTS += uiSimCustomTools uiFlowTestCustomTools
+run-ui: run-custom-tools
+run-custom-tools: uiFlowTestCustomTools
+	./uiFlowTestCustomTools
+.PHONY: run-custom-tools ui-gallery-custom-tools
+
+# Offline POCSAG encoder and mocked raw-air transmit control.
+run: run-pocsag-tx
+run-pocsag-tx:
+	$(PYTHON) -B pocsagTxTest.py
+.PHONY: run-pocsag-tx
+
+TESTS += acarsTest
+acarsTest: acarsTest.c $(CORE)/acars/acars.c $(CORE)/acars/acars.h
+	$(CC) $(CFLAGS) -I$(CORE) -o $@ acarsTest.c $(CORE)/acars/acars.c -lm
+run: run-acars
+run-acars: acarsTest
+	./acarsTest
+.PHONY: run-acars
 
 # Open25 (dev40rw): the PCM stream paced without the mic (Phase 2 voice keeps the receive copy)
 TESTS += p2PacePcmTest

@@ -69,6 +69,9 @@ enum {
 	// 30: the speaker volume (DL_OP_VOLUME, debuglink_view_radio.c)
 	// 31, 32: DMR fields, Copy to VFO (DL_OP_DMR_FIELDS, DL_OP_VFO_COPY, debuglink_view_radio.c)
 	// 33, 34: the DMR voice test signal, a DTMF key down or up (DL_OP_VOICE_TEST, DL_OP_DTMF, debuglink_view_radio.c)
+	// Open25 dev64rw: Pager RX for the PC Tools window, receive only: sub-op u8: 0 off; 1 on, hz u32, baud u16;
+	// 2 range scan, first u32, last u32 (both 0: stop); 3 mark read, id u16 (0: all)
+	OP_PAGER = 60,
 };
 
 static dl_parser_t parser;
@@ -474,6 +477,9 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 #if CONFIG_NET_PPP
 		[OP_PPP] = 1,
 #endif
+#if CONFIG_POCSAG
+		[OP_PAGER] = 1,	// its sub-op; each checks its own length
+#endif
 	};
 	uint32_t now = hal_millis();
 
@@ -605,6 +611,28 @@ static size_t cmd_radio(const uint8_t *req, uint16_t len, uint8_t *out)
 		return status_only(out, DL_ST_UNAVAILABLE);
 #endif
 	}
+#if CONFIG_POCSAG
+	case OP_PAGER:
+		if (len < 2u)
+			return status_only(out, DL_ST_BAD_ARG);
+		if (a[0] == 0) {
+			pager_status_t st;
+			radio_pager_status(&st);
+			radio_req_pager(0, st.baud);
+		} else if (a[0] == 1 && len >= 8u) {
+			uint32_t baud = get16(a + 5);
+			if (baud != 512u && baud != 1200u && baud != 2400u)
+				return status_only(out, DL_ST_BAD_ARG);
+			radio_req_pager(get32(a + 1), baud);
+		} else if (a[0] == 2 && len >= 10u) {
+			radio_req_pager_scan(get32(a + 1), get32(a + 5));
+		} else if (a[0] == 3 && len >= 4u) {
+			radio_req_pager_ack(get16(a + 1));
+		} else {
+			return status_only(out, DL_ST_BAD_ARG);
+		}
+		break;
+#endif
 	default:
 		return status_only(out, DL_ST_BAD_ARG);
 	}

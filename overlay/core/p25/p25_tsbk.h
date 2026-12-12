@@ -220,6 +220,8 @@ uint32_t p25_packet_crc(const uint8_t *b, unsigned n);
 // its one data block to m (kind P25_TSBK_NET). False: another packet, or the packet CRC failed
 bool p25_mbt_net_parse(const uint8_t hdr[P25_TSBK_BYTES], const uint8_t data[P25_TSBK_BYTES], p25_tsbk_t *m);
 void p25_mbt_net_make(const p25_tsbk_t *m, uint8_t hdr[P25_TSBK_BYTES], uint8_t data[P25_TSBK_BYTES]);
+// The explicit network / RFSS status broadcast in a PDU unit, made into its abbreviated block (false: not one)
+bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES]);
 
 // A channel number (identifier in bits 15-12, channel in 11-0) to a receive frequency in Hz, from an identifier's
 // base (Hz) and spacing (x 5 Hz) and its channels per carrier. 0 when it is past 32 bits
