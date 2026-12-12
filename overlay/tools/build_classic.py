@@ -17,11 +17,14 @@ import zipfile
 import boards
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "open25-classic-0.1.0-rc1-r15-trunk-dev53"
+VERSION = "open25-classic-0.1.0-rc1-r15-trunk-dev64"
 PROFILE = {
     "PRODUCT_CLASSIC": "y", "CPS_RFKV_ONLY": "y",
     "FM": "y", "DMR": "y", "P25": "y", "NXDN": "y", "HRC7000_NATIVE_RX": "y", "P25_MIC_AGC": "y",
     "HOSTLINK": "y", "DEBUGLINK": "y", "CPS_OPENFW": "y", "CPS_FAST": "y", "STUB_ENTRY": "y",
+    # RadioFoundry Down Under (penguinzephyr, MIT): Custom Tools > P25 Site Finder, SmartScan, Pager RX and Pager TX
+    # (Pager TX needs AIR_RAW; 148.5875 MHz is blocked and it starts at the lowest power)
+    "P25_DISCOVERY": "y", "SMARTSCAN": "y", "POCSAG": "y", "AIR_RAW": "y", "PAGER_TX": "y",
 }
 
 

@@ -24,8 +24,14 @@
 #include "config.h"
 #include "hostlink/build_info.h"
 #include "hal_time.h"
+#if CONFIG_SYSTEM_STATS
+#include "hal_crash.h"
+#endif
 #include "radio/tones.h"
 #include "radio/sigtone.h"
+#if CONFIG_SMARTSCAN
+#include "radio/scan.h"
+#endif
 #include "radio/mic_gain.h"
 #include "radio/voice_audio.h"
 #include "radio/ref_trim.h"
@@ -83,14 +89,69 @@ void item_num_set(ui_item_t *it, uint16_t n)
 
 // ======================= Hub =======================
 
-enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS };
+enum { HUB_LAST_CALLER, HUB_CONTACTS, HUB_MESSAGES, HUB_RECENT, HUB_ZONES, HUB_CHANNELS, HUB_TOOLS, HUB_SETTINGS, HUB_CUSTOM_TOOLS };
 
 static bool hub_has_last(void)
 {
 	return !ui_has_action(ACT_CONTEXT);	// few-key boards: "Last caller" stands in for CONTEXT (7.5)
 }
 
-static uint16_t hub_count(void) { return hub_has_last() ? 8 : 7; }
+// Keep numbers fixed even when a feature or the whole submenu is unavailable.
+enum { CUSTOM_PAGER_RX = 1, CUSTOM_P25 = 2, CUSTOM_PAGER_TX = 3, CUSTOM_WATERFALL = 4, CUSTOM_ACARS = 5, CUSTOM_SYSTEM_STATS = 6, CUSTOM_SMARTSCAN = 7 };
+
+static bool custom_tool_shown(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX:
+		return board.baseband != NULL && board.baseband->rx_start != NULL &&
+		       board.baseband->rx_read != NULL && board.baseband->rx_stop != NULL &&
+		       board.baseband->rx_channels == 1;
+#endif
+#if defined(CONFIG_P25_DISCOVERY) && CONFIG_P25_DISCOVERY
+	case CUSTOM_P25:
+		return board.air != NULL && (ui_svc_features() & UI_FEAT_P25) != 0;
+#endif
+#if CONFIG_PAGER_TX
+	case CUSTOM_PAGER_TX: return radio_pager_tx_available();
+#endif
+#if CONFIG_WATERFALL
+	case CUSTOM_WATERFALL: return board.radio != NULL && board.radio->status != NULL;
+#endif
+#if CONFIG_ACARS
+	case CUSTOM_ACARS: return radio_acars_available();
+#endif
+#if CONFIG_SYSTEM_STATS
+	case CUSTOM_SYSTEM_STATS: return true;
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN: return true;
+#endif
+	default: return false;
+	}
+}
+
+static uint16_t custom_count(void)
+{
+	uint16_t n = 0;
+	for (uint16_t slot = 1; slot <= CUSTOM_SMARTSCAN; ++slot)
+		if (custom_tool_shown(slot)) ++n;
+	return n;
+}
+
+static uint16_t custom_row(uint16_t row)
+{
+	for (uint16_t slot = 1; slot <= CUSTOM_SMARTSCAN; ++slot)
+		if (custom_tool_shown(slot) && row-- == 0) return slot;
+	return 0;
+}
+
+static uint16_t hub_count(void) { return (hub_has_last() ? 8 : 7) + (custom_count() != 0); }
+
+static const char *hub_hint(void)
+{
+	return custom_count() ? TR(HINT_1_8_OPEN_BACK, "1-8 open  Back") : TR(HINT_1_7_OPEN_BACK, "1-7 open  Back");
+}
 
 static uint8_t hub_entry(uint16_t i)
 {
@@ -101,7 +162,8 @@ static void hub_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t names[] = { TRN(HUB_ROW_LAST_CALLER, "Last caller"), TRN(TITLE_CONTACTS, "Contacts"),
 		TRN(TITLE_MESSAGES, "Messages"), TRN(TITLE_RECENT, "Recent"), TRN(TITLE_ZONES, "Zones"),
-		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings") };
+		TRN(TITLE_CHANNELS, "Channels"), TRN(TITLE_TOOLS, "Tools"), TRN(TITLE_SETTINGS, "Settings"),
+		TRN(CUSTOM_TOOLS_TITLE, "Custom Tools") };
 	uint8_t e = hub_entry(i);
 	str_copy(it->label, sizeof it->label, tr(names[e]));
 	item_num(it, e);
@@ -124,7 +186,7 @@ static void hub_item(uint16_t i, ui_item_t *it)
 static void hub_select(uint16_t i, bool hold)
 {
 	static const uint8_t scr[] = { SCR_RECENT, SCR_CONTACTS, SCR_MESSAGES, SCR_RECENT, SCR_ZONES, SCR_CHANNELS,
-				       SCR_TOOLS, SCR_SETTINGS };
+				       SCR_TOOLS, SCR_SETTINGS, SCR_CUSTOM_TOOLS };
 	(void)hold;
 	uint8_t e = hub_entry(i);
 	if (e == HUB_LAST_CALLER) {
@@ -146,7 +208,7 @@ static void hub_select(uint16_t i, bool hold)
 }
 
 static const ui_scr_def_t hub_screen = {
-	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .hint = TRN(HINT_1_7_OPEN_BACK, "1-7 open  Back"),
+	.name = "hub", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .hint_fn = hub_hint,
 	.count = hub_count, .item = hub_item, .select = hub_select,
 };
 
@@ -387,7 +449,7 @@ static const tr_id_t canned[] = { TRN(MSG_BODY_CANNED_OK, "OK"), TRN(MSG_BODY_CA
 	TRN(MSG_BODY_CANNED_CALL_ME, "Call me"), TRN(MSG_BODY_CANNED_CANT_TALK, "Can't talk now") };
 #define CANNED_N	(sizeof canned / sizeof canned[0])
 // The inbox body and composer cannot be on screen at the same time.
-static char message_buffer[UI_MSG_TEXT_MAX + 48];
+static char message_buffer[UI_MSG_TEXT_MAX + 48 + (CONFIG_POCSAG ? 64 : 0)];
 static char aprs_to[AX25_CALL_LEN + 4];
 static char aprs_compose_to[AX25_CALL_LEN + 4];
 static uint8_t aprs_message_flags;
@@ -744,9 +806,87 @@ static bool aprs_new_available(void)
 #endif
 }
 
+#if CONFIG_POCSAG
+static uint16_t pager_count(void)
+{
+	pager_status_t st;
+	radio_pager_status(&st);
+	return st.count;
+}
+
+static void pager_row(uint16_t index, ui_item_t *it)
+{
+	pager_message_t m;
+	if (!radio_pager_message(index, false, &m))
+		return;
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	char alias[PAGER_ALIAS_LABEL];
+	if (ui_svc_pager_alias(m.page.ric, alias)) sb_str(&b, alias);
+	else { sb_str(&b, "RIC "); sb_u32(&b, m.page.ric, 7); }
+	sb_str(&b, ": ");
+	sb_str(&b, m.page.text);
+	str_copy(it->value, sizeof it->value, "POCSAG");
+	it->flags |= UI_ITEM_PREVIEW;
+	if (m.unread)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void pager_open(uint16_t index)
+{
+	pager_message_t m;
+	if (radio_pager_message(index, false, &m))
+		ui_push(SCR_PAGER_MESSAGE, m.id);
+}
+#endif
+
+#if CONFIG_ACARS
+static void acars_row(uint16_t index, ui_item_t *it);
+#endif
+#if CONFIG_POCSAG || CONFIG_ACARS
+void ui_inbox_open(uint16_t index, bool acars)
+{
+#if CONFIG_ACARS
+	if (acars) {
+		acars_message_t m;
+		if (radio_acars_message(index, false, &m))
+			ui_push(SCR_ACARS_MESSAGE, m.id);
+		return;
+	}
+#else
+	(void)acars;
+#endif
+#if CONFIG_POCSAG
+	pager_open(index);
+#endif
+}
+
+void ui_inbox_ack(uint16_t id, bool acars)
+{
+#if CONFIG_ACARS
+	if (acars) {
+		radio_req_acars_ack(id);
+		return;
+	}
+#else
+	(void)acars;
+#endif
+#if CONFIG_POCSAG
+	radio_req_pager_ack(id);
+#endif
+}
+#endif
+
 static uint16_t msgs_count(void)
 {
-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
+	return
+#if CONFIG_POCSAG
+		pager_count() +
+#endif
+#if CONFIG_ACARS
+		ui_view()->acars_count +
+#endif
+		ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
 }
 
 // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
@@ -780,6 +920,22 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
 
 static void msgs_item(uint16_t i, ui_item_t *it)
 {
+#if CONFIG_POCSAG
+	uint16_t pages = pager_count();
+	if (i < pages) {
+		pager_row(i, it);
+		return;
+	}
+	i -= pages;
+#endif
+#if CONFIG_ACARS
+	uint16_t acars = ui_view()->acars_count;
+	if (i < acars) {
+		acars_row(i, it);
+		return;
+	}
+	i -= acars;
+#endif
 	uint16_t dmr_count = ui_svc_msg_count();
 	uint16_t aprs_count = ui_svc_aprs_msg_count();
 	if (aprs_new_available() && i == dmr_count + aprs_count) {
@@ -826,6 +982,22 @@ static void msgs_item(uint16_t i, ui_item_t *it)
 
 static void msgs_select(uint16_t i, bool hold)
 {
+#if CONFIG_POCSAG
+	uint16_t pages = pager_count();
+	if (i < pages) {
+		pager_open(i);
+		return;
+	}
+	i -= pages;
+#endif
+#if CONFIG_ACARS
+	uint16_t acars = ui_view()->acars_count;
+	if (i < acars) {
+		ui_inbox_open(i, true);
+		return;
+	}
+	i -= acars;
+#endif
 	(void)hold;
 	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
 		ui_aprs_compose("");
@@ -850,6 +1022,22 @@ static void msg_target_of(uint16_t i, ui_target_t *t)
 
 static void msgs_context(uint16_t i)
 {
+#if CONFIG_POCSAG
+	uint16_t pages = pager_count();
+	if (i < pages) {
+		pager_open(i);
+		return;
+	}
+	i -= pages;
+#endif
+#if CONFIG_ACARS
+	uint16_t acars = ui_view()->acars_count;
+	if (i < acars) {
+		ui_inbox_open(i, true);
+		return;
+	}
+	i -= acars;
+#endif
 	bool aprs;
 	uint16_t index;
 	if (!msg_row(i, &aprs, &index))
@@ -2098,7 +2286,7 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 }
 #endif
 
-#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
+#if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE || CONFIG_PAGER_TX
 // ======================= Text entry: keypad letters (ui.md 2.1) =======================
 // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
 // c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
@@ -2112,6 +2300,9 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
 static char *text_target;
 static void (*text_done)(void);		// called once the text is kept (NULL: none)
 static uint8_t text_max;
+#if CONFIG_PAGER_TX
+static char text_pager_buf[POCSAG_TX_TEXT_MAX + 1];
+#endif
 static char text_name_buf[CODEPLUG_NAME_LEN + 1];
 static char *text_buf;
 static uint8_t text_len;
@@ -2149,6 +2340,13 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
 #if CONFIG_SATELLITE_TLE
 	if (screen == SCR_SATELLITE_TEXT)
 		text_prefix = TEXT_SATELLITE;
+#endif
+#if CONFIG_PAGER_TX
+	if (screen == SCR_PAGER_TX_TEXT) {
+		text_buf = text_pager_buf;
+		text_max = max;
+		text_prefix = max == POCSAG_TX_TEXT_MAX ? TEXT_MESSAGE : TEXT_NAME;
+	}
 #endif
 	ui_push(screen, 0);
 }
@@ -5511,7 +5709,7 @@ static const char *about_text(void)
 	sb_str(&b, TR(ABOUT_BODY_FIRMWARE, "Firmware: "));
 	sb_str(&b, BUILD_PRODUCT_NAME);
 	sb_chr(&b, '\n');
-	// Open25 private build: RadioWorks (W2WFP, MIT) and RadioFoundry (MIT), which it is built on
+	// Open25: RadioWorks (W2WFP, MIT) and RadioFoundry (MIT), which it is built on
 	sb_str(&b, TR(ABOUT_BODY_BASED_ON, "Based on: "));
 	sb_str(&b, W2_PRODUCT ", RadioFoundry\n");
 	if (RFOUNDRY_RELEASE[0] != '\0') {
@@ -6362,18 +6560,42 @@ void ui_crash_tick(uint32_t now_ms)
 
 // ======================= Tools =======================
 
-// Every tool keeps its number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
+// Tools 1-9 keep their number on every radio and build, so a key path (OK 6 7: Diagnostics; tests/hil/test_ui.py and the
 // user guide) is the same everywhere. A build without diagnostics skips 7, and one without satellite skips 9.
-enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_COUNT };
+// Pager uses 0 unless a pending zone/channel offer already owns that shortcut.
+enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_SATELLITE, T_ZONE_OFFER, T_PAGER, T_DISCOVERY, T_COUNT };
 
 // A tool this build doesn't have is left out of the list
 static bool tool_shown(uint16_t i)
 {
+	if (i == T_DISCOVERY) {
+#if CONFIG_P25_DISCOVERY
+		return board.air != NULL && (feats() & UI_FEAT_P25) != 0;
+#else
+		return false;
+#endif
+	}
+#if CONFIG_POCSAG
+	if (i == T_PAGER)
+		return board.baseband != NULL && board.baseband->rx_start != NULL && board.baseband->rx_read != NULL &&
+		       board.baseband->rx_stop != NULL && board.baseband->rx_channels == 1;
+#endif
 #if CONFIG_ZONE_SHARE
 	if (i == T_ZONE_OFFER)
 		return offer_waiting();	// 0 on the keypad: only while another radio's zone waits
 #endif
-	return (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE);
+	return (i != T_PAGER || CONFIG_POCSAG) && (i != T_DIAG || CONFIG_DIAG) && i != T_ZONE_OFFER && (i != T_SATELLITE || CONFIG_SATELLITE_TLE);
+}
+
+static bool standard_tool_shown(uint16_t i)
+{
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	if (i == T_PAGER) return false;
+#endif
+#if defined(CONFIG_P25_DISCOVERY) && CONFIG_P25_DISCOVERY
+	if (i == T_DISCOVERY) return false;
+#endif
+	return tool_shown(i);
 }
 
 static uint16_t tools_last;	// the highest tool's number, found on each count (the list counts before the hint)
@@ -6382,7 +6604,7 @@ static uint16_t tools_count(void)
 {
 	uint16_t n = 0, last = 0;
 	for (uint16_t i = 0; i < T_COUNT; i++) {
-		if (tool_shown(i)) {
+		if (standard_tool_shown(i)) {
 			n++;
 			last = (uint16_t)(i + 1u);
 		}
@@ -6408,7 +6630,7 @@ static const char *tools_hint(void)
 static uint16_t tools_row(uint16_t row)
 {
 	for (uint16_t i = 0; i < T_COUNT; i++) {
-		if (tool_shown(i) && row-- == 0)
+		if (standard_tool_shown(i) && row-- == 0)
 			return i;
 	}
 	return T_COUNT;
@@ -6419,12 +6641,16 @@ static void tools_item(uint16_t row, ui_item_t *it)
 	static const tr_id_t names[] = { TRN(WORD_SCAN, "Scan"), TRN(TITLE_POSITION, "Position"), TRN(TITLE_HOTSPOT, "Hotspot"),
 					 TRN(TOOLS_ROW_USB_NETWORK, "USB network"), TRN(TOOLS_ROW_SFR, "Single-freq repeater"),
 					 TRN(TITLE_ROAMING, "Roaming"), TRN(TITLE_DIAGNOSTICS, "Diagnostics"), TRX(WORD_APRS, "APRS"),
-					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received") };
+					 TRN(SATELLITE_2, "Satellite"), TRN(TOOLS_ROW_SHARES_RECEIVED, "Zones/Chs Received"), TRN(PAGER_TITLE, "Pager"), TRN(DISC_TITLE, "P25 Site Finder") };
 	uint16_t i = tools_row(row);
 	if (i >= T_COUNT)
 		return;
 	str_copy(it->label, sizeof it->label, tr(names[i]));
-	item_num(it, (uint16_t)(i + 1u));	// the tool's own number, not its row (see the enum)
+	if (i == T_PAGER) {
+		if (!tool_shown(T_ZONE_OFFER)) item_num(it, 10);
+	} else if (i != T_DISCOVERY) {
+		item_num(it, (uint16_t)(i + 1u));	// the tool's own number, not its row (see the enum)
+	}
 	sbuf_t b;
 	sb_init(&b, it->value, sizeof it->value);
 	switch (i) {
@@ -6510,6 +6736,12 @@ static void tools_select(uint16_t row, bool hold)
 	case T_APRS: ui_push(SCR_APRS, 0); break;
 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+#if CONFIG_POCSAG
+	case T_PAGER: ui_push(SCR_PAGER, 0); break;
+#endif
+#if CONFIG_P25_DISCOVERY
+	case T_DISCOVERY: ui_push(SCR_P25_DISCOVERY, 0); break;
+#endif
 	default: break;
 	}
 }
@@ -6518,6 +6750,1587 @@ static const ui_scr_def_t tools_screen = {
 	.name = "tools", .flags = SF_LIST | SF_NUMBERED | SF_FIELD | SF_HINT_FN, .prefix = TRN(TITLE_TOOLS, "Tools"),
 	.hint_fn = tools_hint,
 	.count = tools_count, .item = tools_item, .select = tools_select,
+};
+
+#if CONFIG_POCSAG || CONFIG_P25_DISCOVERY || CONFIG_ACARS || CONFIG_WATERFALL || CONFIG_PAGER_TX || CONFIG_SMARTSCAN
+// The radio task still arbitrates ownership. Report the current owner before submitting a new start.
+static const char *receiver_owner_name(void)
+{
+#if CONFIG_SMARTSCAN
+	if (ui_view()->scan == SCAN_SMART)
+		return "SmartScan";
+#endif
+#if CONFIG_POCSAG
+	pager_status_t pager;
+	radio_pager_status(&pager);
+	if (pager.active)
+		return TR(CUSTOM_PAGER_RX_LABEL, "Pager RX");
+#endif
+#if CONFIG_ACARS
+	if (ui_view()->acars_state == ACARS_LISTENING)
+		return "ACARS RX";
+#endif
+#if CONFIG_P25_DISCOVERY
+	p25_discovery_status_t discovery;
+	radio_discovery_status(&discovery);
+	if (discovery.held)
+		return TR(CUSTOM_P25_LABEL, "P25 Site Finder");
+#endif
+#if CONFIG_WATERFALL
+	waterfall_state_t state = ui_view()->waterfall.state;
+	if (state == WATERFALL_SWEEPING || state == WATERFALL_PAUSED)
+		return TR(WATERFALL_TITLE, "Waterfall");
+#endif
+#if CONFIG_PAGER_TX
+	if (ui_view()->pager_tx == PAGER_TX_SENDING)
+		return TR(PAGER_TX_TITLE, "Pager TX");
+#endif
+	return NULL;
+}
+
+static bool receiver_in_use(void)
+{
+	const char *owner = receiver_owner_name();
+	if (!owner)
+		return false;
+	static char text[96];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	sb_str(&b, TR(TOOLS_TOAST_RECEIVER_BUSY, "Receiver in use: "));
+	sb_str(&b, owner);
+	ui_toast(text);
+	return true;
+}
+#endif
+
+#if CONFIG_P25_DISCOVERY
+static uint32_t disc_start = P25_DISCOVERY_START, disc_end = P25_DISCOVERY_END;
+static uint8_t disc_edit, disc_digits_len;
+static char disc_digits[12];
+static int disc_site = -1;
+enum { DISC_RUN, DISC_START, DISC_END, DISC_STEP, DISC_FREQ, DISC_CHECKED, DISC_FOUND, DISC_PARTIAL, DISC_DROPPED, DISC_ROWS };
+enum { DS_FREQ, DS_NAC, DS_WACN, DS_SYS, DS_RFSS, DS_SITE, DS_LRA, DS_SSC, DS_CHANNEL, DS_ADVERTISED, DS_RSSI, DS_VALID, DS_INVALID, DS_ROWS };
+static void disc_enter(void) { disc_edit = 0; disc_site = -1; }
+static void disc_leave(void) { disc_edit = 0; disc_site = -1; radio_req_discovery(0, 0); }
+static uint16_t disc_count(void)
+{
+	p25_discovery_status_t st;
+	radio_discovery_status(&st);
+	if (disc_site < 0) return DISC_ROWS + st.count;
+	p25_discovery_detail_t d;
+	uint16_t n = 0;
+	while (radio_discovery_detail((unsigned)disc_site, n, &d)) ++n;
+	return DS_ROWS + n * 3u;
+}
+// Resolve an advertised channel only with a plan learned for this site.
+static uint32_t disc_channel_hz(unsigned site, uint16_t ch)
+{
+	p25_discovery_detail_t d;
+	for (unsigned i = 0; radio_discovery_detail(site, i, &d); ++i) {
+		if (d.kind != P25_TSBK_IDEN || d.u.plan.id != ch >> 12 || !d.u.plan.base ||
+		    !d.u.plan.spacing || !d.u.plan.slots) continue;
+		uint64_t hz = (uint64_t)d.u.plan.base * 5u + (uint32_t)((ch & 0xFFFu) / d.u.plan.slots) * d.u.plan.spacing * 125u;
+		if (hz <= UINT32_MAX) return (uint32_t)hz;
+	}
+	return 0;
+}
+static void disc_item(uint16_t i, ui_item_t *it)
+{
+	p25_discovery_status_t st;
+	radio_discovery_status(&st);
+	sbuf_t b, l;
+	sb_init(&b, it->value, sizeof it->value);
+	sb_init(&l, it->label, sizeof it->label);
+	if (disc_site < 0) {
+		static const tr_id_t names[] = { TRN(DISC_RUN_LABEL, "RX-only scan"), TRN(DISC_START_LABEL, "Start frequency"),
+			TRN(DISC_END_LABEL, "End frequency"), TRN(DISC_STEP_LABEL, "Step"), TRN(DISC_FREQ_LABEL, "Scanning frequency"),
+			TRN(DISC_CHECKED_LABEL, "Frequencies checked"), TRN(DISC_FOUND_LABEL, "Sites found"), TRN(DISC_PARTIAL_LABEL, "Partial detections"), TRN(DISC_DROPPED_LABEL, "Results dropped") };
+		if (i < DISC_ROWS) {
+			sb_str(&l, tr(names[i]));
+			switch (i) {
+			case DISC_RUN: sb_str(&b, st.scanning ? TR(DISC_SCANNING, "Scanning") : st.failed ? TR(DISC_FAILED, "Failed") :
+				st.held ? TR(DISC_DONE, "Done - RX only") : TR(VALUE_OFF, "Off")); break;
+			case DISC_START: case DISC_END:
+				if (disc_edit == i + 1u) sb_str(&b, disc_digits);
+				else sb_freq(&b, i == DISC_START ? disc_start : disc_end);
+				break;
+			case DISC_STEP: sb_str(&b, "6.25 kHz"); break;
+			case DISC_FREQ: if (st.hz) sb_freq(&b, st.hz); break;
+			case DISC_CHECKED:
+				sb_u32(&b, st.checked, 1);
+				if (st.start && st.end >= st.start) {
+					sb_chr(&b, '/'); sb_u32(&b, (st.end - st.start) / P25_DISCOVERY_STEP + 1u, 1);
+				}
+				break;
+			case DISC_FOUND: sb_u32(&b, st.count, 1); break;
+			case DISC_PARTIAL: sb_u32(&b, st.partial, 1); break;
+			case DISC_DROPPED: sb_u32(&b, st.dropped, 1); break;
+			}
+		} else {
+			p25_discovery_site_t site;
+			if (radio_discovery_result(i - DISC_ROWS, &site)) {
+				sb_freq(&l, site.hz); sb_hex(&b, site.sysid, 3); sb_chr(&b, '/');
+				sb_u32(&b, site.rfss, 1); sb_chr(&b, '/'); sb_u32(&b, site.site, 1);
+			}
+		}
+		return;
+	}
+	p25_discovery_site_t s;
+	if (!radio_discovery_result((unsigned)disc_site, &s)) return;
+	static const tr_id_t labels[] = { TRN(DISC_OBS_FREQ, "Observed frequency"), TRN(DISC_NAC, "NAC"), TRN(DISC_WACN, "WACN"),
+		TRN(DISC_SYS, "System ID"), TRN(DISC_RFSS, "RFSS"), TRN(DISC_SITE, "Site ID"), TRN(DISC_LRA, "LRA"),
+		TRN(DISC_SSC, "Service class"), TRN(DISC_CHANNEL, "Control channel"), TRN(DISC_ADVERTISED, "Advertised frequency"), TRN(DISC_RSSI, "RSSI"),
+		TRN(DISC_VALID, "Valid blocks"), TRN(DISC_INVALID, "CRC failures") };
+	if (i < DS_ROWS) {
+		sb_str(&l, tr(labels[i]));
+		switch (i) {
+		case DS_FREQ: sb_freq(&b, s.hz); break;
+		case DS_NAC: sb_hex(&b, s.nac, 3); break;
+		case DS_WACN: sb_hex(&b, s.wacn, 5); break;
+		case DS_SYS: sb_hex(&b, s.sysid, 3); break;
+		case DS_RFSS: sb_u32(&b, s.rfss, 1); break;
+		case DS_SITE: sb_u32(&b, s.site, 1); break;
+		case DS_LRA: sb_u32(&b, s.lra, 1); break;
+		case DS_SSC: sb_hex(&b, s.ssc, 2); break;
+		case DS_CHANNEL: sb_hex(&b, s.channel, 4); break;
+		case DS_ADVERTISED: if (s.advertised_hz) sb_freq(&b, s.advertised_hz); else sb_chr(&b, '-'); break;
+		case DS_RSSI: if (s.rssi) sb_i32(&b, s.rssi); else sb_chr(&b, '-'); break;
+		case DS_VALID: sb_u32(&b, s.valid, 1); break;
+		case DS_INVALID: sb_u32(&b, s.invalid, 1); break;
+		}
+		return;
+	}
+	p25_discovery_detail_t d;
+	unsigned row = (i - DS_ROWS) % 3u;
+	if (!radio_discovery_detail((unsigned)disc_site, (i - DS_ROWS) / 3u, &d)) return;
+	if (d.kind == P25_TSBK_IDEN) {
+		if (row == 0) {
+			sb_str(&l, TR(DISC_PLAN, "Plan")); sb_chr(&l, ' '); sb_u32(&l, d.u.plan.id, 1);
+			if (d.u.plan.base <= UINT32_MAX / 5u) sb_freq(&b, d.u.plan.base * 5u);
+		} else if (row == 1) {
+			sb_str(&l, TR(DISC_SPACING, "Spacing (Hz)")); sb_u32(&b, d.u.plan.spacing * 125u, 1);
+		} else {
+			sb_str(&l, TR(DISC_PLAN_PARAMS, "Offset raw / slots")); sb_i32(&b, d.u.plan.tx_off);
+			sb_chr(&b, '/'); sb_u32(&b, d.u.plan.slots, 1);
+		}
+	} else if (d.kind == P25_TSBK_ADJ) {
+		if (row == 0) {
+			sb_str(&l, TR(DISC_NEIGHBOR, "Advertised neighbor"));
+			sb_u32(&b, d.u.neighbor.rfss, 1); sb_chr(&b, '/'); sb_u32(&b, d.u.neighbor.site, 1);
+		} else if (row == 1) { sb_str(&l, TR(DISC_SYS, "System ID")); sb_hex(&b, d.u.neighbor.sysid, 3); }
+		else {
+			uint32_t hz = disc_channel_hz((unsigned)disc_site, d.u.neighbor.ch);
+			sb_str(&l, TR(DISC_CHANNEL, "Control channel")); sb_chr(&l, ' '); sb_hex(&l, d.u.neighbor.ch, 4);
+			if (hz) sb_freq(&b, hz); else sb_chr(&b, '-');
+		}
+	} else {
+		sb_str(&l, TR(DISC_SECONDARY, "Secondary CC"));
+		if (row == 0) { sb_u32(&b, d.u.secondary.rfss, 1); sb_chr(&b, '/'); sb_u32(&b, d.u.secondary.site, 1); }
+		else {
+			uint16_t ch = d.u.secondary.ch[row - 1u];
+			uint32_t hz = ch ? disc_channel_hz((unsigned)disc_site, ch) : 0;
+			if (ch) { sb_chr(&l, ' '); sb_hex(&l, ch, 4); }
+			if (hz) sb_freq(&b, hz); else sb_chr(&b, '-');
+		}
+	}
+}
+static void disc_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (disc_site >= 0) return;
+	p25_discovery_status_t st;
+	radio_discovery_status(&st);
+	if (i == DISC_RUN) {
+		if (st.held || !receiver_in_use())
+			radio_req_discovery(st.held ? 0 : disc_start, disc_end);
+	} else if (!st.held && (i == DISC_START || i == DISC_END)) {
+		disc_edit = (uint8_t)(i + 1u); disc_digits_len = 0; disc_digits[0] = 0;
+	} else if (i >= DISC_ROWS) { disc_site = i - DISC_ROWS; ui_frame()->focus = ui_frame()->top = 0; }
+	ui_dirty();
+}
+static bool disc_key(const input_event_t *ev)
+{
+	if (ev->gesture != GESTURE_PRESS) return disc_edit != 0;
+	if (disc_site >= 0 && ev->action == ACT_BACK) {
+		disc_site = -1; ui_frame()->focus = ui_frame()->top = 0; ui_dirty(); return true;
+	}
+	if (!disc_edit) return false;
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9)
+		ui_freq_entry_digit(disc_digits, &disc_digits_len, (char)('0' + ev->action - ACT_DIGIT_0));
+	else if (ev->action == ACT_BACK) {
+		if (disc_digits_len) disc_digits[--disc_digits_len] = 0; else disc_edit = 0;
+	} else if (ev->action == ACT_SELECT) {
+		uint32_t hz = ui_freq_entry_hz(disc_digits, disc_digits_len);
+		if (hz) { if (disc_edit == DISC_START + 1u) disc_start = hz; else disc_end = hz; disc_edit = 0; }
+	}
+	ui_dirty();
+	return true;
+}
+static const ui_scr_def_t disc_screen = {
+	.name = "p25-discovery", .flags = SF_LIST | SF_FIELD | SF_NO_STRIP, .prefix = TRN(DISC_TITLE, "P25 Site Finder"),
+	.count = disc_count, .item = disc_item, .select = disc_select, .key = disc_key, .enter = disc_enter, .leave = disc_leave,
+};
+#endif
+
+#if CONFIG_POCSAG || CONFIG_PAGER_TX
+// Open25 (dev58rw): a digit on the Frequency row starts typing it, without OK first
+static bool freq_row_digit(const input_event_t *ev, uint16_t row)
+{
+	return ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 &&
+		ui_frame()->focus == row;
+}
+
+// Open25 (dev59rw): the frequencies and bauds typed on the pager screens, kept over power off
+// (ui_svc_pager_freqs_*). Taken once, when a pager screen first opens; saved when one changes
+static uint32_t pager_store[UI_PAGER_FREQS];
+static bool pager_store_taken;
+static void pager_store_apply(void);
+static void pager_store_take(void)
+{
+	if (pager_store_taken)
+		return;
+	pager_store_taken = true;
+	if (ui_svc_pager_freqs_load(pager_store))
+		pager_store_apply();
+}
+static bool pager_baud_ok(uint32_t baud) { return baud == 512 || baud == 1200 || baud == 2400; }
+static void pager_store_put(unsigned i, uint32_t v)
+{
+	if (pager_store[i] != v) {
+		pager_store[i] = v;
+		ui_svc_pager_freqs_save(pager_store);
+	}
+}
+#endif
+
+#if CONFIG_POCSAG
+// The radio task owns the receive session until Receive only is switched off.
+static uint32_t pager_hz = PAGER_DEFAULT_HZ, pager_baud = PAGER_DEFAULT_BAUD;
+static bool pager_edit;
+static uint8_t pager_digits_len;
+static char pager_digits[12];
+static uint16_t pager_first, pager_max;
+enum { PG_RUN, PG_FREQ, PG_BAUD, PG_SCAN, PG_SCAN_FROM, PG_SCAN_TO, PG_SYNC, PG_DATA, PG_VALID, PG_CORRECTED, PG_INVALID, PG_REJECTED, PG_BITS, PG_LOSSES, PG_HWSYNC, PG_GAPS, PG_REPLACED, PG_ROWS };
+// Open25 (dev60rw): the row being typed (the frequency or a scan limit) and the range scan's limits
+static uint8_t pager_edit_row = PG_FREQ;
+static uint32_t pager_scan_from = 148000000u, pager_scan_to = 149987500u;
+
+static uint16_t pager_rows(void) { return PG_ROWS + pager_count(); }
+static void pager_item(uint16_t i, ui_item_t *it)
+{
+	uint16_t pages = pager_count();
+	if (i >= PG_SYNC && i < PG_SYNC + pages) {
+		pager_row(i - PG_SYNC, it);
+		return;
+	}
+	if (i >= PG_SYNC + pages)
+		i -= pages;
+	pager_status_t st;
+	radio_pager_status(&st);
+	pager_scan_status_t sc;
+	radio_pager_scan_status(&sc);
+	static const tr_id_t labels[] = { TRN(PAGER_RUN, "Receive only"), TRN(PAGER_FREQ, "Frequency"),
+		TRN(PAGER_BAUD, "Baud rate"), TRN(PAGER_SCAN, "Range scan"), TRN(PAGER_SCAN_FROM, "Scan from"),
+		TRN(PAGER_SCAN_TO, "Scan to"), TRN(PAGER_SYNC, "Software syncs"), TRN(PAGER_DATA, "Samples"),
+		TRN(PAGER_VALID, "Valid words"), TRN(PAGER_CORRECTED, "Corrected words"), TRN(PAGER_INVALID, "Invalid words"),
+		TRN(PAGER_REJECTED, "Rejected pages"), TRN(PAGER_BITS, "Recovered bits"), TRN(PAGER_LOSSES, "Lost locks"), TRN(PAGER_HWSYNC, "Hardware sync"),
+		TRN(PAGER_GAPS, "Sample gaps"), TRN(PAGER_REPLACED, "Unread replaced") };
+	str_copy(it->label, sizeof it->label, tr(labels[i]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (i) {
+	case PG_RUN: sb_str(&b, st.active ? TR(VALUE_ON, "On") : st.failed ? TR(PAGER_FAILED, "Failed") : TR(VALUE_OFF, "Off")); break;
+	case PG_FREQ:
+		if (pager_edit && pager_edit_row == PG_FREQ) sb_str(&b, pager_digits);
+		else sb_freq(&b, sc.on ? sc.hz : pager_hz);
+		break;
+	case PG_BAUD: sb_u32(&b, sc.on ? st.baud : pager_baud, 1); break;
+	case PG_SCAN:
+		if (!sc.on) {
+			sb_str(&b, TR(VALUE_OFF, "Off"));
+		} else {
+			sb_str(&b, sc.holding ? TR(PAGER_SCAN_HOLD, "Held ") : TR(PAGER_SCAN_ON, "Scan "));
+			sb_u32(&b, sc.hits, 1);
+		}
+		break;
+	case PG_SCAN_FROM:
+	case PG_SCAN_TO:
+		if (pager_edit && pager_edit_row == i) sb_str(&b, pager_digits);
+		else sb_freq(&b, i == PG_SCAN_FROM ? pager_scan_from : pager_scan_to);
+		break;
+	case PG_SYNC:
+		sb_u32(&b, st.stats.syncs, 1);
+		sb_str(&b, st.stats.locked ? TR(PAGER_LOCKED, " locked") : TR(PAGER_SEARCH, " search")); break;
+	case PG_DATA: sb_u32(&b, st.stats.samples, 1); break;
+	case PG_VALID: sb_u32(&b, st.stats.valid, 1); break;
+	case PG_CORRECTED: sb_u32(&b, st.stats.corrected, 1); break;
+	case PG_INVALID: sb_u32(&b, st.stats.invalid, 1); break;
+	case PG_REJECTED: sb_u32(&b, st.stats.rejected, 1); break;
+	case PG_BITS: sb_u32(&b, st.stats.bits, 1); break;
+	case PG_LOSSES: sb_u32(&b, st.stats.losses, 1); break;
+	case PG_HWSYNC: sb_str(&b, TR(PAGER_UNAVAILABLE, "Unavailable")); break;
+	case PG_GAPS: sb_u32(&b, st.gaps, 1); break;
+	case PG_REPLACED: sb_u32(&b, st.unread_replaced, 1); break;
+	default: break;
+	}
+}
+
+static void pager_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	pager_status_t st;
+	radio_pager_status(&st);
+	if (i == PG_RUN) {
+		if (st.active || !receiver_in_use())
+			radio_req_pager(st.active ? 0 : pager_hz, pager_baud);
+	} else if (i == PG_FREQ || i == PG_SCAN_FROM || i == PG_SCAN_TO) {
+		pager_edit = true;
+		pager_edit_row = (uint8_t)i;
+		pager_digits_len = 0;
+		pager_digits[0] = 0;
+	} else if (i == PG_SCAN) {
+		pager_scan_status_t sc;
+		radio_pager_scan_status(&sc);
+		if (sc.on)
+			radio_req_pager_scan(0, 0);	// the receiver stays on the channel it was on
+		else if (st.active || !receiver_in_use())
+			radio_req_pager_scan(pager_scan_from, pager_scan_to);
+	} else if (i == PG_BAUD) {
+		pager_baud = pager_baud == 512 ? 1200 : pager_baud == 1200 ? 2400 : 512;
+		pager_store_put(UI_PAGER_RX_BAUD, pager_baud);
+		if (st.active)
+			radio_req_pager(pager_hz, pager_baud);
+	} else if (i >= PG_SYNC && i < PG_SYNC + st.count) {
+		pager_open(i - PG_SYNC);
+	}
+}
+
+static bool pager_key(const input_event_t *ev)
+{
+	if (!pager_edit) {
+		uint16_t row = ui_frame()->focus;
+		if (row != PG_FREQ && row != PG_SCAN_FROM && row != PG_SCAN_TO)
+			return false;
+		if (!freq_row_digit(ev, row))
+			return false;
+		pager_edit_row = (uint8_t)row;
+		pager_edit = true;
+		pager_digits_len = 0;
+		pager_digits[0] = 0;
+	}
+	if (ev->gesture == GESTURE_PRESS) {
+		if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
+			ui_freq_entry_digit(pager_digits, &pager_digits_len, (char)('0' + ev->action - ACT_DIGIT_0));
+		} else if (ev->action == ACT_BACK) {
+			if (pager_digits_len) pager_digits[--pager_digits_len] = 0;
+			else pager_edit = false;
+		} else if (ev->action == ACT_SELECT) {
+			uint32_t hz = ui_freq_entry_hz(pager_digits, pager_digits_len);
+			if (hz) {
+				pager_status_t st;
+				radio_pager_status(&st);
+				pager_edit = false;
+				if (pager_edit_row == PG_SCAN_FROM) {
+					pager_scan_from = hz;
+					pager_store_put(UI_PAGER_SCAN_FROM, hz);
+				} else if (pager_edit_row == PG_SCAN_TO) {
+					pager_scan_to = hz;
+					pager_store_put(UI_PAGER_SCAN_TO, hz);
+				} else {
+					pager_hz = hz;
+					pager_store_put(UI_PAGER_RX_HZ, pager_hz);
+					if (st.active) radio_req_pager(pager_hz, pager_baud);
+				}
+			}
+		}
+		ui_dirty();
+	}
+	return true;
+}
+static void pager_ui_leave(void) { pager_edit = false; }
+static void pager_ui_enter(void) { pager_store_take(); }
+static const char *pager_hint(void)
+{
+	return pager_edit ? TR(PAGER_HINT_TYPING, "0-9 MHz  OK set  Back") : TR(PAGER_HINT_ROWS, "OK / 0-9 change  Back");
+}
+static const ui_scr_def_t pager_screen = {
+	.name = "pager", .flags = SF_LIST | SF_FIELD | SF_NO_STRIP | SF_HINT_FN, .prefix = TRN(PAGER_TITLE, "Pager"),
+	.hint_fn = pager_hint,
+	.count = pager_rows, .item = pager_item, .select = pager_select, .key = pager_key, .leave = pager_ui_leave,
+	.enter = pager_ui_enter,
+};
+
+static void pager_message_enter(void) { pager_first = 0; }
+static void pager_message_draw(void)
+{
+	pager_message_t m;
+	sbuf_t b;
+	sb_init(&b, message_buffer, sizeof message_buffer);
+	if (radio_pager_message(ui_frame()->arg, true, &m)) {
+		if (gfx_width() >= 220 && gfx_height() >= 200) {
+			pager_max = (uint16_t)ui_draw_pager_detail(ui_view(), &ui_st, &m, &pager_first);
+			return;
+		}
+		char alias[PAGER_ALIAS_LABEL];
+		if (ui_svc_pager_alias(m.page.ric, alias)) { sb_str(&b, alias); sb_str(&b, "\n"); }
+		sb_str(&b, "RIC ");
+		sb_u32(&b, m.page.ric, 7);
+		sb_str(&b, "\n");
+		sb_str(&b, m.page.text);
+		if (m.page.truncated) sb_str(&b, "...");
+		sb_str(&b, "\n");
+		sb_str(&b, TR(PAGER_ACK, "OK acknowledge"));
+	} else sb_str(&b, TR(MSG_TOAST_DELETED, "Message deleted"));
+	pager_max = (uint16_t)ui_draw_text_page(ui_view(), &ui_st, TR(PAGER_TITLE, "Pager"), message_buffer, &pager_first, false);
+}
+static bool pager_message_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
+		radio_req_pager_ack(ui_frame()->arg);
+		ui_pop();
+		return true;
+	}
+	return text_page_key(ev, &pager_first, pager_max);
+}
+static const ui_scr_def_t pager_message_screen = {
+	.name = "pager-message", .flags = SF_NO_STRIP, .enter = pager_message_enter,
+	.draw = pager_message_draw, .key = pager_message_key,
+};
+
+#endif
+
+#if CONFIG_POCSAG || CONFIG_ACARS
+static uint16_t pager_delete_count(void) { return 2; }
+static void pager_delete_item(uint16_t i, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, i == 0 ? TR(VALUE_NO, "No") : TR(VALUE_YES, "Yes"));
+	if (i == 1) it->flags |= UI_ITEM_WARN;
+}
+static void pager_delete_select(uint16_t i, bool hold)
+{
+	(void)hold;
+	if (i == 1) {
+#if CONFIG_ACARS
+		if (ui_frame()->arg)
+			radio_req_acars_clear();
+#endif
+#if CONFIG_POCSAG
+		if (!ui_frame()->arg)
+			radio_req_pager_delete_all();
+#endif
+		ui_st.inbox_focus = 0;
+	}
+	ui_pop();
+}
+static const char *pager_delete_body(void)
+{
+	#if CONFIG_ACARS
+	if (ui_frame()->arg)
+		return TR(ACARS_DELETE_ASK, "Delete all ACARS messages?");
+#endif
+	return TR(PAGER_DELETE_ASK, "Delete all pager messages?");
+}
+static const ui_scr_def_t pager_delete_screen = {
+	.name = "pager-delete", .flags = SF_LIST, .prefix = TRN(PAGER_DELETE_ALL, "Delete all"),
+	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+	.count = pager_delete_count, .item = pager_delete_item, .select = pager_delete_select, .body = pager_delete_body,
+};
+
+#endif
+
+#if CONFIG_PAGER_TX
+// Edits are drafts. Only the explicit confirmation posts a single page to the radio task.
+static char pager_tx_ric[8];
+static char pager_tx_text[POCSAG_TX_TEXT_MAX + 1];
+static pager_tx_settings_t pager_tx_settings;
+static uint32_t pager_tx_target;
+static bool pager_tx_freq_edit;
+static uint8_t pager_tx_freq_len;
+static char pager_tx_digits[UI_ENTRY_MAX + 1];
+enum { PT_RIC, PT_TEXT, PT_FREQ, PT_BAUD, PT_POWER, PT_SEND, PT_STATUS, PT_ROWS };
+
+void ui_pager_tx_reset(void)
+{
+	pager_tx_settings = (pager_tx_settings_t){ .hz = PAGER_TX_DEFAULT_HZ, .baud = 1200 };
+	pager_tx_ric[0] = 0;
+	pager_tx_text[0] = 0;
+	pager_tx_freq_edit = false;
+}
+
+static uint16_t pager_tx_count(void) { return PT_ROWS; }
+
+static void pager_tx_item(uint16_t row, ui_item_t *it)
+{
+	static const tr_id_t labels[] = { TRN(PAGER_TX_ROW_RIC, "Recipient RIC"),
+		TRN(PAGER_TX_ROW_TEXT, "Page text"), TRN(PAGER_FREQ, "Frequency"), TRN(PAGER_BAUD, "Baud rate"),
+		TRN(LABEL_POWER, "Power"), TRN(PAGER_TX_ROW_SEND, "Send page"), TRN(PAGER_TX_ROW_STATUS, "Send status") };
+	str_copy(it->label, sizeof it->label, tr(labels[row]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (row) {
+	case PT_RIC: sb_str(&b, pager_tx_ric); break;
+	case PT_TEXT: sb_str(&b, pager_tx_text); break;
+	case PT_FREQ:
+		if (pager_tx_freq_edit)
+			sb_str(&b, pager_tx_digits);
+		else
+			sb_freq(&b, pager_tx_settings.hz);
+		break;
+	case PT_BAUD: sb_u32(&b, pager_tx_settings.baud, 1); break;
+	case PT_POWER: sb_str(&b, ui_power_name(pager_tx_settings.power, pager_tx_settings.hz)); break;
+	case PT_STATUS: {
+		static const tr_id_t statuses[] = { TRN(PAGER_TX_STATUS_IDLE, "Ready"),
+			TRN(PAGER_TX_STATUS_SENDING, "Sending"), TRN(PAGER_TX_STATUS_SENT, "Transmitted"),
+			TRN(PAGER_TX_STATUS_FAILED, "Not sent"),
+			TRN(PAGER_TX_TOAST_DENIED_FREQ, "Pager TX blocked on 148.5875 MHz") };
+		sb_str(&b, tr(statuses[ui_view()->pager_tx]));
+		break;
+	}
+	default: break;
+	}
+}
+
+static void pager_tx_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (row == PT_RIC) {
+		text_open(pager_tx_ric, sizeof pager_tx_ric - 1u, SCR_PAGER_TX_TEXT);
+		text_mode = TEXT_DIGITS;
+	} else if (row == PT_TEXT) {
+		text_open(pager_tx_text, POCSAG_TX_TEXT_MAX, SCR_PAGER_TX_TEXT);
+	} else if (row == PT_FREQ) {
+		pager_tx_freq_edit = true;
+		pager_tx_freq_len = 0;
+		pager_tx_digits[0] = 0;
+	} else if (row == PT_BAUD) {
+		pager_tx_settings.baud = pager_tx_settings.baud == 512 ? 1200 : pager_tx_settings.baud == 1200 ? 2400 : 512;
+		pager_store_put(UI_PAGER_TX_BAUD, pager_tx_settings.baud);
+	} else if (row == PT_POWER && board.power_count > 1) {
+		pager_tx_settings.power = (uint8_t)((pager_tx_settings.power + 1u) % board.power_count);
+	} else if (row == PT_SEND) {
+		if (pager_tx_settings.hz == POCSAG_TX_DENIED_HZ) {
+			ui_toast(TR(PAGER_TX_TOAST_DENIED_FREQ, "Pager TX blocked on 148.5875 MHz"));
+			return;
+		}
+		uint32_t ric = 0;
+		const char *digit = pager_tx_ric;
+		for (; *digit >= '0' && *digit <= '9'; digit++)
+			ric = ric * 10u + (unsigned)(*digit - '0');
+		if (digit == pager_tx_ric || *digit || ric > 0x1FFFFFu || !pager_tx_text[0]) {
+			ui_toast(TR(PAGER_TX_TOAST_INCOMPLETE, "Enter a valid RIC and page text"));
+			return;
+		}
+		if (!board_in_band(pager_tx_settings.hz, true)) {
+			ui_toast(TR(PAGER_TX_TOAST_BAND, "Frequency outside the TX band"));
+			return;
+		}
+		pager_tx_target = ric;
+		ui_push(SCR_PAGER_TX_CONFIRM, 0);
+	}
+}
+
+static bool pager_tx_key(const input_event_t *ev)
+{
+	if (!pager_tx_freq_edit) {
+		if (!freq_row_digit(ev, PT_FREQ))
+			return false;
+		pager_tx_freq_edit = true;
+		pager_tx_freq_len = 0;
+		pager_tx_digits[0] = 0;
+	}
+	if (ev->gesture == GESTURE_PRESS) {
+		if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
+			ui_freq_entry_digit(pager_tx_digits, &pager_tx_freq_len, (char)('0' + ev->action - ACT_DIGIT_0));
+		} else if (ev->action == ACT_BACK) {
+			if (pager_tx_freq_len)
+				pager_tx_digits[--pager_tx_freq_len] = 0;
+			else
+				pager_tx_freq_edit = false;
+		} else if (ev->action == ACT_SELECT) {
+			uint32_t hz = ui_freq_entry_hz(pager_tx_digits, pager_tx_freq_len);
+			if (hz && board_in_band(hz, true)) {
+				pager_tx_settings.hz = hz;
+				pager_tx_freq_edit = false;
+				pager_store_put(UI_PAGER_TX_HZ, hz);
+			} else if (hz) {
+				ui_toast(TR(PAGER_TX_TOAST_BAND, "Frequency outside the TX band"));
+			}
+		}
+		ui_dirty();
+	}
+	return true;
+}
+
+static void pager_tx_leave(void) { pager_tx_freq_edit = false; }
+static void pager_tx_enter(void) { pager_store_take(); }
+static const char *pager_tx_hint(void)
+{
+	return pager_tx_freq_edit ? TR(PAGER_HINT_TYPING, "0-9 MHz  OK set  Back") : TR(PAGER_HINT_ROWS, "OK / 0-9 change  Back");
+}
+
+static uint16_t pager_tx_confirm_count(void) { return 2; }
+
+static void pager_tx_confirm_item(uint16_t row, ui_item_t *it)
+{
+	str_copy(it->label, sizeof it->label, row == 0 ? TR(PAGER_TX_ROW_CANCEL, "Cancel") :
+		TR(PAGER_TX_ROW_CONFIRM, "Transmit"));
+}
+
+static void pager_tx_confirm_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	ui_pop();
+	if (row == 1 && !receiver_in_use() && !radio_req_pager_tx(pager_tx_settings, pager_tx_target, pager_tx_text))
+		ui_toast(TR(PAGER_TX_TOAST_BUSY, "Page invalid or transmitter busy"));
+}
+
+static const char *pager_tx_confirm_body(void)
+{
+	static char text[96];
+	sbuf_t b;
+	sb_init(&b, text, sizeof text);
+	sb_freq(&b, pager_tx_settings.hz);
+	sb_str(&b, " MHz\n");
+	sb_u32(&b, pager_tx_settings.baud, 1);
+	sb_str(&b, " / ");
+	sb_str(&b, ui_power_name(pager_tx_settings.power, pager_tx_settings.hz));
+	return text;
+}
+
+static const ui_scr_def_t pager_tx_screen = {
+	.name = "pager-tx", .flags = SF_LIST | SF_FIELD | SF_HINT_FN,
+	.prefix = TRN(PAGER_TX_TITLE, "Pager TX"), .hint_fn = pager_tx_hint,
+	.count = pager_tx_count, .item = pager_tx_item, .select = pager_tx_select,
+	.key = pager_tx_key, .leave = pager_tx_leave, .enter = pager_tx_enter,
+};
+static const ui_scr_def_t pager_tx_text_screen = {
+	.name = "pager-tx-text", .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+};
+static const ui_scr_def_t pager_tx_confirm_screen = {
+	.name = "pager-tx-confirm", .flags = SF_LIST,
+	.prefix = TRN(PAGER_TX_TITLE, "Pager TX"), .body = pager_tx_confirm_body,
+	.count = pager_tx_confirm_count, .item = pager_tx_confirm_item, .select = pager_tx_confirm_select,
+};
+#endif
+
+#if CONFIG_POCSAG || CONFIG_PAGER_TX
+// Open25 (dev59rw): the stored values the band and baud checks allow; the rest keep the build's defaults
+static void pager_store_apply(void)
+{
+#if CONFIG_POCSAG
+	if (pager_store[UI_PAGER_RX_HZ] && board_in_band(pager_store[UI_PAGER_RX_HZ], false))
+		pager_hz = pager_store[UI_PAGER_RX_HZ];
+	if (pager_baud_ok(pager_store[UI_PAGER_RX_BAUD]))
+		pager_baud = pager_store[UI_PAGER_RX_BAUD];
+	if (pager_store[UI_PAGER_SCAN_FROM] && board_in_band(pager_store[UI_PAGER_SCAN_FROM], false))
+		pager_scan_from = pager_store[UI_PAGER_SCAN_FROM];
+	if (pager_store[UI_PAGER_SCAN_TO] && board_in_band(pager_store[UI_PAGER_SCAN_TO], false))
+		pager_scan_to = pager_store[UI_PAGER_SCAN_TO];
+#endif
+#if CONFIG_PAGER_TX
+	if (pager_store[UI_PAGER_TX_HZ] && board_in_band(pager_store[UI_PAGER_TX_HZ], true))
+		pager_tx_settings.hz = pager_store[UI_PAGER_TX_HZ];
+	if (pager_baud_ok(pager_store[UI_PAGER_TX_BAUD]))
+		pager_tx_settings.baud = (uint16_t)pager_store[UI_PAGER_TX_BAUD];
+#endif
+}
+#endif
+
+#if CONFIG_WATERFALL
+#define WATERFALL_HISTORY 32u
+enum { WF_CENTER, WF_SPAN, WF_START, WF_COUNT };
+static const uint32_t waterfall_steps[] = { 6250u, WATERFALL_STEP_DEFAULT, 25000u };
+static uint32_t waterfall_center;
+static uint8_t waterfall_span;
+static bool waterfall_edit;
+static char waterfall_digits[UI_ENTRY_MAX + 1];
+static uint8_t waterfall_len;
+static uint8_t waterfall_history[WATERFALL_HISTORY][WATERFALL_BINS];
+static uint32_t waterfall_last_row;
+static uint8_t waterfall_next, waterfall_rows;
+
+static void waterfall_menu_enter(void)
+{
+	waterfall_center = ui_view()->ch.rx_hz;
+	waterfall_span = 1;
+	waterfall_edit = false;
+}
+
+static uint16_t waterfall_menu_count(void) { return WF_COUNT; }
+
+static void waterfall_menu_item(uint16_t row, ui_item_t *it)
+{
+	static const tr_id_t labels[] = { TRN(WATERFALL_ROW_CENTER, "Center frequency"),
+		TRN(WATERFALL_ROW_SPAN, "Span"), TRN(WATERFALL_ROW_START, "Start sweep") };
+	str_copy(it->label, sizeof it->label, tr(labels[row]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	if (row == WF_CENTER) {
+		if (waterfall_edit)
+			sb_str(&b, waterfall_digits);
+		else
+			sb_freq(&b, waterfall_center);
+	} else if (row == WF_SPAN) {
+		sb_u32(&b, WATERFALL_BINS * waterfall_steps[waterfall_span] / 1000u, 1);
+		sb_str(&b, " kHz");
+	}
+}
+
+static void waterfall_menu_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (row == WF_CENTER) {
+		waterfall_edit = true;
+		waterfall_len = 0;
+		waterfall_digits[0] = 0;
+	} else if (row == WF_SPAN) {
+		waterfall_span = (uint8_t)((waterfall_span + 1u) % (sizeof waterfall_steps / sizeof waterfall_steps[0]));
+	} else if (!receiver_in_use()) {
+		ui_push(SCR_WATERFALL_PLOT, 0);
+	}
+}
+
+static bool waterfall_menu_key(const input_event_t *ev)
+{
+	if (!waterfall_edit)
+		return false;
+	if (ev->gesture != GESTURE_PRESS)
+		return true;
+	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
+		ui_freq_entry_digit(waterfall_digits, &waterfall_len, (char)('0' + ev->action - ACT_DIGIT_0));
+	} else if (ev->action == ACT_BACK) {
+		if (waterfall_len)
+			waterfall_digits[--waterfall_len] = 0;
+		else
+			waterfall_edit = false;
+	} else if (ev->action == ACT_SELECT) {
+		uint32_t hz = ui_freq_entry_hz(waterfall_digits, waterfall_len);
+		if (hz) {
+			waterfall_center = hz;
+			waterfall_edit = false;
+		}
+	}
+	ui_dirty();
+	return true;
+}
+
+static void waterfall_plot_enter(void)
+{
+	waterfall_last_row = ui_view()->waterfall.row;
+	waterfall_next = waterfall_rows = 0;
+	if (waterfall_center)
+		radio_req_waterfall(waterfall_center, waterfall_steps[waterfall_span]);
+}
+
+static void waterfall_plot_leave(void) { radio_req_waterfall(0, 0); }
+
+static bool waterfall_plot_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
+		radio_req_waterfall_pause();
+		return true;
+	}
+	return false;
+}
+
+static void waterfall_plot_draw(void)
+{
+	const waterfall_view_t *view = &ui_view()->waterfall;
+	if (waterfall_last_row != view->row) {
+		memcpy(waterfall_history[waterfall_next], view->strength, WATERFALL_BINS);
+		waterfall_next = (uint8_t)((waterfall_next + 1u) % WATERFALL_HISTORY);
+		if (waterfall_rows < WATERFALL_HISTORY)
+			waterfall_rows++;
+		waterfall_last_row = view->row;
+	}
+	gfx_clear(ui_col.bg);
+	const font_t *f = ui_layout.tiny;
+	int top = ui_draw_top(ui_view(), &ui_st, TR(WATERFALL_TITLE, "Waterfall"), NULL) + 2;
+	int w = gfx_width(), axis = ui_layout.hint_y - f->h - 1;
+	int height = axis - top - 1;
+	const char *hint = TR(WATERFALL_HINT_BACK, "Back");
+	if (view->state == WATERFALL_SWEEPING)
+		hint = TR(WATERFALL_HINT_PAUSE, "OK pause  Back");
+	else if (view->state == WATERFALL_PAUSED)
+		hint = TR(WATERFALL_HINT_RESUME, "OK resume  Back");
+	ui_draw_hint(hint, false);
+
+	if (view->state == WATERFALL_FAILED || waterfall_center == 0) {
+		char text[72];
+		gfx_text_fit(f, TR(WATERFALL_ERROR_START, "Sweep unavailable"), w, text, sizeof text);
+		gfx_text(f, 1, top, text, ui_col.fg);
+		return;
+	}
+	if (height <= 0 || view->state == WATERFALL_IDLE)
+		return;
+
+	// Seven steps fit alongside the existing colors on a 16-color display. Newest sweep is at the top.
+	static const color_t palette[] = { RGB565(11, 16, 32), RGB565(29, 38, 99), RGB565(36, 71, 153),
+		RGB565(23, 127, 167), RGB565(35, 178, 151), RGB565(150, 215, 81), RGB565(255, 240, 153) };
+	bool mono = gfx_bpp() == 1 || ui_theme_get() == UI_THEME_HIGH_CONTRAST;
+	bool night = ui_theme_get() == UI_THEME_NIGHT;
+	gfx_fill(0, top, w, height, mono || night ? ui_col.bg : palette[0]);
+	for (unsigned row = 0; row < waterfall_rows; row++) {
+		unsigned slot = (waterfall_next + WATERFALL_HISTORY - 1u - row) % WATERFALL_HISTORY;
+		int y = top + (int)row * height / (int)WATERFALL_HISTORY;
+		int h = top + (int)(row + 1u) * height / (int)WATERFALL_HISTORY - y;
+		if (h <= 0)
+			continue;
+		for (unsigned bin = 0; bin < WATERFALL_BINS; bin++) {
+			unsigned level = waterfall_history[slot][bin] / 10u;
+			int x = (int)bin * w / (int)WATERFALL_BINS;
+			int next = (int)(bin + 1u) * w / (int)WATERFALL_BINS;
+			if (level >= sizeof palette / sizeof palette[0])
+				level = sizeof palette / sizeof palette[0] - 1u;
+			color_t color = mono ? (level >= 3u ? ui_col.fg : ui_col.bg) :
+				night ? RGB565(level * 42u, 0, 0) : palette[level];
+			gfx_fill(x, y, next - x, h, color);
+		}
+	}
+	char hz[16];
+	sbuf_t b;
+	sb_init(&b, hz, sizeof hz);
+	sb_freq(&b, view->first_hz);
+	gfx_text(f, 1, axis, hz, ui_col.fg);
+	sb_init(&b, hz, sizeof hz);
+	sb_freq(&b, view->first_hz + (WATERFALL_BINS - 1u) * view->step_hz);
+	gfx_text(f, w - gfx_text_width(f, hz) - 1, axis, hz, ui_col.fg);
+}
+
+static const ui_scr_def_t waterfall_screen = {
+	.name = "waterfall", .flags = SF_LIST, .prefix = TRN(WATERFALL_TITLE, "Waterfall"),
+	.count = waterfall_menu_count, .item = waterfall_menu_item, .select = waterfall_menu_select,
+	.key = waterfall_menu_key, .enter = waterfall_menu_enter,
+};
+
+static const ui_scr_def_t waterfall_plot_screen = {
+	.name = "waterfall-plot", .key = waterfall_plot_key, .draw = waterfall_plot_draw,
+	.enter = waterfall_plot_enter, .leave = waterfall_plot_leave,
+};
+#endif
+
+#if CONFIG_ACARS
+enum { ACARS_ROW_RUN, ACARS_ROW_FREQ, ACARS_ROW_DIAG, ACARS_ROWS };
+static uint8_t acars_channel;
+static uint16_t acars_first, acars_max;
+static const struct {
+	uint32_t hz;
+	tr_id_t label;
+} acars_channels[] = {
+	{ ACARS_DEFAULT_HZ, TRN(ACARS_FREQ_AU, "Australia") },
+	{ 131450000u, TRN(ACARS_FREQ_AU_JP, "Australia / Japan") },
+	{ 131550000u, TRN(ACARS_FREQ_NA, "North America") },
+	{ 130025000u, TRN(ACARS_FREQ_NA_ALT, "North America alt.") },
+	{ 131725000u, TRN(ACARS_FREQ_EU, "Europe") },
+	{ 131525000u, TRN(ACARS_FREQ_EU_ALT, "Europe alt.") },
+	{ 131825000u, TRN(ACARS_FREQ_EU_ALT, "Europe alt.") },
+};
+
+void ui_acars_reset(void) { acars_channel = 0; }
+
+static uint16_t acars_menu_count(void) { return ACARS_ROWS + ui_view()->acars_count; }
+
+static void acars_row(uint16_t index, ui_item_t *it)
+{
+	acars_message_t m;
+	if (!radio_acars_message(index, false, &m))
+		return;
+	sbuf_t b;
+	sb_init(&b, it->label, sizeof it->label);
+	sb_str(&b, m.address);
+	sb_str(&b, ": ");
+	sb_str(&b, m.text);
+	str_copy(it->value, sizeof it->value, m.label);
+	it->flags |= UI_ITEM_PREVIEW;
+	if (m.unread)
+		it->flags |= UI_ITEM_WARN;
+}
+
+static void acars_menu_item(uint16_t row, ui_item_t *it)
+{
+	if (row == ACARS_ROW_RUN) {
+		str_copy(it->label, sizeof it->label, TR(PAGER_RUN, "Receive only"));
+		acars_state_t state = ui_view()->acars_state;
+		str_copy(it->value, sizeof it->value, state == ACARS_LISTENING ? TR(VALUE_ON, "On") :
+			state == ACARS_FAILED ? TR(PAGER_FAILED, "Failed") : TR(VALUE_OFF, "Off"));
+	} else if (row == ACARS_ROW_FREQ) {
+		str_copy(it->label, sizeof it->label, tr(acars_channels[acars_channel].label));
+		sbuf_t b;
+		sb_init(&b, it->value, sizeof it->value);
+		sb_freq(&b, acars_channels[acars_channel].hz);
+	} else if (row == ACARS_ROW_DIAG) {
+		str_copy(it->label, sizeof it->label, TR(TITLE_DIAGNOSTICS, "Diagnostics"));
+	} else {
+		acars_row(row - ACARS_ROWS, it);
+	}
+}
+
+static void acars_menu_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	bool listening = ui_view()->acars_state == ACARS_LISTENING;
+	if (row == ACARS_ROW_RUN) {
+		if (listening || !receiver_in_use())
+			radio_req_acars(listening ? 0 : acars_channels[acars_channel].hz);
+	} else if (row == ACARS_ROW_FREQ) {
+		acars_channel = (uint8_t)((acars_channel + 1u) % (sizeof acars_channels / sizeof acars_channels[0]));
+		if (listening)
+			radio_req_acars(acars_channels[acars_channel].hz);
+	} else if (row == ACARS_ROW_DIAG) {
+		ui_push(SCR_ACARS_DIAG, 0);
+	} else {
+		acars_message_t m;
+		if (radio_acars_message(row - ACARS_ROWS, false, &m))
+			ui_push(SCR_ACARS_MESSAGE, m.id);
+	}
+}
+
+static const tr_id_t acars_diag_labels[] = {
+	TRN(PAGER_DATA, "Samples"), TRN(ACARS_DIAG_PCM_PEAK, "PCM peak"),
+	TRN(ACARS_DIAG_SYNCS, "Frame syncs"), TRN(ACARS_DIAG_PARITY, "Parity errors"),
+	TRN(DISC_INVALID, "CRC failures"), TRN(ACARS_DIAG_FORMAT, "Format errors"),
+	TRN(ACARS_DIAG_DECODED, "Decoded blocks"),
+};
+
+static uint16_t acars_diag_count(void) { return sizeof acars_diag_labels / sizeof acars_diag_labels[0]; }
+
+static void acars_diag_item(uint16_t row, ui_item_t *it)
+{
+	const acars_stats_t *stats = &ui_view()->acars_stats;
+	const uint32_t values[] = { stats->samples, stats->pcm_peak, stats->syncs, stats->parity_errors,
+		stats->crc_errors, stats->format_errors, stats->decoded };
+	str_copy(it->label, sizeof it->label, tr(acars_diag_labels[row]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	sb_u32(&b, values[row], 1);
+}
+
+static void acars_message_enter(void) { acars_first = 0; }
+
+static void acars_message_draw(void)
+{
+	acars_message_t m;
+	if (radio_acars_message(ui_frame()->arg, true, &m)) {
+		acars_max = (uint16_t)ui_draw_acars_detail(ui_view(), &ui_st, &m, &acars_first);
+	} else {
+		acars_max = (uint16_t)ui_draw_text_page(ui_view(), &ui_st, "ACARS", TR(MSG_TOAST_DELETED, "Message deleted"),
+						       &acars_first, false);
+	}
+}
+
+static bool acars_message_key(const input_event_t *ev)
+{
+	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
+		radio_req_acars_ack(ui_frame()->arg);
+		ui_pop();
+		return true;
+	}
+	return text_page_key(ev, &acars_first, acars_max);
+}
+
+static const ui_scr_def_t acars_screen = {
+	.name = "acars", .flags = SF_LIST | SF_FIELD | SF_NO_STRIP,
+	.prefix = TRX(ACARS_TITLE, "ACARS RX"),
+	.count = acars_menu_count, .item = acars_menu_item, .select = acars_menu_select,
+};
+
+static const ui_scr_def_t acars_message_screen = {
+	.name = "acars-message", .flags = SF_NO_STRIP, .enter = acars_message_enter,
+	.draw = acars_message_draw, .key = acars_message_key,
+};
+
+static const ui_scr_def_t acars_diag_screen = {
+	.name = "acars-diagnostics", .flags = SF_LIST | SF_FIELD | SF_NO_STRIP,
+	.prefix = TRN(TITLE_DIAGNOSTICS, "Diagnostics"),
+	.count = acars_diag_count, .item = acars_diag_item,
+};
+#endif
+
+#if CONFIG_SYSTEM_STATS
+enum { STATS_CPU, STATS_HEAP, STATS_CHANNELS, STATS_UPTIME, STATS_RESET, STATS_BATTERY, STATS_DETAILS, STATS_ROWS };
+static ui_system_stats_t system_stats;
+static ui_system_details_t system_details;
+static bool details_requested;
+
+static uint16_t system_stats_count(void)
+{
+	ui_svc_system_stats(&system_stats);
+	return STATS_ROWS;
+}
+
+static void stats_percent(sbuf_t *b, uint32_t used, uint32_t total)
+{
+	if (total) {
+		// ID database partitions can be large, so widen before scaling.
+		sb_u32(b, (uint32_t)(((uint64_t)used * 100u + total / 2u) / total), 1);
+		sb_chr(b, '%');
+	} else
+		sb_str(b, "--");
+}
+
+static void stats_bytes(sbuf_t *b, uint32_t bytes)
+{
+	sb_u32(b, bytes, 1);
+	sb_str(b, " B");
+}
+
+static void system_stats_item(uint16_t row, ui_item_t *it)
+{
+	static const tr_id_t labels[] = {
+		TRN(SYSTEM_STATS_CPU, "CPU load"), TRN(SYSTEM_STATS_HEAP, "RAM heap used"),
+		TRN(SYSTEM_STATS_CHANNELS, "Channel slots used"), TRN(SYSTEM_STATS_UPTIME, "Uptime"),
+		TRN(SYSTEM_STATS_RESET, "Last reset"), TRN(SYSTEM_STATS_BATTERY, "Battery"),
+		TRN(SYSTEM_STATS_DETAILS, "Details"),
+	};
+	static const tr_id_t reset[] = {
+		[CRASH_RESET_POWER] = TRN(SYSTEM_RESET_POWER, "Power on"),
+		[CRASH_RESET_SOFTWARE] = TRN(SYSTEM_RESET_SOFTWARE, "Software"),
+		[CRASH_RESET_WATCHDOG] = TRN(SYSTEM_RESET_WATCHDOG, "Watchdog"),
+		[CRASH_RESET_BROWNOUT] = TRN(SYSTEM_RESET_BROWNOUT, "Low voltage"),
+		[CRASH_RESET_PIN] = TRN(SYSTEM_RESET_PIN, "Reset pin"),
+		[CRASH_RESET_WARM] = TRN(SYSTEM_RESET_WARM, "Warm restart"),
+	};
+	str_copy(it->label, sizeof it->label, tr(labels[row]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+
+	switch (row) {
+	case STATS_CPU:
+		stats_percent(&b, system_stats.cpu_busy, system_stats.cpu_busy == UI_SYSTEM_CPU_PENDING ? 0 : 100);
+		break;
+	case STATS_HEAP: stats_percent(&b, system_stats.heap_used, system_stats.heap_total); break;
+	case STATS_CHANNELS: stats_percent(&b, system_stats.channels_used, system_stats.channels_total); break;
+	case STATS_UPTIME:
+		sb_u32(&b, system_stats.uptime_s / 3600u, 2);
+		sb_chr(&b, ':');
+		sb_u32(&b, system_stats.uptime_s / 60u % 60u, 2);
+		sb_chr(&b, ':');
+		sb_u32(&b, system_stats.uptime_s % 60u, 2);
+		break;
+	case STATS_RESET:
+		if (system_stats.reset_cause && system_stats.reset_cause < sizeof reset / sizeof reset[0])
+			sb_str(&b, tr(reset[system_stats.reset_cause]));
+		else
+			sb_str(&b, "--");
+		break;
+	case STATS_BATTERY:
+		if (ui_view()->battery_mv) {
+			stats_percent(&b, ui_view()->battery_pct, 100);
+			sb_chr(&b, ' ');
+			sb_u32(&b, ui_view()->battery_mv, 1);
+			sb_str(&b, " mV");
+		} else
+			sb_str(&b, "--");
+		break;
+	case STATS_DETAILS: break;
+	}
+}
+
+static void system_stats_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (row == STATS_DETAILS)
+		ui_push(SCR_SYSTEM_DETAILS, 0);
+}
+
+enum { DETAIL_HEAP_FREE, DETAIL_HEAP_MAX, DETAIL_HEAP_MIN, DETAIL_TASK, DETAIL_STACK,
+       DETAIL_ZONES, DETAIL_CONTACTS, DETAIL_IDDB, DETAIL_IDS, DETAIL_STALLS, DETAIL_PENDING,
+       DETAIL_TX_UNDERRUNS, DETAIL_RX_UNDERRUNS, DETAIL_ROWS };
+
+static void system_details_enter(void) { details_requested = ui_svc_system_details_request(); }
+
+static uint16_t system_details_count(void)
+{
+	if (!details_requested)
+		details_requested = ui_svc_system_details_request();
+	ui_svc_system_details(&system_details);
+	return DETAIL_ROWS;
+}
+
+static void system_details_item(uint16_t row, ui_item_t *it)
+{
+	static const tr_id_t labels[] = {
+		TRN(SYSTEM_DETAILS_HEAP_FREE, "Free heap"), TRN(SYSTEM_DETAILS_HEAP_MAX, "Largest free block"),
+		TRN(SYSTEM_STATS_HEAP_MIN, "Min. free heap"), TRN(SYSTEM_DETAILS_TASK, "Tightest task"),
+		TRN(SYSTEM_DETAILS_STACK, "Min. free stack"), TRN(SYSTEM_DETAILS_ZONES, "Zone slots used"),
+		TRN(SYSTEM_DETAILS_CONTACTS, "Contact slots used"), TRN(SYSTEM_DETAILS_IDDB, "ID database used"),
+		TRN(SYSTEM_DETAILS_IDS, "DMR ID records"), TRN(SYSTEM_DETAILS_STALLS, "Modem TX stalls"),
+		TRN(SYSTEM_DETAILS_PENDING, "Lost IRQ requests"), TRN(SYSTEM_DETAILS_TX, "Voice TX underruns"),
+		TRN(SYSTEM_DETAILS_RX, "Voice RX underruns"),
+	};
+	str_copy(it->label, sizeof it->label, tr(labels[row]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	const ui_system_details_t *d = &system_details;
+	if (!d->ready) {
+		sb_str(&b, "--");
+		return;
+	}
+
+	switch (row) {
+	case DETAIL_HEAP_FREE: stats_bytes(&b, d->heap_free); break;
+	case DETAIL_HEAP_MAX: stats_bytes(&b, d->heap_largest); break;
+	case DETAIL_HEAP_MIN: stats_bytes(&b, d->heap_min_free); break;
+	case DETAIL_TASK:
+		sb_str(&b, d->stack_task[0] ? d->stack_task : "--");
+		break;
+	case DETAIL_STACK:
+		if (d->stack_task[0])
+			stats_bytes(&b, d->stack_free);
+		else
+			sb_str(&b, "--");
+		break;
+	case DETAIL_ZONES: stats_percent(&b, d->zones_used, d->zones_total); break;
+	case DETAIL_CONTACTS: stats_percent(&b, d->contacts_used, d->contacts_total); break;
+	case DETAIL_IDDB: stats_percent(&b, d->iddb_used, d->iddb_total); break;
+	case DETAIL_IDS:
+		if (d->iddb_total)
+			sb_u32(&b, d->iddb_records, 1);
+		else
+			sb_str(&b, "--");
+		break;
+	case DETAIL_STALLS:
+	case DETAIL_PENDING:
+		if (d->modem_available)
+			sb_u32(&b, row == DETAIL_STALLS ? d->modem_stalls : d->modem_stuck, 1);
+		else
+			sb_str(&b, "--");
+		break;
+	case DETAIL_TX_UNDERRUNS:
+#if CONFIG_DMR
+		if (d->voice_available) {
+			sb_u32(&b, ui_view()->dmr.underruns, 1);
+			break;
+		}
+#endif
+		sb_str(&b, "--");
+		break;
+	case DETAIL_RX_UNDERRUNS:
+		if (d->voice_available)
+			sb_u32(&b, d->rx_underruns, 1);
+		else
+			sb_str(&b, "--");
+		break;
+	}
+}
+
+static const ui_scr_def_t system_stats_screen = {
+	.name = "system-stats", .flags = SF_LIST | SF_FIELD,
+	.prefix = TRN(SYSTEM_STATS_TITLE, "System Stats"),
+	.count = system_stats_count, .item = system_stats_item, .select = system_stats_select,
+};
+
+static const ui_scr_def_t system_details_screen = {
+	.name = "system-details", .flags = SF_LIST | SF_FIELD,
+	.prefix = TRN(SYSTEM_STATS_DETAILS, "Details"),
+	.enter = system_details_enter, .count = system_details_count, .item = system_details_item,
+};
+#endif
+
+#if CONFIG_SMARTSCAN
+enum { SMART_RUN, SMART_ZONES, SMART_TIMEOUT, SMART_INTERVAL, SMART_ROWS };
+static const uint8_t smart_minutes[] = { 1, 2, SMARTSCAN_DEFAULT_MINUTES, 10, 15, 30, 60 };
+static const uint8_t smart_intervals[] = { 1, 2, SMARTSCAN_DEFAULT_INTERVAL, 8, 16 };
+static uint8_t smart_time_index, smart_interval_index;
+static smartscan_cfg_t smart_settings;
+static uint32_t smart_codeplug_serial;
+static bool smart_zones_initialized;
+
+void ui_smartscan_reset(void)
+{
+	smart_time_index = smart_interval_index = 2;
+	smart_zones_initialized = false;
+}
+
+static uint16_t smart_zones_count(void)
+{
+	uint16_t count = codeplug_zone_count();
+	return count > CODEPLUG_ZONES_MAX ? CODEPLUG_ZONES_MAX : count;
+}
+
+static bool smart_zone_checked(uint16_t z)
+{
+	return (smart_settings.zones[z / 8u] & (1u << (z % 8u))) != 0;
+}
+
+static uint16_t smart_checked_count(void)
+{
+	uint16_t checked = 0;
+	for (uint16_t z = 0; z < smart_zones_count(); z++)
+		checked += smart_zone_checked(z);
+	return checked;
+}
+
+static void smart_menu_enter(void)
+{
+	uint32_t serial = codeplug_serial();
+	if (!smart_zones_initialized || smart_codeplug_serial != serial) {
+		uint16_t zone = ui_view()->zone_index;
+		memset(smart_settings.zones, 0, sizeof smart_settings.zones);
+		if (zone < smart_zones_count())
+			smart_settings.zones[zone / 8u] |= (uint8_t)(1u << (zone % 8u));
+		smart_codeplug_serial = serial;
+		smart_zones_initialized = true;
+	}
+}
+
+static uint16_t smart_menu_count(void) { return SMART_ROWS; }
+
+static void smart_menu_item(uint16_t row, ui_item_t *it)
+{
+	static const tr_id_t labels[] = { TRN(SMARTSCAN_ROW_RUN, "Scanning"), TRN(TITLE_ZONES, "Zones"),
+		TRN(SMARTSCAN_ROW_TIMEOUT, "Hot timeout (min)"), TRN(SMARTSCAN_ROW_INTERVAL, "Hot check interval") };
+	str_copy(it->label, sizeof it->label, tr(labels[row]));
+	sbuf_t b;
+	sb_init(&b, it->value, sizeof it->value);
+	switch (row) {
+	case SMART_RUN:
+		sb_str(&b, ui_view()->scan == SCAN_SMART ? TR(VALUE_ON, "On") :
+			ui_view()->smartscan_failed ? TR(PAGER_FAILED, "Failed") : TR(VALUE_OFF, "Off"));
+		break;
+	case SMART_ZONES: sb_u32(&b, smart_checked_count(), 1); break;
+	case SMART_TIMEOUT: sb_u32(&b, smart_minutes[smart_time_index], 1); break;
+	case SMART_INTERVAL: sb_u32(&b, smart_intervals[smart_interval_index], 1); break;
+	}
+}
+
+static void smart_menu_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (ui_view()->scan == SCAN_SMART) {
+		if (row == SMART_RUN)
+			radio_req_scan(RSCAN_CANCEL);
+		return;
+	}
+	switch (row) {
+	case SMART_RUN:
+		if (!smart_checked_count()) {
+			ui_toast(TR(SMARTSCAN_TOAST_ZONES, "Select at least one zone"));
+		} else if (!receiver_in_use()) {
+			smart_settings.hot_minutes = smart_minutes[smart_time_index];
+			smart_settings.hot_interval = smart_intervals[smart_interval_index];
+			if (!radio_req_smartscan(&smart_settings))
+				ui_toast(TR(SMARTSCAN_TOAST_BUSY, "Radio busy"));
+		}
+		break;
+	case SMART_ZONES: ui_push(SCR_SMARTSCAN_ZONES, 0); break;
+	case SMART_TIMEOUT:
+		smart_time_index = (uint8_t)((smart_time_index + 1u) % (sizeof smart_minutes / sizeof smart_minutes[0]));
+		break;
+	case SMART_INTERVAL:
+		smart_interval_index = (uint8_t)((smart_interval_index + 1u) %
+			(sizeof smart_intervals / sizeof smart_intervals[0]));
+		break;
+	}
+}
+
+static void smart_zones_item(uint16_t row, ui_item_t *it)
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (codeplug_zone_name(row, name))
+		str_copy(it->label, sizeof it->label, name);
+	str_copy(it->value, sizeof it->value, smart_zone_checked(row) ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+}
+
+static void smart_zones_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	if (row < smart_zones_count())
+		smart_settings.zones[row / 8u] ^= (uint8_t)(1u << (row % 8u));
+}
+
+static const ui_scr_def_t smartscan_screen = {
+	.name = "smartscan", .flags = SF_LIST | SF_FIELD, .prefix = TRX(SMARTSCAN_TITLE, "SmartScan"),
+	.enter = smart_menu_enter, .count = smart_menu_count, .item = smart_menu_item, .select = smart_menu_select,
+};
+
+static const ui_scr_def_t smartscan_zones_screen = {
+	.name = "smartscan-zones", .flags = SF_LIST | SF_FIELD, .prefix = TRN(TITLE_ZONES, "Zones"),
+	.count = smart_zones_count, .item = smart_zones_item, .select = smart_zones_select,
+};
+#endif
+
+// ======================= Down Under custom tools =======================
+
+// Open25 (dev62rw): the tools launch from Custom Tools. OK on a stopped tool starts it and shows what it does (Pager RX
+// and SmartScan: Home; P25 Site Finder: its screen, which searches while it is open, Back ending it). A tool that keeps
+// running (Pager RX, SmartScan) has its own menu: OK on it while it runs, a long OK on it, a start the radio refused,
+// or the pager Home's Menu. Its rows: start or show it, its settings, the main menu, and Exit (stops it, channel back)
+#if (defined(CONFIG_POCSAG) && CONFIG_POCSAG) || CONFIG_SMARTSCAN
+enum { TM_VIEW, TM_SETTINGS, TM_MAIN, TM_EXIT, TM_ROWS };
+static uint8_t tool_menu_slot;
+
+static bool tool_has_menu(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX: return true;
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN: return true;
+#endif
+	default: return false;
+	}
+}
+
+static const char *tool_name(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX: return TR(CUSTOM_PAGER_RX_LABEL, "Pager RX");
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN: return tr(smartscan_screen.prefix);
+#endif
+	default: return "";
+	}
+}
+
+static bool tool_runs(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX: {
+		pager_status_t st;
+		radio_pager_status(&st);
+		return st.active;
+	}
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN: return ui_view()->scan == SCAN_SMART;
+#endif
+	default: return false;
+	}
+}
+
+// Start the tool with its kept settings and show it; false (with a toast saying why) when the radio can't
+static bool tool_launch(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX:
+		pager_store_take();
+		if (receiver_in_use())
+			return false;
+		radio_req_pager(pager_hz, pager_baud);
+		ui_go_home();
+		return true;
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN:
+		smart_menu_enter();
+		if (!smart_checked_count()) {
+			ui_toast(TR(SMARTSCAN_TOAST_ZONES, "Select at least one zone"));
+			return false;
+		}
+		if (receiver_in_use())
+			return false;
+		smart_settings.hot_minutes = smart_minutes[smart_time_index];
+		smart_settings.hot_interval = smart_intervals[smart_interval_index];
+		if (!radio_req_smartscan(&smart_settings)) {
+			ui_toast(TR(SMARTSCAN_TOAST_BUSY, "Radio busy"));
+			return false;
+		}
+		ui_go_home();
+		return true;
+#endif
+	default: return false;
+	}
+}
+
+static void tool_stop(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX:
+		radio_req_pager(0, pager_baud);	// ends a range scan too
+		ui_toast(TR(PAGER_TOAST_OFF, "Receiver off, channel back"));
+		break;
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN: radio_req_scan(RSCAN_CANCEL); break;
+#endif
+	default: break;
+	}
+	ui_go_home();
+}
+
+static void tool_settings(uint16_t slot)
+{
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX: ui_push(SCR_PAGER, 0); break;
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN: ui_push(SCR_SMARTSCAN, 0); break;
+#endif
+	default: break;
+	}
+}
+
+static void tool_menu_open(uint16_t slot)
+{
+	tool_menu_slot = (uint8_t)slot;
+	ui_push(SCR_TOOL_MENU, slot);
+}
+
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+void ui_tool_menu_pager(void) { tool_menu_open(CUSTOM_PAGER_RX); }
+#endif
+
+static uint16_t tool_menu_count(void) { return TM_ROWS; }
+static const char *tool_menu_title(void) { return tool_name(tool_menu_slot); }
+
+static void tool_menu_item(uint16_t row, ui_item_t *it)
+{
+	bool on = tool_runs(tool_menu_slot);
+	item_num(it, row + 1u);
+	switch (row) {
+	case TM_VIEW:
+		str_copy(it->label, sizeof it->label, on ? TR(TOOL_MENU_SHOW, "Show it") : TR(TOOL_MENU_START, "Start"));
+		str_copy(it->value, sizeof it->value, on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+	case TM_SETTINGS: str_copy(it->label, sizeof it->label, TR(TITLE_SETTINGS, "Settings")); break;
+	case TM_MAIN: str_copy(it->label, sizeof it->label, TR(TOOL_MENU_MAIN, "Main menu")); break;
+	default:
+		str_copy(it->label, sizeof it->label, TR(TOOL_MENU_EXIT, "Exit"));
+		if (on)
+			str_copy(it->value, sizeof it->value, TR(TOOL_MENU_EXIT_STOPS, "Stops it"));
+		break;
+	}
+}
+
+static void tool_menu_select(uint16_t row, bool hold)
+{
+	(void)hold;
+	uint16_t slot = tool_menu_slot;
+	bool on = tool_runs(slot);
+	switch (row) {
+	case TM_VIEW:
+		if (on)
+			ui_go_home();	// Pager RX and SmartScan show on Home
+		else
+			(void)tool_launch(slot);
+		break;
+	case TM_SETTINGS: tool_settings(slot); break;
+	case TM_MAIN: ui_push(SCR_HUB, 0); break;
+	default:
+		if (on)
+			tool_stop(slot);
+		else
+			ui_pop();
+		break;
+	}
+}
+
+static const ui_scr_def_t tool_menu_screen = {
+	.name = "tool-menu", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.hint = TRN(TOOL_MENU_HINT, "1-4 open  Back"),
+	.title = tool_menu_title,
+	.count = tool_menu_count, .item = tool_menu_item, .select = tool_menu_select,
+};
+#endif
+
+
+static void custom_item(uint16_t row, ui_item_t *it)
+{
+	uint16_t slot = custom_row(row);
+	item_num(it, slot);
+	switch (slot) {
+#if defined(CONFIG_POCSAG) && CONFIG_POCSAG
+	case CUSTOM_PAGER_RX: {
+		pager_status_t st;
+		radio_pager_status(&st);
+		str_copy(it->label, sizeof it->label, TR(CUSTOM_PAGER_RX_LABEL, "Pager RX"));
+		str_copy(it->value, sizeof it->value, st.active ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+	}
+#endif
+#if defined(CONFIG_P25_DISCOVERY) && CONFIG_P25_DISCOVERY
+	case CUSTOM_P25: {
+		p25_discovery_status_t st;
+		radio_discovery_status(&st);
+		str_copy(it->label, sizeof it->label, TR(CUSTOM_P25_LABEL, "P25 Site Finder"));
+		str_copy(it->value, sizeof it->value, st.scanning ? TR(HUB_VALUE_SCANNING, "Scanning") :
+			st.held ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+	}
+#endif
+#if CONFIG_PAGER_TX
+	case CUSTOM_PAGER_TX:
+		str_copy(it->label, sizeof it->label, TR(PAGER_TX_TITLE, "Pager TX"));
+		break;
+#endif
+#if CONFIG_WATERFALL
+	case CUSTOM_WATERFALL:
+		str_copy(it->label, sizeof it->label, TR(WATERFALL_TITLE, "Waterfall"));
+		break;
+#endif
+#if CONFIG_ACARS
+	case CUSTOM_ACARS:
+		str_copy(it->label, sizeof it->label, tr(acars_screen.prefix));
+		str_copy(it->value, sizeof it->value, ui_view()->acars_state == ACARS_LISTENING ?
+			TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+#endif
+#if CONFIG_SYSTEM_STATS
+	case CUSTOM_SYSTEM_STATS:
+		str_copy(it->label, sizeof it->label, TR(SYSTEM_STATS_TITLE, "System Stats"));
+		break;
+#endif
+#if CONFIG_SMARTSCAN
+	case CUSTOM_SMARTSCAN:
+		str_copy(it->label, sizeof it->label, tr(smartscan_screen.prefix));
+		str_copy(it->value, sizeof it->value, ui_view()->scan == SCAN_SMART ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+		break;
+#endif
+	default: break;
+	}
+}
+
+static void custom_select(uint16_t row, bool hold)
+{
+	uint16_t slot = custom_row(row);
+	(void)hold;
+#if (defined(CONFIG_POCSAG) && CONFIG_POCSAG) || CONFIG_SMARTSCAN
+	if (tool_has_menu(slot)) {
+		if (hold || tool_runs(slot) || !tool_launch(slot))
+			tool_menu_open(slot);
+		return;
+	}
+#endif
+	switch (slot) {
+#if defined(CONFIG_P25_DISCOVERY) && CONFIG_P25_DISCOVERY
+	case CUSTOM_P25: {	// dev62rw: opening it starts the search (its screen's Back ends it)
+		ui_push(SCR_P25_DISCOVERY, 0);
+		p25_discovery_status_t st;
+		radio_discovery_status(&st);
+		if (!st.held && !receiver_in_use())
+			radio_req_discovery(disc_start, disc_end);
+		break;
+	}
+#endif
+#if CONFIG_PAGER_TX
+	case CUSTOM_PAGER_TX: ui_push(SCR_PAGER_TX, 0); break;
+#endif
+#if CONFIG_WATERFALL
+	case CUSTOM_WATERFALL: ui_push(SCR_WATERFALL, 0); break;
+#endif
+#if CONFIG_ACARS
+	case CUSTOM_ACARS: ui_push(SCR_ACARS, 0); break;
+#endif
+#if CONFIG_SYSTEM_STATS
+	case CUSTOM_SYSTEM_STATS: ui_push(SCR_SYSTEM_STATS, 0); break;
+#endif
+	default: break;
+	}
+}
+
+static const ui_scr_def_t custom_tools_screen = {
+	.name = "custom-tools", .flags = SF_LIST | SF_NUMBERED | SF_FIELD,
+	.prefix = TRN(CUSTOM_TOOLS_TITLE, "Custom Tools"),
+	.hint = TRN(CUSTOM_TOOLS_HINT, "OK start  Hold OK menu"),
+	.count = custom_count, .item = custom_item, .select = custom_select,
 };
 
 // ======================= Settings by intent (information-architecture.md 6) =======================
@@ -8310,11 +10123,44 @@ static const ui_scr_def_t cpf_screen = {
 };
 
 const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+#if CONFIG_P25_DISCOVERY
+	[SCR_P25_DISCOVERY] = &disc_screen,
+#endif
+#if CONFIG_POCSAG
+	[SCR_PAGER] = &pager_screen, [SCR_PAGER_MESSAGE] = &pager_message_screen,
+#endif
+#if CONFIG_POCSAG || CONFIG_ACARS
+	[SCR_PAGER_DELETE] = &pager_delete_screen,
+#endif
 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
 	[SCR_FIND] = &ui_find_screen, [SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,
 	[SCR_MESSAGE_READ] = &message_read_screen,
 	[SCR_RECENT] = &recent_screen, [SCR_ZONES] = &channels_screen, [SCR_ZONE] = &zone_screen,
+	[SCR_CUSTOM_TOOLS] = &custom_tools_screen,
+#if (defined(CONFIG_POCSAG) && CONFIG_POCSAG) || CONFIG_SMARTSCAN
+	[SCR_TOOL_MENU] = &tool_menu_screen,
+#endif
+#if CONFIG_SMARTSCAN
+	[SCR_SMARTSCAN] = &smartscan_screen,
+	[SCR_SMARTSCAN_ZONES] = &smartscan_zones_screen,
+#endif
+#if CONFIG_ACARS
+	[SCR_ACARS] = &acars_screen, [SCR_ACARS_MESSAGE] = &acars_message_screen,
+	[SCR_ACARS_DIAG] = &acars_diag_screen,
+#endif
+#if CONFIG_WATERFALL
+	[SCR_WATERFALL] = &waterfall_screen, [SCR_WATERFALL_PLOT] = &waterfall_plot_screen,
+#endif
+#if CONFIG_SYSTEM_STATS
+	[SCR_SYSTEM_STATS] = &system_stats_screen,
+	[SCR_SYSTEM_DETAILS] = &system_details_screen,
+#endif
+#if CONFIG_PAGER_TX
+	[SCR_PAGER_TX] = &pager_tx_screen,
+	[SCR_PAGER_TX_TEXT] = &pager_tx_text_screen,
+	[SCR_PAGER_TX_CONFIRM] = &pager_tx_confirm_screen,
+#endif
 	[SCR_TOOLS] = &tools_screen, [SCR_SETTINGS] = &settings_screen, [SCR_GROUP] = &group_screen,
 	[SCR_PICKER] = &picker_screen, [SCR_INFO] = &info_screen, [SCR_CONFIRM] = &confirm_screen,
 #if CONFIG_DMR_TRUNK

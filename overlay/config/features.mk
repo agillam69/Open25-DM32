@@ -206,6 +206,8 @@ CONFIG_UI_COLOR ?= y
 CONFIG_UI_SETTINGS ?= y
 # channel / zone scan, VFO band scan, dual watch, nuisance delete (docs/spec/radio-features.md)
 CONFIG_SCAN ?= y
+# Adaptive multi-zone scan in Custom Tools
+CONFIG_SMARTSCAN ?= n
 # the dual watch screens: two channels on Home, which one PTT uses and which one a call came in on; the radio core's
 # dual watch across zones and with the VFO, PTT on the selected channel (needs SCAN; docs/ux/dual-watch.md)
 CONFIG_DUAL_WATCH ?= $(CONFIG_SCAN)
@@ -346,6 +348,14 @@ CONFIG_MBE := $(CONFIG_IMBE)
 # diagnostics: debug link commands that open an air interface session and move raw symbols, for bench tests (needs an
 # air-framed mode such as P25 or NXDN, and DEBUGLINK; docs/spec/debuglink.md)
 CONFIG_AIR_RAW ?= n
+# Experimental receive-only paging through the existing discriminator tap.
+CONFIG_POCSAG ?= n
+CONFIG_PAGER_TX ?= n
+CONFIG_WATERFALL ?= n
+CONFIG_ACARS ?= n
+# Optional on-radio CPU, heap and codeplug occupancy diagnostics
+CONFIG_SYSTEM_STATS ?= n
+CONFIG_P25_DISCOVERY ?= n
 # Eligible P25 profiles receive raw modem symbols; other profiles retain software demodulation.
 CONFIG_HRC7000_NATIVE_RX ?= n
 # P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), a control channel decoded and voice
@@ -381,7 +391,8 @@ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_TALKER_ALIAS DMR_G
 	APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY SATELLITE_TLE KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT \
 	ZONE_EDIT CONTACT_EDIT VOLUME_BAR W2_STYLES W2_AUDIO P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW \
 	PRODUCT_CLASSIC CPS_RFKV_ONLY RX_EXT_ALWAYS P25_TX_BAND_POLICY P25_TRUNK_TX P25_PHASE2 SPK_TAP P25_MIC_AGC \
-	HRC7000_NATIVE_RX
+	HRC7000_NATIVE_RX \
+	POCSAG PAGER_TX P25_DISCOVERY WATERFALL ACARS SYSTEM_STATS SMARTSCAN
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel
@@ -395,6 +406,7 @@ endif
 
 # Dependencies
 feature_on = $(filter y,$(CONFIG_$(1)))
+$(if $(and $(call feature_on,SMARTSCAN),$(if $(call feature_on,SCAN),,x)),$(error CONFIG_SMARTSCAN=y needs CONFIG_SCAN=y))
 ifneq ($(call feature_on,SUBTONE),)
   ifeq ($(call feature_on,FM),)
     $(error CONFIG_SUBTONE=y needs CONFIG_FM=y)
@@ -445,8 +457,13 @@ ifneq ($(call feature_on,HOTSPOT_SPLIT),)
   endif
 endif
 $(if $(and $(call feature_on,NXDN_SCRAMBLER),$(if $(call feature_on,NXDN),,x)),$(error CONFIG_NXDN_SCRAMBLER=y needs CONFIG_NXDN=y))
+$(if $(and $(call feature_on,POCSAG),$(if $(call feature_on,AIR),,x)),$(error CONFIG_POCSAG=y needs CONFIG_P25=y or CONFIG_NXDN=y))
+$(if $(call feature_on,ACARS),$(if $(and $(call feature_on,AM_RX),$(call feature_on,APRS_RX)),,$(error CONFIG_ACARS=y needs CONFIG_AM_RX=y and CONFIG_APRS_RX=y)))
+$(if $(and $(call feature_on,WATERFALL),$(if $(call feature_on,FM),,x)),$(error CONFIG_WATERFALL=y needs CONFIG_FM=y))
+$(if $(and $(call feature_on,PAGER_TX),$(if $(call feature_on,AIR_RAW),,x)),$(error CONFIG_PAGER_TX=y needs CONFIG_AIR_RAW=y))
 $(if $(and $(call feature_on,HRC7000_NATIVE_RX),$(if $(call feature_on,AIR),,x)),$(error CONFIG_HRC7000_NATIVE_RX=y needs CONFIG_P25=y or CONFIG_NXDN=y (an air-framed mode)))
 $(if $(and $(call feature_on,AIR_RAW),$(if $(call feature_on,AIR),,x)),$(error CONFIG_AIR_RAW=y needs CONFIG_P25=y or CONFIG_NXDN=y (an air-framed mode)))
+$(if $(and $(call feature_on,P25_DISCOVERY),$(if $(call feature_on,P25_TRUNK),,x)),$(error CONFIG_P25_DISCOVERY=y needs CONFIG_P25_TRUNK=y))
 $(if $(and $(call feature_on,P25_TRUNK),$(if $(call feature_on,P25),,x)),$(error CONFIG_P25_TRUNK=y needs CONFIG_P25=y))
 $(if $(and $(call feature_on,P25_TRUNK_TX),$(if $(call feature_on,P25_TRUNK),,x)),$(error CONFIG_P25_TRUNK_TX=y needs CONFIG_P25_TRUNK=y))
 $(if $(and $(call feature_on,P25_PHASE2),$(if $(and $(call feature_on,P25_TRUNK),$(call feature_on,DMR)),,x)),$(error CONFIG_P25_PHASE2=y needs CONFIG_P25_TRUNK=y and CONFIG_DMR=y))

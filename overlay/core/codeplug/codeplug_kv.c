@@ -245,12 +245,13 @@ static int kv_next_at(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_
 			if (k < c->lo || k > c->hi) {
 				continue;
 			}
+			bool one = c->lo == c->hi;	// the first one met of the only key asked is its first entry
 			if (c->first == CODEPLUG_KV_NONE) {
 				c->first = (uint16_t)at;
-			} else if (seen_flash(data, c->first, at, k)) {
+			} else if (!one && seen_flash(data, c->first, at, k)) {
 				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
 			}
-			if (c->sec != 0 && c->any0 && seen_flash(c->data0, 0, c->len0, k)) {
+			if (!one && c->sec != 0 && c->any0 && seen_flash(c->data0, 0, c->len0, k)) {
 				continue;	// the first area has the key: its entry counts (spec 2.4)
 			}
 			uint16_t from = skip < n ? skip : n, left = (uint16_t)(n - from);
@@ -282,18 +283,117 @@ uint8_t codeplug_kv_serial(void)
 	return (uint8_t)(kv_serial + codeplug_serial());	// both only go up: the sum moves when either does
 }
 
+// Keys asked on every channel change or scan stop: channel tags and the small W2WFP settings range. One ordered pass
+// of the area fills these bits, so an absent one doesn't cost another walk of both flash sectors for every channel.
+// 160 bytes; keys outside the ranges read as before
+#define IDX_TAG_BITS	CODEPLUG_CHANNELS_MAX
+#define IDX_W2_BASE	0x8000u
+#define IDX_W2_BITS	256u
+static uint8_t idx_tags[IDX_TAG_BITS / 8u];
+static uint8_t idx_w2[IDX_W2_BITS / 8u];
+static uint8_t idx_serial;
+static bool idx_valid;
+
+static bool idx_range(uint16_t key, uint8_t **bits, uint16_t *bit)
+{
+	if (key >= CODEPLUG_KEY_CH_TAG && key < CODEPLUG_KEY_CH_TAG + IDX_TAG_BITS) {
+		*bits = idx_tags;
+		*bit = (uint16_t)(key - CODEPLUG_KEY_CH_TAG);
+		return true;
+	}
+	if (key >= IDX_W2_BASE && key < IDX_W2_BASE + IDX_W2_BITS) {
+		*bits = idx_w2;
+		*bit = (uint16_t)(key - IDX_W2_BASE);
+		return true;
+	}
+	return false;
+}
+
+static bool idx_bit(const uint8_t *bits, uint16_t bit)
+{
+	return (bits[bit / 8u] & (uint8_t)(1u << (bit % 8u))) != 0;
+}
+
+static void idx_set(uint8_t *bits, uint16_t bit)
+{
+	bits[bit / 8u] |= (uint8_t)(1u << (bit % 8u));
+}
+
+// The hot-key index, valid only whole. Duplicates don't matter here: present is present. Under storage_lock
+static void idx_build(void)
+{
+	uint8_t serial = codeplug_kv_serial();
+	if (idx_valid && serial == idx_serial) {
+		return;
+	}
+	memset(idx_tags, 0, sizeof(idx_tags));
+	memset(idx_w2, 0, sizeof(idx_w2));
+	idx_valid = false;
+	bool ok = true;
+	for (uint8_t sec = 0; sec < 2u && ok; sec++) {
+		uint32_t a, data, crc;
+		uint16_t len, count;
+		if (!sector_addr(sec, &a)) {
+			break;
+		}
+		if (check_at(true, a, &data, &len, &count, &crc) != CODEPLUG_KV_VALID) {
+			break;	// an area that doesn't read as valid has no entries, as its readers say
+		}
+		for (uint32_t at = 0; at < len;) {
+			uint8_t e[ENTRY_HDR];
+			if (!board.flash->read(data + at, e, ENTRY_HDR)) {
+				ok = false;
+				break;
+			}
+			uint16_t key = get16(e), n = get16(&e[2]);
+			uint8_t *bits;
+			uint16_t bit;
+			if (idx_range(key, &bits, &bit)) {
+				idx_set(bits, bit);
+			}
+			at += ENTRY_HDR + n;
+		}
+	}
+	if (ok) {
+		idx_serial = serial;
+		idx_valid = true;
+	}
+}
+
+// True when key is one of the indexed hot keys and is absent. The result belongs to the moment the lock was held:
+// a write after it is a later state, as with any read
+static bool idx_absent(uint16_t key)
+{
+	uint8_t *bits;
+	uint16_t bit;
+	if (!idx_range(key, &bits, &bit)) {
+		return false;
+	}
+	storage_lock();
+	idx_build();
+	bool absent = idx_valid && !idx_bit(bits, bit);
+	storage_unlock();
+	return absent;
+}
+
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
+	if (idx_absent(key)) {
+		return -1;
+	}
 	codeplug_kv_cursor_t c;
 	uint16_t k;
 	codeplug_kv_begin(&c, key, key);
-	return codeplug_kv_next(&c, &k, buf, max);
+	return kv_next_at(&c, &k, buf, max, 0);
 }
 
 // W2WFP (docs/spec/w2wfp.md 18.2): a long value read in pieces, for a scan list the radio walks a chunk at a time
 // instead of holding whole. The same check of the area per call as codeplug_kv_get
 int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
 {
+	if (idx_absent(key)) {
+		return -1;
+	}
 	codeplug_kv_cursor_t c;
 	uint16_t k;
 	codeplug_kv_begin(&c, key, key);
@@ -333,7 +433,18 @@ bool codeplug_kv_keep(uint32_t addr, const uint8_t *sector)
 
 bool codeplug_kv_commit(uint32_t addr, const uint8_t *sector)
 {
-	return codeplug_kv_keep(addr, sector) || storage_sector_write(addr, sector);
+	if (codeplug_kv_keep(addr, sector)) {
+		return true;
+	}
+	bool ok = storage_sector_write(addr, sector);
+	uint32_t a, ca;
+	bool settings = area_addr(&a) && (addr == a || (cont_addr(a, &ca) && addr == ca));
+	if (ok && settings) {
+		storage_lock();
+		kv_serial++;	// a raw write of the settings area can change keys without codeplug_kv_write
+		storage_unlock();
+	}
+	return ok;
 }
 
 // Whether an entry before the one at end has key k

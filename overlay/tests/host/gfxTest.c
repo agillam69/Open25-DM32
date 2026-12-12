@@ -815,6 +815,8 @@ int main(void)
 	char fit[32];
 	gfx_text_fit(&font_12x24, "COUNTY DMR REPEATER", 120, fit, sizeof fit);
 	CHECK(strlen(fit) == 10 && fit[5] == GLYPH_ELLIPSIS[0] && memcmp(fit, "COUNT", 5) == 0);
+	gfx_text_fit_end(&font_12x24, "a1b2c3d4-feature/long-branch-name", 120, fit, sizeof fit);
+	CHECK(strcmp(fit, "a1b2c3d4-" GLYPH_ELLIPSIS) == 0);
 	gfx_text_fit(&font_12x24, "SHORT", 120, fit, sizeof fit);
 	CHECK(strcmp(fit, "SHORT") == 0);
 

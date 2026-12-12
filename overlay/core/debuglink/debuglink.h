@@ -62,6 +62,7 @@ enum {
 	DL_VIEW_SCAN_ACT,	// Open25: the scan's activity log and birdie skips (debuglink_view.c)
 	DL_VIEW_T3_CAND,	// Open25: the LCN probe's per-candidate diagnostics, a page each read (debuglink_t3.c)
 	DL_VIEW_T3_FOLLOW,	// Open25: what mapped Tier III follows heard (debuglink_t3.c)
+	DL_VIEW_PAGER,		// Open25 dev63rw: Pager RX status, range scan, and the inbox a few messages a read (debuglink_view.c)
 	DL_VIEW_COUNT
 };
 #define DL_VIEW_VERSION		5	// bumped when a key changes meaning or goes away (new keys don't bump it)

@@ -56,6 +56,29 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_P25		(1u << 22)	// P25 on this board (CONFIG_P25, radio_p25_fits): the VFO's mode tile offers it
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
 uint32_t ui_svc_features(void);
+#if CONFIG_SYSTEM_STATS
+#define UI_SYSTEM_CPU_PENDING 255u
+typedef struct {
+	uint32_t heap_used, heap_total, uptime_s;
+	uint16_t channels_used, channels_total;
+	uint8_t cpu_busy, reset_cause;
+} ui_system_stats_t;
+
+typedef struct {
+	uint32_t heap_free, heap_min_free, heap_largest;
+	uint32_t stack_free;
+	char stack_task[13];
+	uint16_t zones_used, zones_total, contacts_used, contacts_total;
+	uint32_t iddb_used, iddb_total, iddb_records;
+	uint32_t modem_stalls, modem_stuck, rx_underruns;
+	bool ready, modem_available, voice_available;
+} ui_system_details_t;
+
+void ui_svc_system_stats(ui_system_stats_t *out);
+bool ui_svc_system_details_request(void);
+void ui_svc_system_details(ui_system_details_t *out);
+#endif
+
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
 uint32_t ui_svc_feat_voice(void);
@@ -555,6 +578,18 @@ void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
 // callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
 enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_COUNT };
+#if CONFIG_POCSAG
+#include "pocsag/pager_alias.h"
+bool ui_svc_pager_alias(uint32_t ric, char out[PAGER_ALIAS_LABEL]);
+#endif
+#if CONFIG_POCSAG || CONFIG_PAGER_TX
+// Open25 (dev59rw): the pager frequencies kept over power off (CODEPLUG_KEY_O25_PAGER): f = RX Hz, RX baud, TX Hz,
+// TX baud, 0 for one never set. Load: false when none is stored. Save is a storage job, posted when the store is free
+enum { UI_PAGER_RX_HZ, UI_PAGER_RX_BAUD, UI_PAGER_TX_HZ, UI_PAGER_TX_BAUD, UI_PAGER_SCAN_FROM, UI_PAGER_SCAN_TO,
+	UI_PAGER_FREQS };	// dev60rw: the range scan's limits appended
+bool ui_svc_pager_freqs_load(uint32_t f[UI_PAGER_FREQS]);
+void ui_svc_pager_freqs_save(const uint32_t f[UI_PAGER_FREQS]);
+#endif
 void ui_svc_name_get(uint8_t which, char out[17]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 

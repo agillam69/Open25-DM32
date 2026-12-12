@@ -1,0 +1,642 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# The feature checklist (tests/hil/README.md, "Bring-up mode"): one table per feature, never a column per radio. The
+# tests say which feature they check (@pytest.mark.feature("<id>")), so this file lists no tests. A radio's state for
+# each feature is resolved by tools/bringup.py from its build data and the [features.<id>] overrides of its
+# board.toml, so a new radio adds nothing here. The build data are the switch defaults, BOARD_UNSUPPORTED (the
+# hardware can't) and BOARD_NOT_WRITTEN (the code isn't written for the radio yet): docs/build-config.md,
+# "Unsupported, not written, unconfirmed". tools/bringup.py check (tools/ci.sh) fails when a switch of
+# config/features.mk has no entry or a test marks a feature this file doesn't have.
+#
+# [feature.<id>]    the id: stable, snake case, what the tests' feature markers name
+#   switch          the CONFIG_ switch without the prefix; left out for a feature without one
+#   requires        for a feature without a switch that is part of another's (DMR data within DMR): that switch. Where a
+#                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
+#   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
+#                   that neither builds the switch by default nor lists it with the reason in BOARD_UNSUPPORTED or
+#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed): never
+#                   "off by default"
+#   spec            the doc that defines the feature
+#   source          paths whose change makes a recorded result stale (default: the files and directories the
+#                   Makefile builds for the switch, else the files that test CONFIG_<switch>; the spec always counts)
+#   planned_tests   required tests not written yet, by node id (listed, not gating, until they exist)
+#   manual          steps a person does for the feature that no single test asks for (a test's own steps are on its
+#                   marker: @pytest.mark.feature("<id>", owner="..."))
+
+# ── Radio and voice ──
+
+[feature.fm]
+switch = "FM"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio", "drivers/rf", "hal/hal_radio.h", "hal/hal_audio.h"]
+
+[feature.ref_trim]
+switch = "REF_TRIM"
+hardware = "a reference oscillator the board can trim (hal_radio_t.ref_trim)"
+spec = "docs/spec/radio-features.md"
+
+[feature.subtone]
+switch = "SUBTONE"
+spec = "docs/spec/radio-features.md"
+
+[feature.fm_tx_tones]
+switch = "FM_TX_TONES"
+spec = "docs/spec/radio-features.md"
+
+[feature.tone_burst_key]
+spec = "docs/spec/radio-features.md"
+source = ["core/input", "core/ui/ui_menus.c", "core/ui/ui_svc_storage.c", "core/radio", "core/debuglink"]
+
+[feature.dtmf]
+switch = "DTMF"
+spec = "docs/spec/radio-features.md"
+
+[feature.vox]
+switch = "VOX"
+spec = "docs/spec/radio-features.md"
+
+[feature.battery_save]
+switch = "BATTERY_SAVE"
+spec = "docs/spec/radio-features.md"
+
+[feature.am_rx]
+switch = "AM_RX"
+hardware = "an AM-capable receiver for the air band"
+spec = "docs/spec/airband-and-broadcast.md"
+
+[feature.bcast_fm]
+switch = "BCAST_FM"
+hardware = "a broadcast FM receiver"
+spec = "docs/spec/airband-and-broadcast.md"
+
+[feature.rx_ext]
+switch = "RX_EXT"
+hardware = "a receiver chip whose documents give a range past the rated bands"
+spec = "docs/spec/radio-features.md"
+
+# P25 brings the air interface, the full-rate voice decoder and the MBE core (derived switches AIR, IMBE, MBE)
+[feature.p25]
+switch = "P25"
+spec = "docs/spec/p25.md"
+source = ["core/p25", "core/radio/radio_p25.c", "core/radio/radio_p25.h", "core/air", "core/fec", "core/mbe",
+          "hal/hal_air.h", "hal/hal_baseband.h"]
+
+[feature.p25_trunk]
+switch = "P25_TRUNK"
+spec = "docs/spec/p25-trunking.md"
+source = ["core/p25/p25_follow.c", "core/p25/p25_tsbk.c", "core/radio/radio_p25.c"]
+
+[feature.nxdn]
+switch = "NXDN"
+spec = "docs/spec/nxdn.md"
+source = ["core/nxdn", "core/air", "core/fec", "core/radio/radio_nxdn.c", "core/radio/radio_nxdn.h",
+          "core/radio/radio_air.h", "core/debuglink/debuglink_view_nxdn.c"]
+
+[feature.nxdn_scrambler]
+switch = "NXDN_SCRAMBLER"
+spec = "docs/spec/nxdn.md"
+source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
+
+[feature.dmr_voice]
+switch = "DMR"
+spec = "docs/spec/dmr-voice.md"
+source = ["core/dmr/call", "core/dmr/ambe", "core/dmr/fec", "drivers/modem", "hal/hal_dmr_modem.h", "hal/hal_vocoder.h"]
+
+[feature.dmr_privacy]
+switch = "DMR_PRIVACY"
+spec = "docs/spec/dmr-voice.md"
+
+[feature.dmr_data_privacy]
+requires = "DMR_PRIVACY"
+# Packet data under a privacy key: the privacy header, the user data encrypted, or held back
+spec = "docs/spec/dmr-data.md"
+source = ["core/dmr/dmrData.c", "core/dmr/dmrDataService.c", "core/dmr/dmrPrivacy.c"]
+
+[feature.dmr_talker_alias]
+switch = "DMR_TALKER_ALIAS"
+spec = "docs/spec/dmr-voice.md"
+
+[feature.dmr_gps]
+switch = "DMR_GPS"
+spec = "docs/spec/dmr-voice.md"
+
+[feature.dmr_emergency]
+switch = "DMR_EMERGENCY"
+spec = "docs/spec/dmr-emergency.md"
+
+[feature.dmr_roaming]
+switch = "DMR_ROAMING"
+spec = "docs/spec/dmr-roaming.md"
+
+[feature.dmr_trunk]
+switch = "DMR_TRUNK"
+spec = "docs/spec/dmr-trunking.md"
+source = ["core/dmr/trunk", "core/radio/radio_trunk.c", "core/radio/radio_trunk.h", "core/debuglink/debuglink_t3.c"]
+
+[feature.dmr_trunk_tx]
+switch = "DMR_TRUNK_TX"
+spec = "docs/spec/dmr-trunking.md"
+source = ["core/dmr/trunk", "core/radio/radio_trunk.c", "core/radio/radio_trunk.h", "core/debuglink/debuglink_t3.c"]
+
+[feature.dmr_trunk_supl]
+switch = "DMR_TRUNK_SUPL"
+spec = "docs/spec/dmr-trunking.md"
+source = ["core/dmr/trunk", "core/radio/radio_trunk.c", "core/radio/radio_trunk.h", "core/debuglink/debuglink_t3.c"]
+
+[feature.dmr_trunk_gw]
+switch = "DMR_TRUNK_GW"
+spec = "docs/spec/dmr-trunking.md"
+source = ["core/dmr/trunk", "core/radio/radio_trunk.c", "core/radio/radio_trunk.h", "core/debuglink/debuglink_t3.c"]
+
+[feature.voice_capture]
+switch = "VOICE_CAPTURE"
+spec = "docs/spec/debuglink.md"
+
+[feature.dmr_signaling]
+switch = "DMR_SIGNALING"
+spec = "docs/spec/dmr-data.md"
+
+[feature.vfo]
+switch = "VFO"
+spec = "docs/spec/dmr-voice.md"
+
+[feature.vfo_fm]
+switch = "VFO_FM"
+spec = "docs/spec/dmr-voice.md"
+
+[feature.vfo_dmr]
+switch = "VFO_DMR"
+spec = "docs/spec/dmr-voice.md"
+
+[feature.channel_list]
+switch = "CHANNEL_LIST"
+spec = "docs/spec/ui.md"
+
+[feature.channel_edit]
+switch = "CHANNEL_EDIT"
+spec = "docs/spec/ui.md"
+
+[feature.zone_edit]
+switch = "ZONE_EDIT"
+spec = "docs/spec/ui.md"
+
+[feature.contact_edit]
+switch = "CONTACT_EDIT"
+spec = "docs/spec/ui.md"
+
+[feature.volume_bar]
+switch = "VOLUME_BAR"
+spec = "docs/spec/radio-features.md"
+
+[feature.w2_styles]
+switch = "W2_STYLES"
+spec = "docs/spec/w2wfp.md"
+
+[feature.volume_lock]
+spec = "docs/spec/radio-features.md"
+
+[feature.key_assign]
+switch = "KEY_ASSIGN"
+spec = "docs/spec/ui.md"
+
+[feature.scan]
+switch = "SCAN"
+spec = "docs/spec/radio-features.md"
+
+[feature.dual_watch]
+switch = "DUAL_WATCH"
+spec = "docs/spec/radio-features.md"
+
+[feature.beep]
+switch = "BEEP"
+spec = "docs/spec/radio-features.md"
+
+[feature.signaling_tones]
+switch = "SIG_TONES"
+spec = "docs/spec/radio-features.md"
+source = ["core/radio/sigtone.c", "core/radio/sigtone.h", "core/radio/beep.c", "core/radio/radio_sm.c"]
+
+[feature.vibrate]
+switch = "VIBRATE"
+hardware = "a vibration motor"
+spec = "docs/spec/radio-features.md"
+
+[feature.gps]
+switch = "GPS"
+hardware = "a GPS receiver"
+spec = "docs/spec/position.md"
+source = ["hal/hal_gps.h", "drivers/gps", "platform/stm32f4/gps_uart", "platform/hrc7000/gps_hrc.c"]
+
+[feature.satellite_tle]
+switch = "SATELLITE_TLE"
+spec = "docs/spec/satellite.md"
+source = ["core/debuglink/debuglink_satellite.c", "core/debuglink/debuglink_view.c", "core/radio/radio_task.c",
+          "core/satellite", "core/ui/ui_satellite.c", "core/position/position.c",
+          "hal/hal_flash.h", "boards/db25d/flash_db25d.c", "boards/dm32/board.c",
+          "boards/dm1801pro/board.c", "boards/md380/flash_md380.c",
+          "boards/md9600/store_md9600.c", "boards/uv380_family/flash_uvf.c"]
+
+# The status strip's GPS icon: none, off, searching, a fix (ui.md 3); part of GPS, no switch of its own
+[feature.gps_icon]
+requires = "GPS"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c", "core/ui/ui_app.c"]
+
+# The position service: built for GPS, APRS, DMR_LRRP or DMR_GPS, so it has no switch of its own
+[feature.position]
+spec = "docs/spec/position.md"
+source = ["core/position", "core/debuglink/debuglink_position.c", "core/ui/ui_position.c"]
+
+# ── DMR data ──
+
+[feature.dmr_data_rx]
+requires = "DMR"
+spec = "docs/spec/dmr-data.md"
+source = ["core/dmr/dmrData.c", "core/dmr/dmrDataService.c", "core/dmr/dmr_data_api.h"]
+
+[feature.dmr_sms]
+switch = "DMR_SMS"
+spec = "docs/spec/dmr-data.md"
+
+[feature.dmr_tms]
+switch = "DMR_TMS"
+spec = "docs/spec/dmr-data.md"
+
+[feature.dmr_ars]
+switch = "DMR_ARS"
+spec = "docs/spec/dmr-data.md"
+
+[feature.dmr_lrrp]
+switch = "DMR_LRRP"
+spec = "docs/spec/dmr-data.md"
+
+[feature.dmr_udp_compress]
+switch = "DMR_UDP_COMPRESS"
+spec = "docs/spec/dmr-data.md"
+
+[feature.dmr_confirmed]
+spec = "docs/spec/dmr-data.md"
+
+[feature.sfr]
+switch = "SFR"
+spec = "docs/spec/sfr.md"
+
+[feature.sfr_dualpath_rx]
+switch = "SFR_DUALPATH_RX"
+spec = "docs/spec/sfr.md"
+planned_tests = ["tests/hil/test_sfr_standalone.py::test_sfr_user_dualpath_rx"]
+
+[feature.sfr_cwid]
+switch = "SFR_CWID"
+spec = "docs/spec/sfr.md"
+
+[feature.aprs]
+switch = "APRS"
+spec = "docs/spec/aprs.md"
+
+[feature.aprs_afsk]
+switch = "APRS_AFSK"
+spec = "docs/spec/aprs.md"
+
+[feature.aprs_dmr]
+switch = "APRS_DMR"
+spec = "docs/spec/aprs.md"
+
+[feature.aprs_rx]
+switch = "APRS_RX"
+hardware = "FM receive audio sampled by the processor (the AFSK input path)"
+spec = "docs/spec/aprs.md"
+
+[feature.aprs_mute]
+requires = "APRS_RX"
+spec = "docs/spec/aprs.md"
+
+[feature.aprs_igate]
+switch = "APRS_IGATE"
+spec = "docs/spec/aprs.md"
+
+[feature.gps_sky]
+switch = "GPS_SKY"
+hardware = "a GPS receiver"
+spec = "docs/spec/position.md"
+source = ["core/position/nmea_sky.c", "core/ui/ui_gps.c"]
+
+# ── Host link and USB ──
+
+[feature.usb]
+switch = "USB"
+spec = "docs/spec/usb-audio.md"
+
+[feature.hostlink]
+switch = "HOSTLINK"
+spec = "docs/spec/debuglink.md"
+
+[feature.hotspot]
+switch = "HOTSPOT"
+spec = "docs/spec/mmdvm-protocol.md"
+source = ["core/hotspot", "core/hostlink", "docs/spec/mmdvm-protocol.md"]
+
+[feature.split_duplex]
+switch = "HOTSPOT_SPLIT"
+spec = "docs/spec/split-duplex.md"
+source = [
+    "core/dmr/bsOutbound.c",
+    "core/dmr/slotEpoch.c",
+    "core/hotspot",
+    "drivers/modem",
+    "hal/hal_dmr_modem.h",
+    "tools/split_duplex_host.py",
+]
+
+[feature.debuglink]
+switch = "DEBUGLINK"
+spec = "docs/spec/debuglink.md"
+
+[feature.task_stacks]
+switch = "TASK_STACKS"
+spec = "docs/spec/debuglink.md"
+
+[feature.cps_openfw]
+switch = "CPS_OPENFW"
+spec = "docs/spec/cps-protocol.md"
+
+[feature.cps_fast]
+switch = "CPS_FAST"
+spec = "docs/spec/cps-fast.md"
+
+[feature.stub_entry]
+switch = "STUB_ENTRY"
+spec = "docs/spec/stub-stm32f4.md"
+
+[feature.crash_log]
+switch = "CRASH_LOG"
+spec = "docs/spec/crash-log.md"
+
+[feature.crash_screen]
+switch = "CRASH_SCREEN"
+spec = "docs/spec/crash-log.md"
+
+[feature.crash_report]
+switch = "CRASH_REPORT"
+spec = "docs/spec/crash-log.md"
+
+[feature.watchdog]
+switch = "WATCHDOG"
+spec = "docs/spec/watchdog.md"
+
+[feature.support_info]
+switch = "SUPPORT_INFO"
+spec = "docs/spec/support-info.md"
+
+[feature.fault_trace]
+switch = "FAULT_TRACE"
+spec = "docs/spec/crash-log.md"
+
+# ── Network ──
+
+[feature.usb_network]
+switch = "USB_NETWORK"
+spec = "docs/spec/usb-network.md"
+
+[feature.usb_serial_request]
+switch = "USB_SERIAL_REQUEST"
+spec = "docs/spec/usb-network.md"
+
+[feature.dmr_ip_gateway]
+switch = "DMR_IP_GATEWAY"
+spec = "docs/spec/dmr-data.md"
+
+[feature.dmr_tx_spacing]
+requires = "DMR"
+spec = "docs/spec/dmr-data.md"
+source = ["core/dmr/dmrAirQueue.c", "core/dmr/dmrDataService.c"]
+
+[feature.zone_share]
+switch = "ZONE_SHARE"
+spec = "docs/spec/zone-share.md"
+
+[feature.dmr_control_station]
+switch = "DMR_CONTROL_STATION"
+spec = "docs/spec/usb-network.md"
+
+[feature.net_tcp]
+switch = "NET_TCP"
+spec = "docs/spec/tcp-services.md"
+
+[feature.net_kiss]
+switch = "NET_KISS"
+spec = "docs/spec/tcp-services.md"
+
+[feature.net_http]
+switch = "NET_HTTP"
+spec = "docs/spec/tcp-services.md"
+
+[feature.net_http_gzip]
+switch = "NET_HTTP_GZIP"
+spec = "docs/spec/tcp-services.md"
+
+[feature.net_webctl]
+switch = "NET_WEBCTL"
+spec = "docs/spec/tcp-services.md"
+planned_tests = ["tests/hil/test_webctl.py::test_webctl_keys_ptt_audio"]
+
+[feature.net_radio_udp]
+switch = "NET_RADIO_UDP"
+spec = "docs/spec/tcp-services.md"
+
+[feature.net_rigctl]
+switch = "NET_RIGCTL"
+spec = "docs/spec/tcp-services.md"
+
+[feature.net_usrp]
+switch = "NET_USRP"
+spec = "docs/spec/usb-audio.md"
+
+[feature.net_aprsis]
+switch = "NET_APRSIS"
+spec = "docs/spec/aprs.md"
+
+[feature.mdns]
+switch = "MDNS"
+spec = "docs/spec/mdns.md"
+
+[feature.tftp]
+switch = "TFTP"
+spec = "docs/spec/tftp.md"
+
+[feature.tftp_iddb]
+switch = "TFTP_IDDB"
+spec = "docs/spec/tftp.md"
+
+[feature.dmr_iddb]
+requires = "DMR"
+# The DMR ID database a CPS writes (format N): the names the radio shows for IDs that aren't contacts
+spec = "docs/spec/open-firmware-cps.md"
+source = ["core/codeplug/dmr_iddb.c", "core/codeplug/dmr_iddb.h", "core/debuglink/debuglink_iddb.c"]
+
+[feature.iddb_compact]
+switch = "IDDB_COMPACT"
+spec = "docs/spec/iddb-compact.md"
+
+[feature.snmp]
+switch = "SNMP"
+spec = "docs/spec/snmp.md"
+
+[feature.net_ppp]
+switch = "NET_PPP"
+spec = "docs/spec/ppp.md"
+
+# ── User interface ──
+
+[feature.smartscan]
+switch = "SMARTSCAN"
+spec = "docs/spec/radio-features.md"
+
+[feature.system_stats]
+switch = "SYSTEM_STATS"
+spec = "docs/spec/ui.md"
+
+[feature.ui_navigation]
+spec = "docs/spec/ui.md"
+source = ["core/ui", "core/input"]
+
+# Locking the keys by hand (long QUICK, a side key set to key lock) and by auto lock, and PTT while locked
+[feature.key_lock]
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_app.c"]
+
+[feature.channel_knob]
+spec = "docs/spec/ui.md"
+source = ["drivers/input/quadrature"]
+
+[feature.ui_settings]
+switch = "UI_SETTINGS"
+spec = "docs/spec/ui.md"
+
+[feature.diag]
+switch = "DIAG"
+spec = "docs/spec/ui.md"
+
+[feature.backlight_test]
+switch = "BACKLIGHT_TEST"
+spec = "docs/testing/backlight-curve.md"
+
+[feature.ui_color]
+switch = "UI_COLOR"
+hardware = "a color display"
+spec = "docs/spec/ui.md"
+
+[feature.font_xl]
+switch = "FONT_XL"
+spec = "docs/spec/ui.md"
+
+[feature.font_aa]
+switch = "FONT_AA"
+spec = "docs/spec/ui.md"
+
+[feature.font_big]
+switch = "FONT_BIG"
+spec = "docs/spec/ui.md"
+
+[feature.lang_es]
+switch = "LANG_ES"
+spec = "docs/spec/ui.md"
+
+[feature.lang_it]
+switch = "LANG_IT"
+spec = "docs/spec/ui.md"
+
+[feature.lang_fr]
+switch = "LANG_FR"
+spec = "docs/spec/ui.md"
+
+[feature.lang_zh]
+switch = "LANG_ZH"
+spec = "docs/spec/ui.md"
+
+[feature.cjk_glyphs]
+switch = "CJK_GLYPHS"
+spec = "docs/spec/ui.md"
+source = ["core/ui/cjk_font.c", "core/ui/cjk_font_data.c"]
+
+[feature.lang_default_es]
+switch = "LANG_DEFAULT_ES"
+spec = "docs/spec/ui.md"
+
+[feature.lang_default_it]
+switch = "LANG_DEFAULT_IT"
+spec = "docs/spec/ui.md"
+
+[feature.lang_default_fr]
+switch = "LANG_DEFAULT_FR"
+spec = "docs/spec/ui.md"
+
+[feature.lang_default_zh]
+switch = "LANG_DEFAULT_ZH"
+spec = "docs/spec/ui.md"
+
+# ── Radio core, storage and codec ──
+
+[feature.radio_controls]
+spec = "docs/spec/radio-features.md"
+source = ["core/radio"]
+
+[feature.settings_store]
+spec = "docs/spec/settings-store.md"
+source = ["core/settings", "core/storage"]
+
+[feature.codeplug_foreign]
+spec = "docs/spec/codeplug-native.md"
+source = ["core/codeplug/codeplug.c"]
+
+[feature.nand_storage]
+switch = "NAND_STORAGE"
+hardware = "SPI NAND data flash"
+spec = "docs/spec/nand-sectors.md"
+
+[feature.codec_check]
+spec = "docs/spec/codec-placement.md"
+source = ["tools/rfoundry/rfoundry"]
+
+# ── Bench ──
+
+[feature.air_raw]
+switch = "AIR_RAW"
+spec = "docs/spec/debuglink.md"
+source = ["core/debuglink/debuglink_air.c", "core/debuglink/debuglink_air.h"]
+
+[feature.audio_probe]
+switch = "AUDIO_PROBE"
+spec = "docs/spec/usb-audio.md"
+
+[feature.pocsag]
+switch = "POCSAG"
+spec = "docs/spec/pocsag.md"
+source = ["core/pocsag", "core/radio", "core/ui", "hal/hal_baseband.h"]
+manual = "Receive a known test page at each supported baud; check RIC, text and local alert, verify no RF on PTT or acknowledgment, then stop and verify normal radio operation."
+
+[feature.p25_discovery]
+switch = "P25_DISCOVERY"
+spec = "docs/spec/p25-discovery.md"
+source = ["core/p25/p25_discovery.c", "core/radio", "core/ui"]
+manual = "Sweep a known control channel with the radio isolated from a live system; verify site identity and no RF keying, then exit."
+
+[feature.pager_tx]
+switch = "PAGER_TX"
+spec = "docs/spec/pocsag-tx.md"
+source = ["core/pocsag", "core/radio", "core/ui"]
+manual = "On an owner-authorized bench, send one page and check its RIC and text on a separate receiver."
+
+[feature.waterfall]
+switch = "WATERFALL"
+spec = "docs/spec/waterfall.md"
+source = ["core/radio", "core/ui"]
+manual = "Sweep across a known carrier and compare the plotted peak with its frequency and received level."
+
+[feature.acars]
+switch = "ACARS"
+hardware = "AM receiver with an 8 kHz PCM tap"
+spec = "docs/spec/acars.md"
+source = ["core/acars", "core/radio", "core/ui"]
+manual = "With an owner-authorized bench source, check that a synthetic AM ACARS block appears in the inbox."

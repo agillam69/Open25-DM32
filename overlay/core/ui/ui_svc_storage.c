@@ -1575,6 +1575,55 @@ void ui_svc_boot_text(char line1[17], char line2[17])
 	codeplug_boot_text(line1, line2);
 }
 
+#if CONFIG_POCSAG
+#include "pocsag/pager_alias_bank.h"
+// The UI caches only displayed RICs. No complete database occupies RAM.
+bool ui_svc_pager_alias(uint32_t ric, char out[PAGER_ALIAS_LABEL])
+{
+	static struct { uint32_t ric; char label[PAGER_ALIAS_LABEL]; bool used; } cache[10];
+	static uint8_t next;
+	static uint32_t bank_serial;
+	static bool checked, have_bank;
+	static pager_alias_bank_t bank;
+	uint32_t bank_now = storage_pager_alias_serial();
+	if (!checked || bank_serial != bank_now) {
+		const hal_flash_map_t *m = storage_map();
+		have_bank = false;
+		memset(cache, 0, sizeof cache);
+		next = 0;
+		if (m && m->pager_alias_size == 2 * PAGER_BANK_SIZE && board.flash && board.flash->read) {
+			pager_alias_bank_t candidate;
+			storage_lock();
+			have_bank = pager_bank_open(board.flash->read, storage_crc32, m->pager_alias_addr, &bank);
+			if (pager_bank_open(board.flash->read, storage_crc32, m->pager_alias_addr + PAGER_BANK_SIZE, &candidate) &&
+			    (!have_bank || candidate.generation > bank.generation)) {
+				bank = candidate;
+				have_bank = true;
+			}
+			storage_unlock();
+		}
+		bank_serial = bank_now;
+		checked = true;
+	}
+	for (unsigned i = 0; i < sizeof cache / sizeof cache[0]; ++i)
+		if (cache[i].used && cache[i].ric == ric) {
+			memcpy(out, cache[i].label, PAGER_ALIAS_LABEL);
+			return out[0] != 0;
+		}
+	out[0] = 0;
+	if (have_bank) {
+		storage_lock();
+		(void)pager_bank_lookup(board.flash->read, &bank, ric, out);
+		storage_unlock();
+	}
+	cache[next].ric = ric;
+	cache[next].used = true;
+	memcpy(cache[next].label, out, strlen(out) + 1);
+	next = (uint8_t)((next + 1u) % (sizeof cache / sizeof cache[0]));
+	return out[0] != 0;
+}
+#endif
+
 void ui_svc_name_get(uint8_t which, char out[17])
 {
 	char other[CODEPLUG_NAME_LEN + 1];
@@ -1906,8 +1955,56 @@ void ui_svc_w2_ts_learned(uint8_t seq, uint16_t ch, uint8_t ts)
 }
 #endif
 
+#if CONFIG_POCSAG || CONFIG_PAGER_TX
+// Open25 (dev59rw): the pager frequencies (CODEPLUG_KEY_O25_PAGER), written by a storage job when the store is free
+static uint8_t pager_rec[4 * UI_PAGER_FREQS], pager_job_rec[4 * UI_PAGER_FREQS];	// not on the UI task's stack
+static bool pager_rec_dirty;
+
+static void pager_write_job(void *ctx)
+{
+	(void)ctx;
+	(void)codeplug_kv_set(CODEPLUG_KEY_O25_PAGER, pager_job_rec, sizeof pager_job_rec);
+}
+
+bool ui_svc_pager_freqs_load(uint32_t f[UI_PAGER_FREQS])
+{
+	static uint8_t rec[4 * UI_PAGER_FREQS];
+	memset(rec, 0, sizeof rec);
+	int len = codeplug_kv_get(CODEPLUG_KEY_O25_PAGER, rec, sizeof rec);
+	for (unsigned i = 0; i < UI_PAGER_FREQS; i++) {
+		const uint8_t *b = &rec[4 * i];
+		f[i] = len >= (int)(4 * i + 4) ?
+			(uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24 : 0;
+	}
+	return len >= 4;
+}
+
+void ui_svc_pager_freqs_save(const uint32_t f[UI_PAGER_FREQS])
+{
+	for (unsigned i = 0; i < UI_PAGER_FREQS; i++) {
+		pager_rec[4 * i] = (uint8_t)f[i];
+		pager_rec[4 * i + 1] = (uint8_t)(f[i] >> 8);
+		pager_rec[4 * i + 2] = (uint8_t)(f[i] >> 16);
+		pager_rec[4 * i + 3] = (uint8_t)(f[i] >> 24);
+	}
+	pager_rec_dirty = true;
+}
+
+static void pager_rec_poll(void)
+{
+	if (pager_rec_dirty && !job_busy()) {
+		memcpy(pager_job_rec, pager_rec, sizeof pager_job_rec);
+		if (codeplug_foreign() || storage_job_post(pager_write_job, NULL))
+			pager_rec_dirty = false;
+	}
+}
+#endif
+
 void ui_svc_keys_poll(void)
 {
+#if CONFIG_POCSAG || CONFIG_PAGER_TX
+	pager_rec_poll();
+#endif
 	if (!key_loaded) {
 		key_load();
 	}

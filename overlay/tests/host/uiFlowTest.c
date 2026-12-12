@@ -59,6 +59,144 @@ typedef struct {
 #define TALK_BACK	"ok 7 3 down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
 static const flow_t flows[] = {
+#if CONFIG_SMARTSCAN
+	// Open25 (dev62rw): OK on a tool starts it; its own menu (long OK, or OK while it runs) has its settings and Exit
+	{ "SmartScan launches from Custom Tools", "", "ok 8 7", "screen=home shows=SmartScan", 3, false },
+	{ "SmartScan settings open from its menu", "ok 8 7", "ok 8 7 2",
+	  "screen=smartscan shows=Hot_timeout shows=5", 4, false },
+	{ "SmartScan opens zone selection", "ok 8 7 ok 8 7 2 ok", "down ok", "screen=smartscan-zones", 2, false },
+	{ "SmartScan menu shows it running", "ok 8 7", "ok 8 7", "screen=tool-menu shows=Show_it shows=Stops_it", 3, false },
+	{ "SmartScan Exit in its menu stops it", "ok 8 7", "ok 8 7 4", "screen=home hides=SmartScan", 4, false },
+	{ "SmartScan disappears from the Home strip when stopped", "ok 8 7", "back",
+	  "screen=home hides=SmartScan", 1, false },
+	{ "SmartScan cycles timeout and interval", "ok 8 7 ok 8 7 2 ok", "down down ok down ok",
+	  "screen=smartscan shows=10 shows=8", 5, false },
+#endif
+#if CONFIG_POCSAG && CONFIG_P25_DISCOVERY
+	{ "P25 Site Finder names Pager RX as receiver owner", "p25 ok 8 1", "ok 3 8 2",
+	  "screen=p25-discovery toast=Receiver_in_use:_Pager_RX", 4, false },
+#endif
+#if CONFIG_ACARS && CONFIG_WATERFALL
+	{ "Waterfall names ACARS RX as receiver owner", "waterfall ok 8 5 ok back 4 down down", "ok",
+	  "screen=waterfall toast=Receiver_in_use:_ACARS_RX", 1, false },
+#endif
+#if CONFIG_ACARS
+	{ "Custom Tools shows ACARS off", "ok 8 5", "back",
+	  "screen=custom-tools focus=ACARS_RX shows=Off", 1, false },
+	{ "Custom Tools shows ACARS on while listening", "ok 8 5", "ok back",
+	  "screen=custom-tools focus=ACARS_RX shows=On", 2, false },
+	{ "ACARS opens on the Australian preset", "", "ok 8 5",
+	  "screen=acars shows=Australia shows=131.550", 3, false },
+	{ "ACARS cycles to the Australian alternate", "ok 8 5", "down ok",
+	  "screen=acars shows=Japan shows=131.450", 2, false },
+	{ "ACARS opens live diagnostics", "ok 8 5 ok acarspage", "down down ok",
+	  "screen=acars-diagnostics shows=Samples shows=784384", 3, false },
+	{ "ACARS reads a message", "ok 8 5 acarspage", "down down down ok",
+	  "screen=acars-message shows=VHTEST shows=SYNTHETIC", 4, false },
+	{ "ACARS shows received messages on Home", "ok 8 5 ok back back back acarspage wait:100", "",
+	  "screen=home shows=ACARS shows=VHTEST", 0, false },
+	{ "ACARS acknowledges a Home message", "ok 8 5 ok back back back acarspage wait:100", "ok expect:screen=acars-message ok",
+	  "screen=home shows=ACARS", 2, false },
+	{ "ACARS opens from Messages with reception off", "acarspage", "ok 2 ok",
+	  "screen=acars-message shows=ACARS shows=SYNTHETIC", 3, false },
+#endif
+#if CONFIG_WATERFALL
+	{ "Waterfall opens from Custom Tools", "waterfall", "ok 8 4",
+	  "screen=waterfall shows=600_kHz", 3, false },
+	{ "Waterfall draws a completed sweep", "waterfall dlvfo:446100000", "ok 8 4 down down ok wait:1700",
+	  "screen=waterfall-plot shows=445.800 shows=446.3875", 6, false },
+	{ "Waterfall pauses and resumes", "waterfall dlvfo:446100000 ok 8 4 down down ok wait:1700",
+	  "ok expect:shows=resume ok", "screen=waterfall-plot shows=pause", 2, false },
+	{ "Waterfall span cycles", "waterfall ok 8 4", "down ok", "screen=waterfall shows=1200_kHz", 2, false },
+	{ "Waterfall edits center frequency", "waterfall ok 8 4", "ok 4 4 5 5 ok",
+	  "screen=waterfall shows=445.500", 6, false },
+#endif
+#if CONFIG_SYSTEM_STATS
+	{ "System Stats opens from Custom Tools", "", "ok 8 6",
+	  "screen=system-stats shows=CPU_load shows=37% shows=RAM_heap_used shows=75% shows=Channel_slots_used shows=25% shows=01:03:04", 3, false },
+	{ "System Stats details show heap and task stack", "ok 8 6", "down down down down down down ok",
+	  "screen=system-details shows=Largest_free_block shows=640 shows=radio", 7, false },
+	{ "System Stats returns to Custom Tools", "ok 8 6", "back", "screen=custom-tools shows=System_Stats", 1, false },
+#endif
+#if CONFIG_PAGER_TX
+	{ "Pager TX opens from Custom Tools", "", "ok 8 3", "screen=pager-tx shows=Recipient_RIC", 3, false },
+	{ "Pager TX opens the RIC editor", "", "ok 8 3 ok", "screen=pager-tx-text", 4, false },
+	{ "Pager TX requires confirmation", "dlvfo:446100000 dlmode:fm ok 8 3 ok 1 2 3 ok down ok 2 ok down down down down",
+	  "ok", "screen=pager-tx-confirm shows=439.9875 shows=1200", 1, false },
+	{ "Pager TX opens confirmation from DMR", "dlvfo:438800000 dlmode:dmr ok 8 3 ok 1 2 3 ok down ok 2 ok down down down down",
+	  "ok", "screen=pager-tx-confirm shows=439.9875", 1, false },
+#if CONFIG_P25
+	{ "Pager TX opens confirmation from P25", "dlvfo:446100000 dlmode:p25 ok 8 3 ok 1 2 3 ok down ok 2 ok down down down down",
+	  "ok", "screen=pager-tx-confirm shows=439.9875", 1, false },
+#endif
+	{ "Pager TX confirmation reflects frequency, baud, and power", "dlvfo:446100000 dlmode:fm ok 8 3 ok 1 2 3 ok down ok 2 ok down",
+	  "ok 4 4 0 1 2 5 ok down ok down ok down ok",
+	  "screen=pager-tx-confirm shows=440.125 shows=2400 shows=250mW", 15, false },
+	{ "Pager TX frequency takes digits on its row", "ok 8 3",
+	  "down down 4 4 0 1 2 5 ok", "screen=pager-tx shows=440.125", 9, false },
+	{ "Pager TX can select 512 baud", "", "ok 8 3 down down down ok ok",
+	  "screen=pager-tx shows=512", 8, false },
+	{ "Pager TX explicitly denies 148.5875 MHz", "ok 8 3 down down ok 1 4 8 5 8 7 5 ok down down down", "ok",
+	  "screen=pager-tx toast=Pager_TX_blocked_on_148.5875_MHz", 1, false },
+#endif
+#if CONFIG_P25_DISCOVERY
+	{ "Standard Tools hide P25 Site Finder", "p25", "ok 6", "screen=tools hides=P25_Site_Finder", 2, false },
+	{ "P25 Site Finder opens from Custom Tools", "p25", "ok 8 2",
+	  "screen=p25-discovery", 3, false },
+	{ "P25 Site Finder displays site details", "p25", "ok 8 2 down down down down down down down down down ok",
+	  "screen=p25-discovery shows=NAC", 13, false },
+#endif
+#if CONFIG_POCSAG
+	{ "Pager opens from Custom Tools", "", "ok 8",
+	  "screen=custom-tools shows=Pager_RX", 2, false },
+	{ "Standard Tools hide Pager", "", "ok 6", "screen=tools hides=Pager", 2, false },
+	{ "Pager launches with fixed shortcut", "", "ok 8 1", "screen=home pager=1", 3, false },
+	{ "Pager long OK opens its menu without starting", "ok 8", "long:ok", "screen=tool-menu pager=0 shows=Start", 1, false },
+	{ "Pager holds ten and scrolls to the last", "ok 8 1 "
+	  "pagerpage:ONE pagerpage:TWO pagerpage:THREE pagerpage:FOUR pagerpage:FIVE "
+	  "pagerpage:SIX pagerpage:SEVEN pagerpage:EIGHT pagerpage:NINE pagerpage:TEN",
+	  "down down down down down down down down down ok expect:screen=pager-message expect:shows=ONE ok down ok",
+	  "screen=home pager=1 pagerunread=0", 13, false },
+	{ "Pager overflow retains newest ten", "ok 8 1 "
+	  "pagerpage:ONE pagerpage:TWO pagerpage:THREE pagerpage:FOUR pagerpage:FIVE "
+	  "pagerpage:SIX pagerpage:SEVEN pagerpage:EIGHT pagerpage:NINE pagerpage:TEN pagerpage:ELEVEN",
+	  "ok", "screen=pager-message shows=ELEVEN pagercount=10 pagerunread=10", 1, false },
+	{ "Pager displays leading RIC zeros", "ok 8 1 pagerpagezero:TEST_MESSAGE",
+	  "ok", "screen=pager-message shows=RIC_0123456", 1, false },
+	{ "Pager known alias keeps numeric RIC in full view", "ok 8 1 pageralias pagerpage:TEST_MESSAGE",
+	  "ok", "screen=pager-message shows=RIC_1234567 shows=Test_Agency", 1, false },
+	{ "Pager arrivals stay on Home", "ok 8 1",
+	  "pagerpage:FIRST pagerpage:SECOND", "screen=home pager=1 pagerunread=2", 0, false },
+	{ "Pager opens and acknowledges selected message", "ok 8 1 pagerpage:FIRST pagerpage:SECOND",
+	  "ok expect:screen=pager-message expect:shows=SECOND ok", "screen=home pager=1 pagerunread=1", 2, false },
+	{ "Pager acknowledges all", "ok 8 1 pagerpage:FIRST pagerpage:SECOND",
+	  "down down ok", "screen=home pager=1 pagerunread=0", 3, false },
+	{ "Pager cancel delete all retains messages", "ok 8 1 pagerpage:FIRST pagerpage:SECOND",
+	  "down down down ok expect:screen=pager-delete ok", "screen=home pager=1 pagercount=2 pagerunread=2", 5, false },
+	{ "Pager delete all clears read and unread and receives again", "ok 8 1 pagerpage:FIRST pagerpage:SECOND ok ok",
+	  "down down down ok expect:screen=pager-delete down ok expect:pagercount=0 pagerpage:THIRD",
+	  "screen=home pager=1 pagercount=1 pagerunread=1", 6, false },
+	{ "Pager continues across Home and Messages", "ok 8 1 pagerpage:TEST_MESSAGE",
+	  "back ok 3 2 ok", "screen=pager-message pager=1 pagerunread=1", 5, false },
+	// Open25 (dev58rw): Back on Menu leaves the pager Home; Back on another row only returns to Menu
+	{ "Pager Back on Menu switches the receiver off", "ok 8 1",
+	  "back", "screen=home pager=0 toast=Receiver_off,_channel_back", 1, false },
+	{ "Pager Back on a message row returns to Menu first", "ok 8 1 pagerpage:FIRST",
+	  "down back", "screen=home pager=1", 2, false },
+	// Open25 (dev60rw): the POCSAG range scan's rows
+	{ "Pager range scan starts from its row", "ok 8 1 ok 2",
+	  "down down down ok", "screen=pager pagerscan=1 pager=1", 4, false },
+	{ "Pager range scan stops from its row, Pager RX stays on", "ok 8 1 ok 2 down down down ok",
+	  "ok", "screen=pager pagerscan=0 pager=1", 1, false },
+	{ "Pager scan limits take digits", "ok 8 1 ok 2",
+	  "down down down down 1 4 8 1 2 5 ok down 1 4 9 5 ok", "screen=pager shows=148.125 shows=149.5", 17, false },
+	{ "Pager frequency takes digits on its row", "ok 8 1 ok 2",
+	  "down 4 4 0 1 2 5 ok", "screen=pager shows=440.125", 8, false },
+	{ "Pager Exit in its menu switches it off", "ok 8 1",
+	  "ok 4", "screen=home pager=0 toast=Receiver_off,_channel_back", 2, false },
+	{ "Pager settings Run row switches it off", "ok 8 1 ok 2",
+	  "ok", "screen=pager pager=0", 1, false },
+#endif
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
 	  "screen=satellite-passes shows=No_TLEs:_load_from_site", 4, false },
@@ -346,7 +484,10 @@ static const flow_t flows[] = {
 	{ "11 dual watch, two receivers: talk on B", "receivers:2 quick 7 ctx 3 5 ok rxb:9997777,3100,g wait:300 rxbend",
 	  "ctx 1", "dual=1 sel=B last=B uipos=5", 2, false },
 	{ "11 dual watch: long SK2", "quick 7 ctx 3 5 ok back back", "long:user2", "dual=1 sel=A bpos=5", 1, false },
-	{ "11 dual watch: Tools > Scan, a zone scan instead", "quick 7 ctx 3 5 ok", "ok 6 1", "dual=0 scanning=1", 3, false },
+	{ "11 dual watch: Tools > Scan, a zone scan instead", "quick 7 ctx 3 5 ok", "ok 6 1", "dual=0 scanning=1 pos=3", 3, false },
+	{ "11 dual watch: Scan key scans A, not selected B", "quick 7 ctx 3 5 ok ctx 1", "scankey", "dual=0 scanning=1 zone=0 pos=3", 1,
+	  false },
+	{ "11 dual watch: Scan key leaves B's zone", "quick 7 ctx 1 zone+", "scankey", "dual=0 scanning=1 zone=0 pos=3", 1, false },
 	{ "11 dual watch: the last B after power off", "quick 7 ctx 3 5 ok back back reboot", "quick 7", "dual=1 sel=A bpos=5",
 	  2, false },
 	// Each pane names its own mode (the strip names the selected one's), every mode the build runs: a VFO pane says
@@ -1490,7 +1631,11 @@ static const flow_t flows_k[] = {
 	  "talk=3100 pos=4 screen=home", 1, false },
 	{ "N encoder: down a list", "ok", "enc+ enc+", "focus=Recent", 2, false },
 	{ "N encoder: back up a list", "ok enc+ enc+", "enc-", "focus=Messages", 1, false },
+#if CONFIG_POCSAG
+	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Custom_Tools", 1, false },
+#else
 	{ "N encoder: wraps up to the last row", "ok", "enc-", "focus=Settings", 1, false },
+#endif
 	{ "N encoder: a number goes up", "ok 7 2 ok", "enc+", "focus=Brightness", 1, false },
 	{ "P auto power off warns", "ok 7 7 down ok long:back", "wait:1741000", "banner=Switching_off poweroff=0", 0,
 	  false },
@@ -1522,6 +1667,13 @@ static const flow_t flows_f[] = {
 	  "writes=1 toast=Saved_channel_3", 1, true },
 #endif
 	// No programmable keys: the Keys group ends at its three general rows (ui.md 3.1)
+#if CONFIG_POCSAG && CONFIG_P25_TRUNK
+	// Down Under's Custom Tools row is last on the hub (one more Up to Settings); Open25's P25 trunking group as below
+	{ "F no key rows without keys", "ok up up ok up up up up up up up ok", "down down down", "focus=Long hides=Key_1", 3,
+	  false },
+#elif CONFIG_POCSAG
+	{ "F no key rows without keys", "ok up up ok up up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+#else
 #if CONFIG_P25_TRUNK
 	// Open25 (dev22): Settings > P25 trunking sits between My radio and the last two groups: one more Up to Keys than
 	// W2WFP's settings groups alone need
@@ -1529,6 +1681,7 @@ static const flow_t flows_f[] = {
 	  false },
 #else
 	{ "F no key rows without keys", "ok up ok up up up up up up ok", "down down down", "focus=Long hides=Key_1", 3, false },
+#endif
 #endif
 #if CONFIG_ZONE_EDIT
 	// No CONTEXT: long OK opens a zone's list in Zones and Channel actions in the list (information-architecture 7.5)

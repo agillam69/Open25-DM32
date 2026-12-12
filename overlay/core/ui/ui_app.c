@@ -148,7 +148,7 @@ static void update_focus_target(void)
 		ui_svc_focus_target(0, false);
 }
 
-#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE
+#if CONFIG_BACKLIGHT_TEST || CONFIG_SATELLITE_TLE || CONFIG_POCSAG || CONFIG_P25_DISCOVERY || CONFIG_WATERFALL
 // Screens from the top down to stack level `from` leave the stack: each runs its leave hook (the backlight tests give
 // the light back)
 static void left(uint8_t from)
@@ -1135,10 +1135,6 @@ void ui_app_scan_view(radio_view_t *v)
 
 void ui_scan_toggle(void)
 {
-#if CONFIG_DUAL_WATCH
-	if (ui_st.dual.on)	// dual watch is a kind of scan to the radio: a zone scan takes its place
-		ui_dual_stop();
-#endif
 	bool on = !ui_st.scanning;
 	if (!ui_svc_scan(on)) {
 		ui_toast(TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build"));
@@ -1151,8 +1147,16 @@ void ui_scan_toggle(void)
 	}
 	// W2WFP (w2wfp.md 19): what is scanned, by name: the zone's scan list, else the zone
 	static char text[24 + CODEPLUG_NAME_LEN];
+#if CONFIG_DUAL_WATCH
+	uint8_t list = scan_zone_only || ui_st.dual.on ? 0 : ui_svc_zone_scan_list(view->zone_index);
+#else
 	uint8_t list = scan_zone_only ? 0 : ui_svc_zone_scan_list(view->zone_index);
+#endif
 	const char *name = list != 0 ? ui_svc_scan_list_name(list) : view->zone_name;
+#if CONFIG_DUAL_WATCH
+	if (ui_st.dual.on)
+		name = "";
+#endif
 	if (name[0] == '\0') {
 		ui_toast(TR(SCAN_TOAST_SCANNING_ZONE, "Scanning this zone"));
 		return;
@@ -1227,6 +1231,54 @@ static bool talk_step(int dir)
 
 bool ui_home_key(const input_event_t *ev)
 {
+#if CONFIG_POCSAG || CONFIG_ACARS
+	if (ui_st.inbox_active) {
+		if (is_nav(ev)) {
+			int focus = ui_st.inbox_focus - focus_dir(ev);
+			int last = ui_st.inbox_count + 2;
+			ui_st.inbox_focus = (uint8_t)(focus < 0 ? 0 : focus > last ? last : focus);
+			return true;
+		}
+		if (ev->gesture == GESTURE_PRESS) {
+			if (ev->action == ACT_SELECT) {
+				unsigned row = ui_st.inbox_focus;
+				if (!row) {
+#if CONFIG_POCSAG
+					if (!ui_st.inbox_acars) ui_tool_menu_pager();	// dev62rw: Pager RX's own menu
+					else
+#endif
+					ui_push(SCR_HUB, 0);
+				}
+				else if (row == ui_st.inbox_count + 1u) ui_inbox_ack(0, ui_st.inbox_acars);
+				else if (row > ui_st.inbox_count) {
+					if (ui_st.inbox_count) ui_push(SCR_PAGER_DELETE, ui_st.inbox_acars);
+				}
+				else {
+					ui_inbox_open(row - 1, ui_st.inbox_acars);
+				}
+			} else if (ev->action == ACT_BACK) {
+				// Open25 (dev58rw): Back first returns to Menu; Back on Menu leaves the inbox, switching the
+				// receiver off so the selected channel comes back (before, only Custom Tools could)
+				if (ui_st.inbox_focus) {
+					ui_st.inbox_focus = 0;
+				} else {
+#if CONFIG_ACARS
+					if (ui_st.inbox_acars)
+						radio_req_acars(0);
+#endif
+#if CONFIG_POCSAG
+					if (!ui_st.inbox_acars)
+						radio_req_pager(0, ui_st.inbox_baud);
+#endif
+					ui_toast(TR(PAGER_TOAST_OFF, "Receiver off, channel back"));
+				}
+			} else if (ev->action == ACT_QUICK) {
+				ui_push(SCR_QUICK, 0);
+			}
+		}
+		return true;
+	}
+#endif
 #if CONFIG_DUAL_WATCH
 	if (ui_dual_home_key(ev))
 		return true;
@@ -2012,6 +2064,15 @@ static bool roams_known;
 
 void ui_app_init(void)
 {
+#if CONFIG_SMARTSCAN
+	ui_smartscan_reset();
+#endif
+#if CONFIG_ACARS
+	ui_acars_reset();
+#endif
+#if CONFIG_PAGER_TX
+	ui_pager_tx_reset();
+#endif
 #if CONFIG_DMR_ROAMING
 	roams_known = false;
 #endif
@@ -2780,6 +2841,61 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 	aprs_view_t aprs_view;
 	if (ui_svc_aprs_view(&aprs_view))
 		unread += aprs_view.unread;
+#if CONFIG_POCSAG || CONFIG_ACARS
+	bool active = false, acars = false;
+	uint32_t hz = 0, baud = 0;
+	uint16_t last_id = 0;
+	uint8_t count = 0, new_count = 0;
+#if CONFIG_POCSAG
+	pager_status_t pager;
+	radio_pager_status(&pager);
+	active = pager.active;
+	hz = pager.hz;
+	baud = pager.baud;
+	last_id = pager.last_id;
+	count = pager.count;
+	new_count = pager.unread;
+	unread += pager.unread;
+#endif
+#if CONFIG_ACARS
+	unread += view->acars_unread;
+	if (view->acars_state == ACARS_LISTENING) {
+		active = acars = true;
+		hz = view->acars_hz;
+		baud = 2400;
+		last_id = view->acars_last_id;
+		count = view->acars_count;
+		new_count = view->acars_unread;
+	}
+#endif
+	if (ui_st.inbox_active != active || ui_st.inbox_acars != acars ||
+	    ui_st.inbox_hz != hz || ui_st.inbox_baud != baud) {
+		if (ui_st.inbox_acars != acars || !ui_st.inbox_active)
+			ui_st.inbox_focus = 0;
+		ui_st.inbox_active = active;
+		ui_st.inbox_acars = acars;
+		ui_st.inbox_hz = hz;
+		ui_st.inbox_baud = baud;
+		dirty = true;
+	}
+	// New messages wake the display without replacing an open message or menu.
+	if (last_id != ui_st.inbox_seen_id) {
+		wake_req = true;
+		ui_st.inbox_seen_id = last_id;
+		if (sp == 0 && !ui_st.inbox_count && count)
+			ui_st.inbox_focus = 1;
+		dirty = true;
+	}
+	if (ui_st.inbox_count != count || ui_st.inbox_unread != new_count) {
+		if (ui_st.inbox_focus > ui_st.inbox_count && ui_st.inbox_count && count)
+			ui_st.inbox_focus = (uint8_t)(ui_st.inbox_focus - ui_st.inbox_count + count);
+		ui_st.inbox_count = count;
+		ui_st.inbox_unread = new_count;
+		dirty = true;
+	}
+	if (!active) ui_st.inbox_focus = 0;
+	if (ui_st.inbox_focus > count + 2) ui_st.inbox_focus = count + 2;
+#endif
 	if (unread != ui_st.unread) {
 		ui_st.unread = unread;
 		dirty = true;

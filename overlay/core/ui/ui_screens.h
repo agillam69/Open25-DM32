@@ -139,6 +139,12 @@ typedef struct {
 #endif
 	uint16_t auto_off_min;	// switch off after this long without use, 0 = never (Settings > Power saving)
 	uint16_t unread;	// unread messages
+#if CONFIG_POCSAG || CONFIG_ACARS
+	bool inbox_active, inbox_acars;
+	uint16_t inbox_seen_id;
+	uint8_t inbox_count, inbox_unread, inbox_focus;
+	uint32_t inbox_hz, inbox_baud;
+#endif
 	const char *home_hint;	// the hint for Home's idle state, built from the board's keys ("OK Menu *Quick #Joe")
 	ui_banner_t banner;
 #if CONFIG_DUAL_WATCH
@@ -254,12 +260,22 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l
 // A page of text (About, a message) in the smallest font, word-wrapped, never shortened: lines from *first on (clamped
 // so the last page is full). labels: a line's "Label:" is dim (not in a message, whose sender wrote the colons). The
 // status strip only while the radio isn't idle. Returns the largest *first (0: all fits)
+#if CONFIG_ACARS
+int ui_draw_acars_detail(const radio_view_t *v, const ui_state_t *s, const acars_message_t *m, uint16_t *first);
+#endif
+#if CONFIG_POCSAG
+int ui_draw_pager_detail(const radio_view_t *v, const ui_state_t *s, const pager_message_t *m, uint16_t *first);
+#endif
 int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
 	uint16_t *first, bool labels);
 // Rows that fit below the title (and header) on this display, for paging
 int ui_list_rows(const ui_list_t *l);
 // The list's body fits above its rows as ui_draw_list draws it, without being shortened
 bool ui_list_body_fits(const ui_state_t *s, const ui_list_t *l);
+
+#ifndef RFOUNDRY_GIT_SPLASH
+#define RFOUNDRY_GIT_SPLASH RFOUNDRY_GIT
+#endif
 
 // The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
 void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);

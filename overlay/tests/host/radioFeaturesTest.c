@@ -510,7 +510,7 @@ static radio_sm_t sm;
 
 static void req2(uint8_t type, int32_t arg, uint32_t arg2)
 {
-	radio_req_t r = { type, arg, arg2 };
+	radio_req_t r = { .type = type, .arg = arg, .arg2 = arg2 };
 	radio_sm_request(&sm, &r, now);
 }
 static void req(uint8_t type, int32_t arg) { req2(type, arg, 0); }
@@ -929,6 +929,8 @@ static void test_beep_module(void)
 	beep_reset_stats();
 	const beep_seg_t *segs;
 	CHECK(beep_pattern(BEEP_KEY, &segs) == 1 && segs[0].hz == 1000 && segs[0].ms == 25);
+	CHECK(beep_pattern(BEEP_MESSAGE, &segs) == 5 && segs[0].hz == 1000 && segs[2].hz == 1300 &&
+	      segs[4].hz == 1700 && segs[0].ms + segs[1].ms + segs[2].ms + segs[3].ms + segs[4].ms == 270);
 	CHECK(beep_pattern(BEEP_NONE, &segs) == 0 && beep_pattern(BEEP_COUNT, &segs) == 0);
 	for (int b = BEEP_KEY; b < BEEP_COUNT; b++) {
 		uint8_t n = beep_pattern((beep_t)b, &segs);
@@ -2046,9 +2048,11 @@ static void test_scan_dmr_mid_call(void)
 	CHECK(sm.scan.steps - steps >= 9);
 	req(RREQ_SCAN, RSCAN_STOP);
 
-	// A call to a talkgroup we don't listen to: no hold, and the scan goes on soon after it is known
+	// A call to a talkgroup we don't listen to: no hold, and the scan goes on soon after it is known. It still
+	// counts in the scan activity log (skipped calls are how a busy system's traffic is tracked)
 	start();
 	all_dmr();
+	scan_activity_clear();
 	signal_on(0, 438500000, 30, no_tone);
 	hw.sig[0].tdma = true;
 	air.on = true;
@@ -2067,6 +2071,9 @@ static void test_scan_dmr_mid_call(void)
 		max5 = on5 > max5 ? on5 : max5;
 	}
 	CHECK(!held && max5 > 0 && max5 <= 1300);
+	uint8_t act_n = 0;
+	const scan_act_t_entry *act = scan_activity(&act_n);
+	CHECK(act_n != 0 && act[0].ch == 6 && act[0].hits != 0);
 	req(RREQ_SCAN, RSCAN_STOP);
 	hw.sig[0].hz = 0;
 }
@@ -2792,6 +2799,13 @@ static void test_dual_requests(void)
 	CHECK(wait_on(home, 1500));
 	req(RREQ_SCAN, RSCAN_STOP);
 	CHECK(sm.view.scan == SCAN_OFF && on_ref(far) && sm.view.dual_stops == (uint8_t)(stops + 1u));
+	// A scan toggle replaces the watch with a scan of A's zone, even with B selected
+	stops = sm.view.dual_stops;
+	dual(home, far, 1);
+	CHECK(wait_on(home, 1500));
+	req(RREQ_SCAN, RSCAN_TOGGLE);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.zone_index == 0 && sm.view.dual_stops == (uint8_t)(stops + 1u));
+	req(RREQ_SCAN, RSCAN_STOP);
 	// ... the UI's own stop (RREQ_DUAL) and a channel change don't count
 	dual(home, far, 0);
 	dual_stop();

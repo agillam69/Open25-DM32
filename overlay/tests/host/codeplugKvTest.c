@@ -529,7 +529,9 @@ static void test_serial_commit(void)
 	memcpy(file, &sim_flash_data[AREA], sizeof(file));
 	CHECK(codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, 2));
 	w = sector_writes();
+	serial = codeplug_kv_serial();
 	CHECK(codeplug_kv_commit(AREA, file) && sector_writes() == w + 1);
+	CHECK(codeplug_kv_serial() != serial);	// a raw write of the area moves the serial too
 	CHECK(codeplug_kv_get_id(CODEPLUG_KEY_ARS_SERVER, &id) && id == 1);
 	memset(file, 0x12, sizeof(file));
 	CHECK(codeplug_kv_commit(AREA + STORAGE_SECTOR, file) && sector_writes() == w + 2);
@@ -695,6 +697,38 @@ static void test_get_at(void)
 	CHECK(codeplug_kv_get_at(0x8013, 0, v, 1) == -1);
 }
 
+// The hot-key presence index: absent tags and W2WFP keys don't walk the settings sectors again for every lookup;
+// a write or remove rebuilds it, and present keys still read their values
+static void test_hot_index(void)
+{
+	fresh();
+	uint8_t d[64], v[4];
+	uint16_t n = 0;
+	n += entry(&d[n], CODEPLUG_KEY_CH_TAG, "tag", 3);
+	n += entry(&d[n], 0x7000, "x", 1);
+	raw_area(d, n, CODEPLUG_KV_VERSION, CODEPLUG_KV_HDR, false);
+	static uint8_t file[STORAGE_SECTOR];
+	memcpy(file, &sim_flash_data[AREA], sizeof(file));
+	fresh();
+	CHECK(codeplug_kv_commit(AREA, file));	// a raw write: the serial moves, so the index can't be the last test's
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_CH_TAG, v, sizeof(v)) == 3);
+	CHECK(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_CH_TAG + 1u), v, sizeof(v)) == -1);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_W2_TS_AUTO, v, sizeof(v)) == -1);
+	uint32_t at = sim_flash_reads();
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_W2_TS_AUTO, v, sizeof(v)) == -1);
+	CHECK(sim_flash_reads() == at);	// the indexed absence is in RAM now
+	at = sim_flash_reads();
+	CHECK(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_CH_TAG + 1u), v, sizeof(v)) == -1);
+	at = sim_flash_reads();
+	CHECK(codeplug_kv_get((uint16_t)(CODEPLUG_KEY_CH_TAG + 1u), v, sizeof(v)) == -1);
+	CHECK(sim_flash_reads() == at);
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_CH_TAG, v, sizeof(v)) == 3 && memcmp(v, "tag", 3) == 0);
+	CHECK(codeplug_kv_set(CODEPLUG_KEY_W2_TS_AUTO, (const uint8_t[]){ 0x55 }, 1));
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_W2_TS_AUTO, v, sizeof(v)) == 1 && v[0] == 0x55);
+	CHECK(codeplug_kv_remove(CODEPLUG_KEY_W2_TS_AUTO));
+	CHECK(codeplug_kv_get(CODEPLUG_KEY_W2_TS_AUTO, v, sizeof(v)) == -1);
+}
+
 int main(void)
 {
 	test_blank();
@@ -708,6 +742,7 @@ int main(void)
 	test_remove();
 	test_walk();
 	test_get_at();
+	test_hot_index();
 	test_keep();
 	test_scalar();
 	test_head();

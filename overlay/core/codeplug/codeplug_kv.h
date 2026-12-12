@@ -80,6 +80,10 @@
 #define CODEPLUG_KEY_O25_JUMPS	0x8100u
 // Open25 (dev47rw): the boot picture: 1, width, height, 3 x RGB565 LE, then rows of color << 6 | (run - 1)
 #define CODEPLUG_KEY_O25_BOOT	0x8101u
+// Open25 (dev59rw): the pager frequencies the user typed, a record of u32 LE: Pager RX Hz, RX baud, Pager TX Hz, TX baud
+// (dev60rw appends the POCSAG range scan's first and last Hz)
+// (0: the build's default for that one)
+#define CODEPLUG_KEY_O25_PAGER	0x8102u
 #define CODEPLUG_KEY_W2_SPLASH	0x8005u	// enum: the start screen, 0 W2WFP RadioWorks (RadioFoundry's on a build without the logo), 1 the owner's (the boot text large, no logo), 2 RadioFoundry
 #define CODEPLUG_KEY_W2_AUTO_LOCK	0x8003u	// uint: lock the keys after this many s without a key press, 0 = never (max 3600)
 #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end

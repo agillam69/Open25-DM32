@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev53",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev64",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -32,7 +32,7 @@
   },
   "overlay": {
     "boards/dm32/board.c": {
-      "sha256": "537c9489f13d248523ff4d44f313ed6f06b5976c8adffffa9e9ee3ff649e7a96",
+      "sha256": "7da1f141e28f68372bfc256de13809a8044189195b2414238903ebd32d0cfd16",
       "mode": "100644"
     },
     "boards/dm32/classic.toml": {
@@ -44,11 +44,19 @@
       "mode": "100644"
     },
     "config/features.mk": {
-      "sha256": "7a29a718a9734ca40e1c27358f68ee6658d1381babc892181e2ff1a3357574b0",
+      "sha256": "8f239a2708e17af8c4d0d94e63cf829cbc654ddb62556c971ff9935c4e415e6b",
       "mode": "100644"
     },
     "config/variants/classic.mk": {
       "sha256": "4a17627b5b8ee65e4b5f039db29e8ef2163d1cb8bdf62c9406f3ef86f7977a29",
+      "mode": "100644"
+    },
+    "core/acars/acars.c": {
+      "sha256": "19e37e0eae58d8458617cf664f36f689e0113db795f1c9d8e0e5deaab15091c9",
+      "mode": "100644"
+    },
+    "core/acars/acars.h": {
+      "sha256": "625fb7a99ba8157b37a1bd158b38538eded891227b240ed5f98960a378486a5b",
       "mode": "100644"
     },
     "core/air/air_session.c": {
@@ -59,20 +67,44 @@
       "sha256": "46adb619c8cb9925bdcff7cffe12a31d8551863dfff3af48ca7700b3d2da572c",
       "mode": "100644"
     },
+    "core/app/system_stats.c": {
+      "sha256": "4ce3aaaeeaeb3956397c969e055ebc4ad46b82467968412196d6739e3977e20f",
+      "mode": "100644"
+    },
+    "core/app/system_stats.h": {
+      "sha256": "5390b9519f68a122ca5ae229245c4ec3beb240db87c443d924240ad95ac7a1bf",
+      "mode": "100644"
+    },
     "core/codeplug/codeplug.c": {
       "sha256": "7e402b618d71fdcca0fc2470a945e8fbafb7ccd1b014c635dbc9cc5c9f392a70",
       "mode": "100644"
     },
     "core/codeplug/codeplug_kv.c": {
-      "sha256": "fa2006ff1cf5433010c87e2cc464fd77d2cbfd5ec9e7dad463e5ed75fed78475",
+      "sha256": "cd117172b7c1fe315aa95824414ba21ead0133fa89e84e2ee39ce9e4a8773f90",
       "mode": "100644"
     },
     "core/codeplug/codeplug_kv.h": {
-      "sha256": "d12847bda27c6767bb9fef8a148c0ada8b6abb2f4e4371b7bb962868b2a63f8e",
+      "sha256": "26a9eaf38eafb621e1dd0350afa0fb170df7788f9e2eb6066c02c66bf105ff70",
+      "mode": "100644"
+    },
+    "core/codeplug/codeplug_tag.c": {
+      "sha256": "d5903b43216aeec725e3628916f0b48651d8d64c2231dbe6bdc3c9858e68e66d",
+      "mode": "100644"
+    },
+    "core/codeplug/dmr_iddb.c": {
+      "sha256": "c1067633f7564f8bc4395b3e540dd678ca165ff960d8685e6ef63be96d5551ac",
+      "mode": "100644"
+    },
+    "core/codeplug/dmr_iddb.h": {
+      "sha256": "1eafc64c8c9035daf57d38e9ec44501c609329cf8c14c4c3141d132c6e3ae7f3",
       "mode": "100644"
     },
     "core/config.h": {
-      "sha256": "ea388ed3476aa7136698beb708d7a70a3b31825175cb2ec44ead74bb45031f07",
+      "sha256": "146ea6dccee36a7634dd980720bedb8dca6b553b6d056562100d1759c44d958f",
+      "mode": "100644"
+    },
+    "core/cps/cps_fast.c": {
+      "sha256": "f3b7c8ca59d9f09aea2e1c754e77f73e5ca8dfbb7774861dbf9100c221533493",
       "mode": "100644"
     },
     "core/cps/cps_openfw.c": {
@@ -80,11 +112,11 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink.c": {
-      "sha256": "90d13f2bbb686ad9384447b7b266f3504ef4f9f74d6959a11a7c8707f656d7a4",
+      "sha256": "afdc48831f7c254e1f6a98cd512c0484e3b7356c5033819f6c38db5b03c8b3ea",
       "mode": "100644"
     },
     "core/debuglink/debuglink.h": {
-      "sha256": "2508ec697de08894eab8feacc822f213578be27b1865234685f82673981d794a",
+      "sha256": "4cc114fbefdcc70591888b72a4a3fbfee6b19a8f46cc41a0b81224837575e8d4",
       "mode": "100644"
     },
     "core/debuglink/debuglink_chipreg.c": {
@@ -96,7 +128,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view.c": {
-      "sha256": "8cf871de6330d3b2d5f414e8ed3e9467eb730c1c774b8816209b24ce1d023f81",
+      "sha256": "a4b00e6515d55dde9d5df792a23e1652607cfdcb584713cc02acc83770cb5e92",
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_p25.c": {
@@ -104,7 +136,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_radio.c": {
-      "sha256": "8c5c9d9be1f1b2d67e5ec64e3d87272e9abf24cf489c61091b59ad851bbc1d83",
+      "sha256": "557747ead8d17b90a55387739c56ff4473e91d213cfc8a6dd56069b45af0870a",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
@@ -153,6 +185,10 @@
     },
     "core/fec/rs63.h": {
       "sha256": "7ead74155f10e93afdb051f2baabe017cd5c79bee8658cc0d2b67c38aadba8b7",
+      "mode": "100644"
+    },
+    "core/hostlink/build_info.c": {
+      "sha256": "05c1c599b7b6b65e697f1e3deae377ead9463f06109855e0b621af5d11318dbc",
       "mode": "100644"
     },
     "core/hostlink/build_info.h": {
@@ -223,6 +259,14 @@
       "sha256": "025da60652374bde58ba935aad2e4a33bc23c3774eb16b21d1bf7fb133d203b7",
       "mode": "100644"
     },
+    "core/p25/p25_discovery.c": {
+      "sha256": "848565f1d4add9ad3186ba7a75ec24152152622366c06401a97b3704a8c4f4da",
+      "mode": "100644"
+    },
+    "core/p25/p25_discovery.h": {
+      "sha256": "195278135aa8254c5d99925118e0d423d10e0f27e27ade421583636dcfc1a269",
+      "mode": "100644"
+    },
     "core/p25/p25_engine.c": {
       "sha256": "01dd04a9f56773c0aa42fea1f3b7e684b5e9aa8d6cbe34d2a0590f655f020bac",
       "mode": "100644"
@@ -252,11 +296,11 @@
       "mode": "100644"
     },
     "core/p25/p25_tsbk.c": {
-      "sha256": "d3b1f14cd1c985c504ea5c158d12445c9b4c3c8c6409d3787069466ea206a48f",
+      "sha256": "2d574148003f2f4249f49fda31a6f14549e0d0d53785755bd01ee64a6e726f52",
       "mode": "100644"
     },
     "core/p25/p25_tsbk.h": {
-      "sha256": "5ba283cc7435115c25edeff7597549cdc40cb292f1797b8ef863239cb45e6be5",
+      "sha256": "3a2a9c5c27744084f215734cc3030d9a688ab0b201f6401258e9bae3aceef3be",
       "mode": "100644"
     },
     "core/p25/p25_unit.c": {
@@ -295,6 +339,30 @@
       "sha256": "7c879b208d4d9360198c10c3be54b1c1ae1b0bfe7982cb97bd05e0a9a7b91519",
       "mode": "100644"
     },
+    "core/pocsag/pager.c": {
+      "sha256": "5d95ef24fc29596070e4d3a6f2c31e111602888686a7fa32f338a2cfd21c1a0a",
+      "mode": "100644"
+    },
+    "core/pocsag/pager.h": {
+      "sha256": "6ef53cf786b2054de24ab4cfcc7609c1ac6c1964c81facb65d1eb3053ab83641",
+      "mode": "100644"
+    },
+    "core/pocsag/pager_alias.h": {
+      "sha256": "53a598a6c8f546fb94a7b90d4d83b6445c26f8c1b481a3111a9601e07786901f",
+      "mode": "100644"
+    },
+    "core/pocsag/pager_alias_bank.h": {
+      "sha256": "5cef25bc1ff67768e00c13be25d7452af7115faf9d387dc2f43420631f2af956",
+      "mode": "100644"
+    },
+    "core/pocsag/pocsag.c": {
+      "sha256": "e3153451b80d2c7261204319af81571982a17ba5bd0edf748ba98c886ee638d9",
+      "mode": "100644"
+    },
+    "core/pocsag/pocsag.h": {
+      "sha256": "e7154538cd4896d9c959acfba6e60cb216c797075a632da5bcb6f72691b5f809",
+      "mode": "100644"
+    },
     "core/radio/beep.c": {
       "sha256": "cb2cdb91c9b006bc02720f7c64048df74501350bfa96052225b9b5bbe60f6e98",
       "mode": "100644"
@@ -311,6 +379,10 @@
       "sha256": "9748fbe5aeb5398e8d8c37729d7bf79566175d8143232f80d74d47ca3751189f",
       "mode": "100644"
     },
+    "core/radio/radio.h": {
+      "sha256": "a4c8a2e0b5582e40d29c6e65a56157f06928f8832c6643b05236b1ecaa8070ce",
+      "mode": "100644"
+    },
     "core/radio/radio_p25.c": {
       "sha256": "3f12b755bcef62136c9bed5bdf9e6f6f0b6529712120429791aa14ba9cd55d3f",
       "mode": "100644"
@@ -320,11 +392,19 @@
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "b08f063170c5175cea6903863bc276d98d5088a376c0d6e9e915bbd6191a3f9b",
+      "sha256": "93fd1e72d4014a4d28d525bf7dbd6551ec42f6f35d1a778772bf89a181e8cd78",
+      "mode": "100644"
+    },
+    "core/radio/radio_sm.h": {
+      "sha256": "bdffd3caf70ce615dc764cb7da862a0ec97e9a5eaa41057f1d5f238c7f2e2503",
       "mode": "100644"
     },
     "core/radio/radio_tap_diag.h": {
       "sha256": "3a5d139fd67538562b3e19d6c0ffb3d7482c0317b317315a44b5c57e4c7689e1",
+      "mode": "100644"
+    },
+    "core/radio/radio_task.c": {
+      "sha256": "6723f6568c5c42cc5a624fa3e156ea99ac2db3e22989ed511982a86ceef774f8",
       "mode": "100644"
     },
     "core/radio/radio_trunk.h": {
@@ -336,15 +416,27 @@
       "mode": "100644"
     },
     "core/radio/scan.h": {
-      "sha256": "7ce8cf1d25449c8c0e4e13d17da21f46c61b8e84ac1d3255578e3b5151bc24fe",
+      "sha256": "5d0018ba63716e3d31638c9c3789276511078634e422188a3fbfc8cffe17f52c",
       "mode": "100644"
     },
     "core/settings/settings.h": {
       "sha256": "3f4e1f7787d4cffe06f1d6fe8d02b59d65c6c20775713f26f643540fd9e493bd",
       "mode": "100644"
     },
+    "core/storage/storage.c": {
+      "sha256": "3cb98faa4d715136b73714ebcf22d4bf024417d1fb729e6838d3c9fa9732a0bc",
+      "mode": "100644"
+    },
+    "core/storage/storage.h": {
+      "sha256": "93801dab223836783dda6251393e4c117c1f1577c5f7e43af1a2b67a63cc0f97",
+      "mode": "100644"
+    },
     "core/ui/gfx.c": {
-      "sha256": "739ea15b817bff9910b10aa36d38c348c5ad5acd73146bfa9422be0618a10451",
+      "sha256": "048d148b820378367ba4208fc3c564a964bb44e6bbcaa2a78e09bcb0aa20e2a7",
+      "mode": "100644"
+    },
+    "core/ui/gfx.h": {
+      "sha256": "c15188e3ca2dfe0466ec8db3f33de7ec347b2ea200fe7751208e5784aa18cd1c",
       "mode": "100644"
     },
     "core/ui/lang/es.po": {
@@ -364,27 +456,31 @@
       "mode": "100644"
     },
     "core/ui/ui.c": {
-      "sha256": "56c95d45b0cf7574b12879d756cb249e9c5140ba81800b574b2e196bd43f8093",
+      "sha256": "268d0e48691b8688814b54a0dac4c8e5c86ffb2a7cf181cf9e7bf5337d939fd5",
       "mode": "100644"
     },
     "core/ui/ui_app.c": {
-      "sha256": "11dd96ee78bc41e2cb750196478dfb23f3b50077568e7d02f74b0105d69bd626",
+      "sha256": "6938e2757daa89dfdc7fe2e3d256b974e582d06210db7d6cb11d3f9233771379",
       "mode": "100644"
     },
     "core/ui/ui_menus.c": {
-      "sha256": "b2e829e0b61711c4710d09f8f689ba7f2f12a737d99a0efc8dca54db1814ba41",
+      "sha256": "abfe41eb3ab0e92ca7c366aea652a8e146a313513535961edfb36a782b2426ce",
+      "mode": "100644"
+    },
+    "core/ui/ui_nav.h": {
+      "sha256": "f13f14406d5e25a29616d615d546c93798e0946e99552a47ec59c623af0dce80",
       "mode": "100644"
     },
     "core/ui/ui_screens.c": {
-      "sha256": "421b71da241c940b94e2eed6b23fc35d947b92ae4850d56a5b685df471ac1ba0",
+      "sha256": "46a7e1f015588dd2552b7ba1431b91e98046931bf1fa4be43e182eb63c68f0fa",
       "mode": "100644"
     },
     "core/ui/ui_screens.h": {
-      "sha256": "226f75f5fcfa2b9d52298f83460659177881136bd7d501a37bac83cf41e81815",
+      "sha256": "1b035b21939685ace05a4c578df31724677bee602335afdc09398615eef41bb9",
       "mode": "100644"
     },
     "core/ui/ui_svc.h": {
-      "sha256": "d33b925aa0cc2823cfbead58654b1448b9bc3e7be60db6ca8a0d22c4233a1cd3",
+      "sha256": "7e181d15f45bff386f74200f7f5ad95d8044e506a21c7ce530a2983052f525a1",
       "mode": "100644"
     },
     "core/ui/ui_svc_radio.c": {
@@ -392,11 +488,11 @@
       "mode": "100644"
     },
     "core/ui/ui_svc_storage.c": {
-      "sha256": "4c1f432ebb7729b42102a611fe77e88d4fc8c22732086c0a931b03958e4762b5",
+      "sha256": "d77edbc846aee750469913d88459fd34400df282aa18b02cbe83cbafdd2a18ff",
       "mode": "100644"
     },
     "core/ui/ui_svc_stub.c": {
-      "sha256": "72ca13d9829f869fc4662384a88f77ffef0916fc4ae208ed0a5719a11beed016",
+      "sha256": "d25ecec4da6581872810574a8649a055ebb252f648e1d0a90b3c5804bad0609b",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
@@ -408,15 +504,27 @@
       "mode": "100644"
     },
     "hal/board.h": {
-      "sha256": "33d4d6b333fd91e8514621377c49c91995975da5bb894e9c37d585b9e2edf601",
+      "sha256": "3bfbb3726d84a823e8feeaf88221417e47293882ac7001ecd25bab01ebe279a4",
+      "mode": "100644"
+    },
+    "hal/hal_afsk.h": {
+      "sha256": "5345d03239ac43c2b52ef25abbac24e68acacf0f0dbdfbd50f4477f5dfd1ab69",
       "mode": "100644"
     },
     "hal/hal_air.h": {
       "sha256": "ed5326b607d759cacf609c400720fe7156c52e876a15bbdd4e459f2fcad20912",
       "mode": "100644"
     },
+    "hal/hal_flash.h": {
+      "sha256": "cd43c07509491304c00f5764384c045ff0af506b2eec8c499f9bbd2eaa76447d",
+      "mode": "100644"
+    },
     "hal/hal_input.h": {
       "sha256": "1ab68cf48603ee661224b1bb5b9824a93e870bf847fbaa68c5ce3464c157d315",
+      "mode": "100644"
+    },
+    "Makefile": {
+      "sha256": "29bbd679adfae0ebc531fcf5a83efc5a7c38207ab2d238e0b5d8cf0a1a10bf2f",
       "mode": "100644"
     },
     "platform/hrc7000/audio_pcm.c": {
@@ -431,12 +539,52 @@
       "sha256": "19f393961632013a8c912078e72d18f95a8ef8ebd3f177d3729ac39a407bf671",
       "mode": "100644"
     },
+    "platform/hrc7000/flash_spi0.c": {
+      "sha256": "566507ad3111e433d69c07927c02e7ebe1d3a9e9834709e2cb7a2c750700c12e",
+      "mode": "100644"
+    },
+    "platform/hrc7000/FreeRTOSConfig.h": {
+      "sha256": "b36b70535cad7a7595e779897a7393df2d2022db152d1b97c6ea33da2313cf0f",
+      "mode": "100644"
+    },
+    "platform/hrc7000/platform.h": {
+      "sha256": "f9e849a294fee41706f541b1af9786cba79377243ceb3f96f87d8d2b8a09cae1",
+      "mode": "100644"
+    },
+    "platform/hrc7000/time.c": {
+      "sha256": "4adfb647758adc2d91a3c6a7f5f5b13b1aaaf908628715846ccdd51d99198c1c",
+      "mode": "100644"
+    },
+    "platform/stm32f4/FreeRTOSConfig.h": {
+      "sha256": "65b9f6efdb9e3ed71f561af34b5d26673fdda88445f1278108767f3e9ac6846f",
+      "mode": "100644"
+    },
+    "platform/stm32f4/time.c": {
+      "sha256": "3a8495e9a989940a7804723131b2eb77694954e8eed4ed77d8df5fd95bb777de",
+      "mode": "100644"
+    },
     "tests/data/voice/ten_second_countdown.imbe": {
       "sha256": "b4544066e8931708bcd38381d43e2bd7d514030082ca192d795de877735c7db9",
       "mode": "100644"
     },
     "tests/data/voice/test_transmission.imbe": {
       "sha256": "2f3e9e71eabc4d49454dafc9f7276a9de7577001a10e6d1d3e966d858b986b98",
+      "mode": "100644"
+    },
+    "tests/hil/features.toml": {
+      "sha256": "2d2ec17a90c6a7bd937bb94f5a8dc72815fc8c2bd7357da0ccf2b0eab3b82e7b",
+      "mode": "100644"
+    },
+    "tests/hil/test_ui.py": {
+      "sha256": "24a95931ffb0a82a43eb9e80cc0d2079d3e9446f8abf9ab833af2dcb9a360c73",
+      "mode": "100644"
+    },
+    "tests/host/acarsTest.c": {
+      "sha256": "a4619e2d60a53e0abd238f0719e11610e1259545f51863751bb29484d319fd92",
+      "mode": "100644"
+    },
+    "tests/host/aprsRadioTest.c": {
+      "sha256": "017b30c5d3290988b07b8c0ead16b0fdb0eed0b7640e881ee96f55032941d808",
       "mode": "100644"
     },
     "tests/host/classicBandsTest.c": {
@@ -456,11 +604,15 @@
       "mode": "100644"
     },
     "tests/host/codeplugKvTest.c": {
-      "sha256": "cee9fcc8977f826e730c581857e74cc0d343e9cd5afeadc31bd63ea277014367",
+      "sha256": "dadaab7650d1150cfc14deae6a6c45b23b2cc825ffbb9a3e6024c56fb55750ac",
+      "mode": "100644"
+    },
+    "tests/host/cpsSim.c": {
+      "sha256": "008fb544f6c61c7a3741384196e7de26f39ef57d37892dd4498ea1e1f3ce35e1",
       "mode": "100644"
     },
     "tests/host/gfxTest.c": {
-      "sha256": "9bbd1ac122c08884ec00bbcd4e6e7637ac96d26854ab76612e8d0c8363e437c9",
+      "sha256": "9a60c8ce7dde05b4c9894b39698226aca0034522e34f21a0dff5dc3b666ae405",
       "mode": "100644"
     },
     "tests/host/hrc6000AirTest.c": {
@@ -488,7 +640,7 @@
       "mode": "100644"
     },
     "tests/host/Makefile": {
-      "sha256": "39ee83cee8814139984fc294571981a0db744cefcf30b5895d41a83a08c02d83",
+      "sha256": "444fe886ac549e98ae45e204c9db4fe8ebaa4314776edfb48a9e1304efb71581",
       "mode": "100644"
     },
     "tests/host/mbeTest.c": {
@@ -535,12 +687,32 @@
       "sha256": "83aebc0e5093a207016b2b3a7d2acf0cfd7b737fe9797360bebbcc6a943b806e",
       "mode": "100644"
     },
+    "tests/host/pagerAliasesClientTest.py": {
+      "sha256": "52e620f6891ef1a164e27d03a79f3b11c88401e7eba8eeb93e1acaa8e3ab5ae3",
+      "mode": "100644"
+    },
+    "tests/host/pocsagTest.c": {
+      "sha256": "20851319c60c0936f86b0f9527c56f5be59d3487fc545d09da7a994109fb890f",
+      "mode": "100644"
+    },
+    "tests/host/pocsagTxTest.py": {
+      "sha256": "4912bae25ce6ce01c75dfabe31161d1f0cf0a18199f235bb1c6f4c866bf3b4e3",
+      "mode": "100644"
+    },
     "tests/host/radioCoreTest.c": {
-      "sha256": "2e8ee9f816eaa60398b664e1da0755e116f7344a6713617c5bd2bab689b27947",
+      "sha256": "1b3602e485f611fe72456953191f52fcb99a790703bbe0d51c3e9f56ff1b563a",
       "mode": "100644"
     },
     "tests/host/radioFeaturesTest.c": {
-      "sha256": "66db0392fcb5ba3f0d06aab1f4c334d9cc3f7bfacbc1fb812c508448eca1dad0",
+      "sha256": "a210d830504e5a5590653c6724d511cbd7076a1bb547108f118934e0c2b7bc6f",
+      "mode": "100644"
+    },
+    "tests/host/radioListenBandsTest.c": {
+      "sha256": "e3ff6db4cea9bd2f4fe69e58d4f49b7b2bfd77ce49db47b8cf18e169ef98af71",
+      "mode": "100644"
+    },
+    "tests/host/roamTest.c": {
+      "sha256": "fc28c9c6b69033e340bfae679617b4fe6aab7d460f6b15edbd103f9ba6fd993c",
       "mode": "100644"
     },
     "tests/host/rxCoverageMenuTest.c": {
@@ -553,6 +725,10 @@
     },
     "tests/host/sharedBeepPcmTest.c": {
       "sha256": "c3ae37eb37280c22057ab54d88800494baf246210a83f3608c32ed6cd861d54f",
+      "mode": "100644"
+    },
+    "tests/host/sim/ui_sim.c": {
+      "sha256": "b45f44e92fbf4d645c59c70d8f8032046302260972503722f6b0f25c2d4a242d",
       "mode": "100644"
     },
     "tests/host/t3CodeplugTest.c": {
@@ -568,7 +744,7 @@
       "mode": "100644"
     },
     "tests/host/uiFlowTest.c": {
-      "sha256": "aa21035f8aaebcefa6e28fb03e513d1d265e1036af98661d116728448a282ae2",
+      "sha256": "7f4f12f912b10340097e3b0d5c1968fb3f777b56a340569e4d610c0a6c00026b",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
@@ -583,9 +759,49 @@
       "sha256": "8e2add06921e0a275726b7a2779eff69ed04b6fc3940fd518252444e9f4425f9",
       "mode": "100644"
     },
+    "tools/boards.py": {
+      "sha256": "54b3ad5ceafb66a3947beba67ee49ba622b87c295874b5c3cc02fe4e3761a955",
+      "mode": "100644"
+    },
     "tools/build_classic.py": {
-      "sha256": "cac41b2f9e56174d4bda63abf6031acbfeda18fe1396f3fba033af1c6c8c1748",
+      "sha256": "9609f1daa9a9c430980a3cb710a55c3f45f66dab8b589fbf36e9f4f6decbcac8",
       "mode": "100755"
+    },
+    "tools/ci.sh": {
+      "sha256": "86727aca5f486db51edec02f9dd74a49878035524073fe5a21ee78fdde98f64d",
+      "mode": "100755"
+    },
+    "tools/cps_fast.py": {
+      "sha256": "2e39bede2bd2c096d878ea51eebefccf813bb257530d094f0be2d72492874095",
+      "mode": "100644"
+    },
+    "tools/license_grep.sh": {
+      "sha256": "b18f0b081207d4e56b3f658c3e29e28bc13d071a8879cf0aa5cb727bb9228509",
+      "mode": "100755"
+    },
+    "tools/pager_aliases.example.csv": {
+      "sha256": "8462bed79ff84d9a8413d665165904d58683e5bb847ad24e7679c821c296983c",
+      "mode": "100644"
+    },
+    "tools/pager_aliases.example.csv.license": {
+      "sha256": "9f33b3ff37040786cecb55f1813008af631e84c3b7b0cb59661412b26e2997a0",
+      "mode": "100644"
+    },
+    "tools/pager_aliases.py": {
+      "sha256": "c026cb10e034090c73e88e524b959f41c4d4b22e4889fdf3c4c924b534f5e291",
+      "mode": "100644"
+    },
+    "tools/pocsag_decode.c": {
+      "sha256": "7b970786968cd51ca5b06bbfd00d50995799a86690bb9ce61e15e48c122a5da6",
+      "mode": "100644"
+    },
+    "tools/pocsag_tx.py": {
+      "sha256": "c7f8bb4fc44c45bcf32f7c53b81b422dc5f8f169c0e58ef328becc36e60de30e",
+      "mode": "100644"
+    },
+    "tools/rfoundry_debug.py": {
+      "sha256": "92ccbbb13a132a968fe31e3c6daa33df874f65dc113c2828e6dc880f134aa92b",
+      "mode": "100644"
     },
     "tools/test_classic_bands.py": {
       "sha256": "ccaf0c5226c6662ff1f180bff908ecc8ec847d6369dc27850d2b4c095d710435",

@@ -17,9 +17,41 @@ WEAK bool ui_svc_p25t_set_option(uint8_t bit, bool on) { (void)bit; (void)on; re
 WEAK uint16_t ui_svc_tg_lockout_last(bool *on) { *on = false; return 0; }
 WEAK uint16_t ui_svc_tg_hold_last(bool *on) { *on = false; return 0; }
 WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }
+#if CONFIG_POCSAG
+WEAK bool ui_svc_pager_alias(uint32_t ric, char out[PAGER_ALIAS_LABEL])
+{
+	(void)ric;
+	out[0] = 0;
+	return false;
+}
+#endif
+#if CONFIG_POCSAG || CONFIG_PAGER_TX
+static uint32_t stub_pager[UI_PAGER_FREQS];
+static bool stub_pager_set;
+WEAK bool ui_svc_pager_freqs_load(uint32_t f[UI_PAGER_FREQS])
+{
+	for (unsigned i = 0; i < UI_PAGER_FREQS; i++)
+		f[i] = stub_pager[i];
+	return stub_pager_set;
+}
+WEAK void ui_svc_pager_freqs_save(const uint32_t f[UI_PAGER_FREQS])
+{
+	for (unsigned i = 0; i < UI_PAGER_FREQS; i++)
+		stub_pager[i] = f[i];
+	stub_pager_set = true;
+}
+#endif
 WEAK void ui_svc_name_get(uint8_t which, char out[17]) { (void)which; out[0] = '\0'; }
 WEAK bool ui_svc_name_set(uint8_t which, const char *text) { (void)which; (void)text; return false; }
 WEAK uint32_t ui_svc_feat_data(void) { return 0; }
+#if CONFIG_SYSTEM_STATS
+WEAK void ui_svc_system_stats(ui_system_stats_t *out)
+{
+	*out = (ui_system_stats_t){ .cpu_busy = UI_SYSTEM_CPU_PENDING };
+}
+WEAK bool ui_svc_system_details_request(void) { return true; }
+WEAK void ui_svc_system_details(ui_system_details_t *out) { *out = (ui_system_details_t){0}; }
+#endif
 WEAK uint32_t ui_svc_feat_storage(void) { return 0; }
 WEAK uint32_t ui_svc_feat_radio(void) { return 0; }
 WEAK uint32_t ui_svc_feat_ext(void) { return 0; }
