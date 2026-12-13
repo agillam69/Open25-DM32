@@ -730,6 +730,53 @@ void p25_mbt_net_make(const p25_tsbk_t *m, uint8_t hdr[P25_TSBK_BYTES], uint8_t 
 	data[11] = (uint8_t)crc;
 }
 
+// Open25 (dev67rw): the explicit group voice grant (p25_tsbk.h)
+bool p25_mbt_grant(const uint8_t hdr[P25_TSBK_BYTES], const uint8_t data[P25_TSBK_BYTES], uint8_t normalized[P25_TSBK_BYTES])
+{
+	p25_mbt_t h;
+	uint32_t crc = (uint32_t)data[8] << 24 | (uint32_t)data[9] << 16 | (uint32_t)data[10] << 8 | data[11];
+
+	if (!p25_mbt_parse(hdr, &h) || h.format != P25_PDU_FMT_AMBTC || h.mfid != 0 || h.blocks != 1 ||
+	    !(hdr[0] & 0x20) || h.opcode != P25_OP_GRP_V_GRANT || p25_packet_crc(data, 8) != crc)
+		return false;
+	p25_tsbk_t m = { .kind = P25_TSBK_GRANT, .opcode = P25_OP_GRP_V_GRANT, .last = true };
+
+	m.u.grant.has_svc = true;
+	m.u.grant.svc = hdr[8];
+	m.u.grant.src = (uint32_t)hdr[3] << 16 | (uint32_t)hdr[4] << 8 | hdr[5];
+	m.u.grant.ch = (uint16_t)(data[0] << 8 | data[1]);
+	m.u.grant.tg = (uint16_t)(data[4] << 8 | data[5]);
+	p25_tsbk_make(&m, normalized);
+	return true;
+}
+
+void p25_mbt_grant_make(uint8_t svc, uint16_t ch_t, uint16_t ch_r, uint16_t tg, uint32_t src, uint8_t hdr[P25_TSBK_BYTES],
+			uint8_t data[P25_TSBK_BYTES])
+{
+	p25_mbt_t h = { .format = P25_PDU_FMT_AMBTC, .sap = 61, .mfid = 0, .blocks = 1, .opcode = P25_OP_GRP_V_GRANT };
+	uint32_t crc;
+
+	p25_mbt_make(&h, hdr);
+	hdr[1] |= 0xC0;
+	hdr[3] = (uint8_t)(src >> 16);
+	hdr[4] = (uint8_t)(src >> 8);
+	hdr[5] = (uint8_t)src;
+	hdr[8] = svc;
+	p25_tsbk_seal(hdr);
+	memset(data, 0, P25_TSBK_BYTES);
+	data[0] = (uint8_t)(ch_t >> 8);
+	data[1] = (uint8_t)ch_t;
+	data[2] = (uint8_t)(ch_r >> 8);
+	data[3] = (uint8_t)ch_r;
+	data[4] = (uint8_t)(tg >> 8);
+	data[5] = (uint8_t)tg;
+	crc = p25_packet_crc(data, 8);
+	data[8] = (uint8_t)(crc >> 24);
+	data[9] = (uint8_t)(crc >> 16);
+	data[10] = (uint8_t)(crc >> 8);
+	data[11] = (uint8_t)crc;
+}
+
 // ── Channels to frequencies ──
 uint32_t p25_chan_hz(uint16_t ch, uint32_t base_hz, uint16_t spacing5, uint8_t slots)
 {

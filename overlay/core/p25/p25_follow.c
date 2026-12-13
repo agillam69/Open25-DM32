@@ -335,6 +335,11 @@ static uint32_t lost_ms(const p25_follow_t *f)
 
 	if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE && !f->voiced && ms < P25_FOLLOW_P2_LOCK_MS)
 		ms = P25_FOLLOW_P2_LOCK_MS;
+	// Open25 (dev67rw): a Phase 2 call already heard: a fade gets as long as the receiver rides one out and finds its
+	// slot again (the call's own end, MAC_END_PTT or MAC_IDLE, still ends it at once)
+	else if (f->view.voice_slot != P25_FOLLOW_SLOT_NONE && f->voiced && !f->cfg->voice_lost_ms &&
+		 ms < P25_FOLLOW_P2_HOLD_MS)
+		ms = P25_FOLLOW_P2_HOLD_MS;
 	return ms;
 }
 
@@ -1093,15 +1098,24 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
 			uint8_t data[P25_TSBK_BYTES];
 			p25_tsbk_t m;
 
+			uint8_t norm[P25_TSBK_BYTES];
+
 			count(&f->view.mbt);
 			f->view.mbt_op = h.opcode;
 			// The extended network status broadcast is the system's identity as the abbreviated one is: taken as
-			// that block. Other packets are counted only
-			if (u->nsyms >= p25_blocks_syms(2) && p25_block_decode(u->air, 1, data) >= 0 &&
-			    p25_mbt_net_parse(blk, data, &m)) {
-				p25_tsbk_make(&m, blk);
-				f->view.blocks++;
-				on_block(f, blk, u->nac, now);
+			// that block. Open25 (dev67rw): the explicit group voice grant is taken as the abbreviated grant (a
+			// site sends it when a call's channel pair is not the identifier's usual offset). Other packets are
+			// counted only
+			if (u->nsyms >= p25_blocks_syms(2) && p25_block_decode(u->air, 1, data) >= 0) {
+				if (p25_mbt_net_parse(blk, data, &m)) {
+					p25_tsbk_make(&m, blk);
+					f->view.blocks++;
+					on_block(f, blk, u->nac, now);
+				} else if (p25_mbt_grant(blk, data, norm)) {
+					count(&f->view.mbt_grants);
+					f->view.blocks++;
+					on_block(f, norm, u->nac, now);
+				}
 			}
 		} else {
 			count(&f->view.pdu_other);

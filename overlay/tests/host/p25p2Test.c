@@ -161,6 +161,26 @@ static void testCodes(void)
 static uint8_t tx_dib[SYMS];
 static uint8_t sent[NFR][P25P2_AMBE_BYTES];
 static unsigned nsent;
+// Open25 (dev67rw): fades (the signal gone, only noise) over 8 kHz sample ranges, -1 none; each frame's slot end (8 kHz
+// samples: a slot is 30 ms, 240 samples); the feed's place, for the frames received after the last fade
+static int fade_a[2] = { -1, -1 }, fade_b[2] = { -1, -1 };
+static int sent_at[NFR];
+static int feed_at;
+static void fades(int a0, int b0, int a1, int b1)
+{
+	fade_a[0] = a0;
+	fade_b[0] = b0;
+	fade_a[1] = a1;
+	fade_b[1] = b1;
+}
+static int fade_end(void)
+{
+	return fade_b[1] > fade_b[0] ? fade_b[1] : fade_b[0];
+}
+static bool faded(int i)
+{
+	return (i >= fade_a[0] && i < fade_b[0]) || (i >= fade_a[1] && i < fade_b[1]);
+}
 static uint32_t lcg = 12345;
 
 static uint32_t rnd(void)
@@ -301,6 +321,7 @@ static void build(uint32_t wacn, uint16_t sysid, uint16_t nac)
 					for (int j = 0; j < AMBE_PARAM_BITS; j++)
 						par[j] = (uint8_t)(rnd() & 1);
 					ambeFecEncode(par, sent[nsent]);
+					sent_at[nsent] = (sf * 12 + pos + 1) * 240;
 					for (int k = 0; k < 36; k++)
 						d[at[n] + k] = (sent[nsent][k / 4] >> (6 - 2 * (k % 4))) & 3;
 					nsent++;
@@ -385,7 +406,9 @@ static void modulate(double ppm, double snr_db, double lp_hz)
 	}
 	rms = sqrt(rms / ntap);
 	for (int i = 0; i < ntap; i++) {
-		double v = ph_buf[i] + (snr_db < 90 ? gauss() * rms / pow(10, snr_db / 20) : 0);
+		double nz = snr_db < 90 ? gauss() * rms / pow(10, snr_db / 20) : 0;
+		// A fade: the carrier gone, the discriminator's noise up (as an FM receiver's is without a signal)
+		double v = faded(i) ? ph_buf[i] * 0.03 + gauss() * rms * 0.7 : ph_buf[i] + nz;
 
 		tap[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
 	}
@@ -394,6 +417,7 @@ static void modulate(double ppm, double snr_db, double lp_hz)
 static struct {
 	uint8_t got[NFR * 2][P25P2_AMBE_BYTES];
 	unsigned ngot, ptt, end, slots, known, lost;
+	unsigned after;		// frames received after the last fade
 	uint8_t pos_seen[12];
 	int pos_err;
 	int last_pos;
@@ -406,6 +430,8 @@ static void h_voice(const uint8_t frame[P25P2_AMBE_BYTES], void *ctx)
 	if (rig.ngot < NFR * 2)
 		memcpy(rig.got[rig.ngot], frame, P25P2_AMBE_BYTES);
 	rig.ngot++;
+	if (fade_end() >= 0 && feed_at >= fade_end())
+		rig.after++;
 }
 
 static void h_mac(const uint8_t *pdu, uint8_t len, void *ctx)
@@ -436,7 +462,7 @@ static void h_slot(const uint8_t dib[P25P2_SLOT_SYMS], uint8_t pos, int8_t isch_
 	} else {
 		rig.last_pos = -1;
 	}
-	p25p2_call_slot(&call, dib, pos);
+	p25p2_call_slot(&call, dib, pos, isch_errs);
 }
 
 static void h_lost(void *ctx)
@@ -461,8 +487,10 @@ static unsigned run(const char *what, double ppm, double snr_db, double lp_hz, u
 	modulate(ppm, snr_db, lp_hz);
 	p25p2_rx_init(&rx, &rx_hooks);
 	p25p2_call_init(&call, &call_hooks, 0, 0xBEE00, 0x356, 0x3A5);
-	for (int i = 0; i < ntap; i += (int)chunk)
+	for (int i = 0; i < ntap; i += (int)chunk) {
+		feed_at = i;
 		p25p2_rx_feed(&rx, &tap[i], (uint16_t)(ntap - i < (int)chunk ? ntap - i : (int)chunk));
+	}
 	raw_bad = 0;
 	last_shifts = rx.st.shifts;
 	// Frames in order; a lost burst (a DUID not read) skips its frames, so a received frame is matched against the
@@ -470,7 +498,7 @@ static unsigned run(const char *what, double ppm, double snr_db, double lp_hz, u
 	for (unsigned i = 0, k = 0; i < rig.ngot && k < nsent; i++, k++) {
 		uint8_t a[AMBE_PARAM_BITS], b[AMBE_PARAM_BITS];
 
-		for (unsigned skip = 1; skip <= 4 && k + skip < nsent && memcmp(rig.got[i], sent[k], P25P2_AMBE_BYTES) != 0; skip++)
+		for (unsigned skip = 1; skip <= 40 && k + skip < nsent && memcmp(rig.got[i], sent[k], P25P2_AMBE_BYTES) != 0; skip++)
 			if (memcmp(rig.got[i], sent[k + skip], P25P2_AMBE_BYTES) == 0) {
 				bad += skip;	// those sent and never received
 				k += skip;
@@ -530,6 +558,46 @@ static void testChannel(void)
 	      (unsigned)call.st.mac_ok);
 }
 
+// Open25 (dev67rw): weak signals and fades. Reported, and checked against what the receiver must do at least: at 12 dB
+// most of the call through; after a fade the call picks up again within a superframe or so (sent_after: the frames sent
+// after the last fade; a few are lost while the receiver finds the signal again)
+static unsigned sent_after(void)
+{
+	unsigned n = 0;
+
+	for (unsigned k = 0; k < nsent; k++)
+		n += sent_at[k] >= fade_end() + 120;	// (frames out at their slot's end: half a slot late, at most)
+	return n;
+}
+
+static void testWeak(void)
+{
+	unsigned bad;
+
+	build(0xBEE00, 0x356, 0x3A5);
+	fades(-1, -1, -1, -1);
+	bad = run("weak: 15 dB, 20 ppm", 20, 15, 3000, 256);
+	CHECK(rig.ngot == nsent && rig.lost == 0 && rig.end == 1, "15 dB: %u of %u, lost %u", rig.ngot, nsent, rig.lost);
+	bad = run("weak: 12 dB, 20 ppm", 20, 12, 3000, 256);
+	// (no junk: a guessed burst is played only when its frames read as voice)
+	CHECK(rig.ngot <= nsent && rig.ngot + 8 >= nsent && rig.lost == 0, "12 dB: %u of %u, lost %u", rig.ngot, nsent,
+	      rig.lost);
+	bad = run("weak: 10 dB, 20 ppm", 20, 10, 3000, 256);
+	CHECK(rig.ngot <= nsent && rig.lost == 0, "10 dB: the lock held (%u of %u, lost %u)", rig.ngot, nsent, rig.lost);
+	fades(14400, 16800, -1, -1);
+	bad = run("weak: 18 dB, 300 ms fade", 20, 18, 3000, 256);
+	printf("  after the fade: %u of %u frames, bad %u (frames lost in the fade count bad)\n", rig.after, sent_after(),
+	       bad);
+	CHECK(rig.after + 4 >= sent_after() && rig.lost == 0 && rig.end == 1, "300 ms fade: after %u of %u, lost %u",
+	      rig.after, sent_after(), rig.lost);
+	fades(12000, 13200, 16000, 19200);
+	bad = run("weak: 18 dB, 150 + 400 ms fades", 20, 18, 3000, 256);
+	printf("  after the fades: %u of %u frames, bad %u (frames lost in the fades count bad)\n", rig.after, sent_after(),
+	       bad);
+	CHECK(rig.after + 4 >= sent_after() && rig.end == 1, "150 + 400 ms fades: after %u of %u", rig.after, sent_after());
+	fades(-1, -1, -1, -1);
+}
+
 static void testNoise(void)
 {
 	static p25p2_rx_t rx;
@@ -551,6 +619,7 @@ int main(void)
 {
 	testCodes();
 	testChannel();
+	testWeak();
 	testNoise();
 	printf("p25p2Test: %d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

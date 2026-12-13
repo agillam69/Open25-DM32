@@ -595,7 +595,7 @@ static void p2_slot(const uint8_t dib[P25P2_SLOT_SYMS], uint8_t pos, int8_t isch
 #else
 	(void)isch_errs;
 #endif
-	p25p2_call_slot(&p2.call, dib, pos);
+	p25p2_call_slot(&p2.call, dib, pos, isch_errs);
 }
 
 static void p2_voice(const uint8_t frame[P25P2_AMBE_BYTES], void *ctx)
@@ -732,6 +732,8 @@ static void p2_add(radio_p25_p2_stats_t *o, const p25p2_rx_stats_t *r, const p25
 	o->shifts += r->shifts;
 	o->ours += c->ours;
 	o->duid_bad += c->duid_bad;
+	o->duid_guess += c->duid_guess;
+	o->coasts += r->coasts;
 	o->v4 += c->v4;
 	o->v2 += c->v2;
 	o->frames += c->frames;

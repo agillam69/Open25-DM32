@@ -11635,7 +11635,8 @@ static void test_t3_channels(void)
 	t3_site_run(3000);
 	CHECK(radio_t3v.state == T3_CAMPED);
 
-	// A zone scan visits only the conventional channel; canceled, the radio is back on its system
+	// Open25 (dev68rw): a zone scan visits the system once ("Ops B" folds into "Ops A"'s stop) and the conventional
+	// channel; canceled, the radio is back on its system
 	zones[2].channels[2] = 6;
 	zones[2].count = 3;
 	req(RREQ_ZONE, 1);
@@ -11643,13 +11644,19 @@ static void test_t3_channels(void)
 	t3_site_run(600);
 	CHECK(radio_t3v.state == T3_CAMPED);
 	req(RREQ_SCAN, RSCAN_ZONE);
-	bool on_t3 = false, on_6 = false;
-	for (int i = 0; i < 400; i++) {
+	bool on_t3 = false, on_6 = false, on_8 = false;
+	for (int i = 0; i < 2000; i++) {
 		run(5);
-		on_t3 = on_t3 || (sm.view.scan != 0 && hw.rx_hz == T3_RX_HZ);
+		// back on the system's stop after the conventional one
+		on_t3 = on_t3 || (on_6 && sm.view.scan != 0 && hw.rx_hz == T3_RX_HZ && sm.view.channel_number == 7);
 		on_6 = on_6 || hw.rx_hz == 145500000;
+		on_8 = on_8 || sm.view.channel_number == 8;
 	}
-	CHECK(sm.view.scan != 0 && on_6 && !on_t3);
+#if CONFIG_SCAN && CONFIG_P25_TRUNK
+	CHECK(sm.view.scan != 0 && on_6 && on_t3 && !on_8);
+#else
+	CHECK(sm.view.scan != 0 && on_6 && !on_t3 && !on_8);	// a build without the trunked stops: passed by
+#endif
 	req(RREQ_SCAN, RSCAN_CANCEL);
 	t3_site_run(600);
 	CHECK(sm.view.scan == 0 && sm.view.channel_number == 7 && radio_t3v.state == T3_CAMPED);
@@ -11696,6 +11703,91 @@ static void t3_grant_tg(uint32_t tg)
 	t3_csbk_rx(&g, 1);
 	run(300);
 }
+
+#if CONFIG_SCAN && CONFIG_P25_TRUNK
+// The TSCC for ms while the radio is tuned to it: an Aloha on TS1 every frame (a scan's other stops hear nothing)
+static void t3_scan_site(uint32_t ms)
+{
+	for (uint32_t t = 0; t < ms; t += 60) {
+		if (hw.rx_hz == T3_RX_HZ) {
+			t3_csbk_t a = { .lb = true, .op = T3_OP_C_ALOHA };
+			a.u.aloha.syscode = t3_code();
+			a.u.aloha.nrand_wait = 6;
+			a.u.aloha.backoff = 1;
+			a.u.aloha.version = 2;
+			t3_csbk_rx(&a, 1);
+		}
+		run(60);
+	}
+}
+
+// The scan on the system's stop ("Ops A"), camped on its TSCC, after a visit to the conventional channel
+static bool t3_scan_on_stop(void)
+{
+	bool away = false;
+	for (int i = 0; i < 400; i++) {
+		away = away || hw.rx_hz == 145500000;
+		if (away && sm.view.scan == SCAN_ZONE && sm.view.channel_number == 7 && radio_t3v.on &&
+		    radio_t3v.state == T3_CAMPED) {
+			return true;
+		}
+		t3_scan_site(60);
+	}
+	return false;
+}
+
+// Open25 (dev68rw): DMR Tier III channels are zone scan stops, one per system. "Ops B" (TG 9) folds into "Ops A"'s
+// (TG 201) stop: a grant to either's talk group is followed and holds the scan, another talk group isn't; the scan
+// sends nothing; stopped on the system, the channel's own talk group only again
+static void test_t3_scan(void)
+{
+	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
+	zones[2].channels[2] = 6;
+	zones[2].count = 3;
+	req(RREQ_ZONE, 2);
+	t3_site_run(600);
+	CHECK(radio_t3v.state == T3_CAMPED);
+	unsigned air = sim.air_count;
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.view.scan == SCAN_ZONE);
+
+	// A grant to the folded channel's talk group: followed, the scan holds on the system's stop
+	CHECK(t3_scan_on_stop());
+	unsigned followed = radio_t3v.followed;
+	t3_grant_tg(9);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == followed + 1);
+	CHECK(sm.view.scan == SCAN_ZONE && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.channel_number == 7);
+	t3_scan_site(3000);		// the call ends: the scan goes on
+	CHECK(radio_t3v.state != T3_FOLLOW && sm.view.scan == SCAN_ZONE);
+
+	// The stop's own talk group too; one no channel of the zone has isn't followed
+	CHECK(t3_scan_on_stop());
+	followed = radio_t3v.followed;
+	t3_grant_tg(201);
+	CHECK(radio_t3v.state == T3_FOLLOW && radio_t3v.followed == followed + 1);
+	t3_scan_site(3000);
+	CHECK(t3_scan_on_stop());
+	followed = radio_t3v.followed;
+	t3_grant_tg(777);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.followed == followed);
+	CHECK(sim.air_count == air);	// listen only: nothing sent
+
+	// Stopped on the system: its channel's talk group only again
+	CHECK(t3_scan_on_stop());
+	req(RREQ_SCAN, RSCAN_STOP);
+	run(20);
+	CHECK(sm.view.scan == 0 && sm.view.channel_number == 7 && radio_t3v.on);
+	t3_site_run(300);
+	followed = radio_t3v.followed;
+	t3_grant_tg(9);
+	CHECK(radio_t3v.state == T3_CAMPED && radio_t3v.followed == followed);
+	t3_grant_tg(201);
+	CHECK(radio_t3v.state == T3_FOLLOW);
+	t3_site_run(3000);
+	zones[2].count = 2;
+	t3_cp_done();
+}
+#endif
 
 // Digital monitor on a trunked channel follows every talkgroup's grant (dmr-trunking.md 6), as the system's own
 // "follow every talkgroup" does; off again, only the channel's talkgroups. The call plays on its own slot and color
@@ -12852,6 +12944,9 @@ int main(void)
 	test_t3_other_kind();
 	test_t3_fallback();
 	test_t3_follow_all();
+#if CONFIG_SCAN && CONFIG_P25_TRUNK
+	test_t3_scan();
+#endif
 	test_t3_learn_syscode();
 #if CONFIG_DUAL_WATCH
 	test_t3_dual();

@@ -122,6 +122,7 @@ void debuglink_view_p25(const radio_view_t *v, dl_text_t *t)
 		dl_text(t, "p25p2.slots=%u\np25p2.sf_known=%u\np25p2.isch_bad=%u\np25p2.lost=%u\np25p2.shifts=%u\n",
 			(unsigned)p2.slots, (unsigned)p2.sf_known, (unsigned)p2.isch_bad, (unsigned)p2.lost,
 			(unsigned)p2.shifts);
+		dl_text(t, "p25p2.duid_guess=%u\np25p2.coasts=%u\n", (unsigned)p2.duid_guess, (unsigned)p2.coasts);
 		dl_text(t, "p25p2.ours=%u\np25p2.duid_bad=%u\np25p2.v4=%u\np25p2.v2=%u\np25p2.frames=%u\np25p2.enc_frames=%u\n",
 			(unsigned)p2.ours, (unsigned)p2.duid_bad, (unsigned)p2.v4, (unsigned)p2.v2, (unsigned)p2.frames,
 			(unsigned)p2.enc_frames);
@@ -167,7 +168,7 @@ __attribute__((noinline)) void debuglink_view_p25_trunk(dl_text_t *t)
 		f->follows, f->enc_skip, f->tdma, f->no_iden);
 	dl_text(t, "p25t.wrong_sys=%u\np25t.hunts=%u\np25t.cc_lost=%u\np25t.voice_lost=%u\np25t.wrong_call=%u\n",
 		f->wrong_sys, f->hunts, f->cc_lost, f->voice_lost, f->wrong_call);
-	dl_text(t, "p25t.scans=%u\np25t.heard=%u\n", f->scans, f->heard);
+	dl_text(t, "p25t.scans=%u\np25t.heard=%u\np25t.mbt_grants=%u\n", f->scans, f->heard, f->mbt_grants);
 	dl_text(t, "p25t.retunes=%u\np25t.untuned=%u\np25t.skips=%u\n", (unsigned)tv.retunes, (unsigned)tv.untuned,
 		(unsigned)tv.skips);
 	// The transmit side (p25-trunking.md 5)

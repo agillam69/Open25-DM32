@@ -43,6 +43,7 @@
 #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
 #define P25_FOLLOW_DEAD_MS	15000	// Open25: a voice channel where a follow heard nothing of the site: its grants skipped
 #define P25_FOLLOW_P2_LOCK_MS	2500	// Open25: a Phase 2 follow's time to lock and hear its slot before voice is lost
+#define P25_FOLLOW_P2_HOLD_MS	2000	// Open25 (dev67rw): ... and once heard: a fade inside the call is ridden out
 #define P25_FOLLOW_P2_DEAD_MS	60000	// Open25: a talk group whose Phase 2 call gave nothing here: its TDMA grants skipped
 #define P25_FOLLOW_REPLY_HANG_MS 1500	// W2WFP: a group call's simple terminator: stay this long for the reply on the same channel
 #define P25_FOLLOW_PROBE_MS	400	// W2WFP: an update of a call just left: a look at its channel this long for voice
@@ -210,6 +211,7 @@ typedef struct {
 	bool unverified;	// ... and the last block taken was one
 	uint16_t mfr, mbt, pdu_other, grants, follows, enc_skip, tdma, no_iden, wrong_sys, hunts, cc_lost, voice_lost,
 		 wrong_call;
+	uint16_t mbt_grants;	// Open25 (dev67rw): explicit (multi-block) group voice grants taken
 	uint16_t scans;		// Open25: site scan moves
 	uint8_t heard;		// Open25: control channels heard (site scan's candidates)
 	uint8_t op[P25_OPCODES];	// blocks of the standard's table by opcode (saturating at 255)
