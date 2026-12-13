@@ -21,6 +21,9 @@
 #define P25P2_RX_TAPS		9	// T/2 taps
 #define P25P2_RX_POS_NONE	0xFF
 #define P25P2_RX_LOST_SLOTS	8	// slots in a row without an ISCH: the sync is gone (240 ms)
+// Open25 (dev67rw): ... once the superframe place is known (a real lock, not a chance match): a fade is ridden out for
+// this long on the clock the lock learned (720 ms), the equalizer held, so the call picks up again at once after it
+#define P25P2_RX_FLY_SLOTS	24
 
 typedef struct {
 	// A slot in: its dibits as received (not descrambled), its superframe place (P25P2_RX_POS_NONE until known), the
@@ -38,6 +41,7 @@ typedef struct {
 	uint32_t lost;		// locks lost
 	uint32_t shifts;	// whole 24 kHz samples the sampling point has moved
 	uint32_t sf_known;	// slots handed out with their superframe place
+	uint32_t coasts;	// Open25 (dev67rw): sync slots passed on the learned clock (their ISCH not read)
 } p25p2_rx_stats_t;
 
 typedef struct {

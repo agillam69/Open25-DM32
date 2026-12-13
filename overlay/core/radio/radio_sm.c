@@ -247,6 +247,16 @@ const t3_ms_t *radio_t3_engine(void)
 static uint32_t t3_ring_next;
 #endif
 static radio_t3_setup_t t3s;	// the system, copied from the staged one at RADIO_T3_START
+#if CONFIG_SCAN && CONFIG_P25_TRUNK
+// Open25 (dev68rw): each system's last confirmed TSCC, so a zone scan's next visit hunts there first (the dev25 P25
+// pattern). Kept RADIO_T3_CC_MEM_MS from the last time it was camped on
+#define RADIO_T3_CC_MEM_MS	600000u
+static struct {
+	t3_chan_t ch;
+	uint32_t ms;		// when last camped on (0: never)
+} t3_cc_mem[RADIO_T3_SYSTEMS];
+static bool t3_scanning(const radio_sm_t *sm);
+#endif
 radio_t3_view_t radio_t3v;	// the whole trunking view (view.t3 is its brief: radio_sm_t3_brief); in RAM, not the
 				// CPU-only RAM radio_sm_t may be in
 #endif
@@ -4451,6 +4461,33 @@ static bool t3_channel(radio_sm_t *sm, uint16_t number, const channel_t *ch)
 	}
 	radio_t3_talk(ch, &t3s);
 	sm->t3_fb_number = radio_t3_fallback(number, &t3s, &sm->t3_fb_ch);
+#if CONFIG_SCAN && CONFIG_P25_TRUNK
+	if (t3_scanning(sm)) {
+		// Open25 (dev68rw): a zone scan's stop never registers or sends: it only listens for grants
+		t3s.cfg.opts |= T3_OPT_LISTEN_ONLY;
+		t3s.cfg.opts &= (uint16_t)~T3_OPT_REG_TG;
+		uint8_t n = t3s.sys;
+		if (n < RADIO_T3_SYSTEMS && t3_cc_mem[n].ms != 0 && sm->t3_now - t3_cc_mem[n].ms < RADIO_T3_CC_MEM_MS) {
+			// The remembered TSCC first: a programmed candidate moves to the front, else it takes the front
+			// (the last candidate drops off a full list)
+			uint8_t at = t3s.cfg.nctrl;
+			for (uint8_t i = 0; i < t3s.cfg.nctrl; i++) {
+				if (t3s.cfg.ctrl[i].rx_hz == t3_cc_mem[n].ch.rx_hz) {
+					at = i;
+					break;
+				}
+			}
+			if (at == t3s.cfg.nctrl && t3s.cfg.nctrl < T3_CTRL_MAX) {
+				t3s.cfg.nctrl++;
+			}
+			if (at >= t3s.cfg.nctrl) {
+				at = (uint8_t)(t3s.cfg.nctrl - 1u);
+			}
+			memmove(&t3s.cfg.ctrl[1], &t3s.cfg.ctrl[0], at * sizeof(t3s.cfg.ctrl[0]));
+			t3s.cfg.ctrl[0] = t3_cc_mem[n].ch;
+		}
+	}
+#endif
 	sm->t3_pending = true;		// started by t3_tick, which has the clock
 	return false;
 }
@@ -4812,6 +4849,12 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_DMR_TRUNK_TX && CONFIG_DMR_EMERGENCY
 	t3_emergency_tick(now_ms);
 #endif
+#if CONFIG_SCAN && CONFIG_P25_TRUNK
+	if (t3m.state == T3_CAMPED && t3m.confirmed && t3s.sys < RADIO_T3_SYSTEMS && t3m.tscc.rx_hz != 0) {
+		t3_cc_mem[t3s.sys].ch = t3m.tscc;
+		t3_cc_mem[t3s.sys].ms = now_ms | 1u;
+	}
+#endif
 	// Fallback (12.5): hunting with no TSCC for the hold time goes to it; a probe from it that finds the TSCC stays
 	if (t3m.state != T3_HUNT) {
 		sm->t3_hunt_ms = 0;
@@ -4886,7 +4929,7 @@ static void dmr_end(radio_sm_t *sm) { (void)sm; }
 // --- Scan (radio/scan.c decides; this tunes) ---
 #if CONFIG_SCAN
 // A channel scan and dual watch can listen to (number: where it is stored, 0 the VFO): not parked, and one a stop can
-// judge. A DMR Tier III channel is left out. Open25 (dev25): a P25 trunked channel is scanned as a longer stop: its
+// judge. A DMR Tier III channel is left out here (Open25 dev68rw: a zone scan takes it as a stop, scan_usable). Open25 (dev25): a P25 trunked channel is scanned as a longer stop: its
 // follower finds the control channel (at once from the second pass: radio_p25 remembers it), the stop waits a while for
 // a grant to one of its talk groups and holds on the call (scan_trunk). An NXDN channel at a rate the board's air
 // interface can't receive hears nothing
@@ -4929,6 +4972,26 @@ static bool scan_is_folded(uint16_t pos)
 {
 	return pos < CODEPLUG_ZONE_MAX && (scan_folded[pos / 8u] & (1u << (pos % 8u))) != 0;
 }
+
+#if CONFIG_DMR_TRUNK
+// Open25 (dev68rw): DMR Tier III channels are zone scan stops too, one per system as dev28 made P25's: the stop runs
+// the system's engine, which hunts the TSCC (the remembered one first: t3_cc_mem), and waits for a grant to a talk
+// group of the stop's channel or of a channel folded into it. Their groups join the engine's list one channel per poll
+// (t3_scan_collect), from the stop's first poll with the engine running. Listen only (t3_channel)
+static uint16_t t3_collect_pos = SCAN_NO_COLLECT;
+
+static bool t3_scanning(const radio_sm_t *sm)
+{
+	return scan_on(&sm->scan) && sm->scan.kind == SCAN_ZONE;
+}
+
+// A zone scan's stop on a Tier III channel: not parked or skipped, its system one the radio can run
+static bool t3_scan_stop(const channel_t *ch)
+{
+	return ch->kind == CODEPLUG_KIND_DMR_TRUNK && !ch->scan_skip && codeplug_kind_built(ch->kind) &&
+	       radio_t3_usable(ch->system);
+}
+#endif
 #endif
 
 // The listen time per stop with nothing heard (the setting; a trunked stop has its own)
@@ -5040,6 +5103,11 @@ static bool scan_usable(uint16_t pos, void *ctx)
 	if (sm->scan.kind == SCAN_ZONE && sm->scan.list == 0 && scan_is_folded(pos)) {
 		return false;	// Open25 (dev28): its system's stop listens for it
 	}
+#if CONFIG_DMR_TRUNK
+	if (num != 0 && sm->scan.kind == SCAN_ZONE && channel_read(num, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK) {
+		return t3_scan_stop(&ch);	// Open25 (dev68rw): a zone scan's stop (dual watch's looks never take one)
+	}
+#endif
 #endif
 	return num != 0 && channel_read(num, &ch) && !ch.scan_skip && scan_listens(&ch, num);
 }
@@ -5092,6 +5160,10 @@ static void scan_fold(radio_sm_t *sm)
 {
 	uint16_t sys[RADIO_P25_SCAN_SYSTEMS];
 	uint8_t nsys = 0;
+#if CONFIG_DMR_TRUNK
+	uint8_t t3_sys = 0;	// Tier III systems with a stop (bit n: system n)
+	t3_collect_pos = SCAN_NO_COLLECT;
+#endif
 
 	memset(scan_folded, 0, sizeof(scan_folded));
 	scan_folds = false;
@@ -5099,8 +5171,21 @@ static void scan_fold(radio_sm_t *sm)
 	scan_collect_pos = 0;
 	for (uint16_t pos = 0; pos < sm->zone.count && pos < CODEPLUG_ZONE_MAX; pos++) {
 		channel_t ch;
-		if (!scan_usable(pos, sm) || !channel_read(sm->zone.channels[pos], &ch) ||
-		    ch.kind != CODEPLUG_KIND_P25_TRUNK) {
+		if (!scan_usable(pos, sm) || !channel_read(sm->zone.channels[pos], &ch)) {
+			continue;
+		}
+#if CONFIG_DMR_TRUNK
+		if (ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system < RADIO_T3_SYSTEMS) {
+			uint8_t bit = (uint8_t)(1u << ch.system);
+			if ((t3_sys & bit) != 0) {
+				scan_folded[pos / 8u] |= (uint8_t)(1u << (pos % 8u));
+				scan_folds = true;
+			}
+			t3_sys |= bit;
+			continue;
+		}
+#endif
+		if (ch.kind != CODEPLUG_KIND_P25_TRUNK) {
 			continue;
 		}
 		bool seen = false;
@@ -5133,6 +5218,66 @@ static void scan_collect(radio_sm_t *sm)
 		radio_p25_scan_add(sm->zone.channels[pos], &ch);
 	}
 }
+
+#if CONFIG_DMR_TRUNK
+// A talk group into the running engine's list for listening (a full list takes no more)
+static void t3_scan_join(uint32_t id)
+{
+	t3_cfg_t *c = &t3s.cfg;
+	for (uint8_t i = 0; i < c->ntg; i++) {
+		if (c->tg[i].id == id) {
+			return;
+		}
+	}
+	if (c->ntg < T3_TG_MAX) {
+		c->tg[c->ntg].id = id;
+		c->tg[c->ntg].flags = T3_TG_LISTEN;
+		c->ntg++;
+	}
+}
+
+// One folded channel of the stop's system per poll: its RX group list's groups and its contact's join the engine's
+// list. Nothing is sent: the scan never registers them (t3_channel drops T3_OPT_REG_TG)
+static void t3_scan_collect(radio_sm_t *sm)
+{
+	if (t3_collect_pos == SCAN_NO_COLLECT || !sm->t3_on) {
+		return;		// none due, or the engine not started yet
+	}
+	if (t3_collect_pos >= sm->zone.count || sm->view.ch.kind != CODEPLUG_KIND_DMR_TRUNK) {
+		t3_collect_pos = SCAN_NO_COLLECT;
+		return;
+	}
+	uint16_t pos = t3_collect_pos++;
+	channel_t ch;
+	if (!scan_is_folded(pos) || !channel_read(sm->zone.channels[pos], &ch) || ch.kind != CODEPLUG_KIND_DMR_TRUNK ||
+	    ch.system != t3s.sys || !t3_scan_stop(&ch)) {
+		return;
+	}
+	static listen_list_t list;	// only the radio task uses it
+	contact_t ct;
+	if (ch.listen_list != 0 && codeplug_listen_list(ch.listen_list, &list)) {
+		for (uint8_t i = 0; i < list.count && i < CODEPLUG_LIST_LEN; i++) {
+			if (codeplug_contact(list.contacts[i], &ct) && ct.type == CONTACT_GROUP) {
+				t3_scan_join(ct.id);
+			}
+		}
+	}
+	if (ch.contact != 0 && codeplug_contact(ch.contact, &ct) && ct.type == CONTACT_GROUP) {
+		t3_scan_join(ct.id);
+	}
+}
+
+// The scan ended on a Tier III channel: the engine listens for that channel's own groups again
+static void t3_scan_restore(radio_sm_t *sm)
+{
+	t3_collect_pos = SCAN_NO_COLLECT;
+	channel_t ch;
+	if (sm->t3_on && sm->view.ch.kind == CODEPLUG_KIND_DMR_TRUNK && sm->view.channel_number != 0 &&
+	    channel_read(sm->view.channel_number, &ch) && ch.kind == CODEPLUG_KIND_DMR_TRUNK && ch.system == t3s.sys) {
+		radio_t3_talk(&ch, &t3s);
+	}
+}
+#endif
 #endif
 
 // Dual watch (SCAN_DUAL): the receiver alternates between two channels, dual[0] and dual[1], skip flags ignored. With
@@ -5645,6 +5790,9 @@ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms)
 		scan_folds = false;
 		scan_collect_pos = SCAN_NO_COLLECT;
 		radio_p25_scan_reset();	// a follower left running listens for its own channel's groups again
+#if CONFIG_DMR_TRUNK
+		t3_scan_restore(sm);
+#endif
 	}
 #endif
 	// W2WFP: the list and the priority marker go with the scan (w2wfp.md 18.6); the screen drops the name it read
@@ -5724,7 +5872,12 @@ static bool scan_tune_pos(radio_sm_t *sm, uint16_t pos, uint32_t now_ms)
 	}
 #if CONFIG_P25_TRUNK
 	// Open25 (dev26): a step onto a trunked channel restarts the stop's clock at the next poll (scan_retime)
-	scan_retime = ok && sm->view.ch.kind == CODEPLUG_KIND_P25_TRUNK;
+	scan_retime = ok && (sm->view.ch.kind == CODEPLUG_KIND_P25_TRUNK || sm->view.ch.kind == CODEPLUG_KIND_DMR_TRUNK);
+#if CONFIG_DMR_TRUNK
+	// Open25 (dev68rw): a Tier III stop takes its folded channels' groups (t3_scan_collect)
+	t3_collect_pos = ok && sm->view.ch.kind == CODEPLUG_KIND_DMR_TRUNK && sm->scan.kind == SCAN_ZONE &&
+				 sm->scan.list == 0 && scan_folds ? 0u : SCAN_NO_COLLECT;
+#endif
 #endif
 	if (ok) {
 		sm->scan_pos = pos;
@@ -6411,6 +6564,18 @@ static bool dmr_strength_heard(const radio_sm_t *sm, int16_t rssi_dbm)
 static bool scan_trunk(const radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms, bool *active, bool *carrier,
 		       bool *sync)
 {
+#if CONFIG_DMR_TRUNK
+	if (sm->view.ch.kind == CODEPLUG_KIND_DMR_TRUNK) {
+		// Open25 (dev68rw): a Tier III stop. Active: a followed call; sync: camped on the TSCC
+		if (!sm->t3_on && !sm->t3_pending) {
+			return false;
+		}
+		*active = sm->t3_on && t3m.state == T3_FOLLOW;
+		*sync = *active || (sm->t3_on && t3m.state == T3_CAMPED);
+		*carrier = *sync || (now_ms - sm->scan.tuned_ms >= SCAN_SETTLE_MS && dmr_strength_heard(sm, st->rssi_dbm));
+		return true;
+	}
+#endif
 	if (sm->view.ch.kind != CODEPLUG_KIND_P25_TRUNK || !radio_p25_trunked()) {
 		return false;
 	}
@@ -6447,6 +6612,9 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
 	}
 	if (sc->kind == SCAN_ZONE && sc->list == 0) {
 		scan_collect(sm);
+#if CONFIG_DMR_TRUNK
+		t3_scan_collect(sm);
+#endif
 	}
 #endif
 	// W2WFP: the look-back check on a priority channel (w2wfp.md 18.4). The receiver goes there even from a call, and

@@ -197,6 +197,21 @@ static void slot_out(p25p2_rx_t *rx)
 		rx->hooks->slot(rx->dib, rx->pos, rx->isch_errs, rx->hooks->ctx);
 }
 
+// The sampling point moved by frac's whole samples
+static void frac_norm(p25p2_rx_t *rx)
+{
+	while (rx->frac >= 256) {
+		rx->next++;
+		rx->frac -= 256;
+		rx->st.shifts++;
+	}
+	while (rx->frac < 0) {
+		rx->next--;
+		rx->frac += 256;
+		rx->st.shifts++;
+	}
+}
+
 // An S-ISCH just in: its correlation around where it was sampled (the raw line, so the equalizer doesn't move it), the
 // peak found to a fraction of a sample, and the sampling phase corrected through a proportional and integral loop
 // (gains 1/4 and 1/32 a sync: damped, and a steady clock offset is followed without lag)
@@ -236,16 +251,7 @@ static void timing(p25p2_rx_t *rx)
 	else if (rx->rate < -128)
 		rx->rate = -128;
 	rx->frac += err / 4 + rx->rate;
-	while (rx->frac >= 256) {
-		rx->next++;
-		rx->frac -= 256;
-		rx->st.shifts++;
-	}
-	while (rx->frac < 0) {
-		rx->next--;
-		rx->frac += 256;
-		rx->st.shifts++;
-	}
+	frac_norm(rx);
 }
 
 // The next slot: whether its ISCH is the sync, to train on it
@@ -283,24 +289,38 @@ static void symbol(p25p2_rx_t *rx)
 	int32_t d = known ? 3 * LVL * sync_sign(rx->sym) : z >= 2 * LVL ? 3 * LVL : z >= 0 ? LVL : z >= -2 * LVL ? -LVL : -3 * LVL;
 	int32_t e = d - z;
 	uint8_t sh = known ? 13 : 15;
+	// Open25 (dev67rw): the equalizer learns only from what it can trust. The known sync while the ISCHs are being read
+	// (not one slot lost more); a decision only after a good ISCH, and only far from a decision boundary (a symbol
+	// near one is as likely the other level). In a fade it keeps what it learned instead of learning the noise
+	bool learn = known ? rx->miss <= 1 : rx->miss == 0 && e <= 3 * LVL / 4 && e >= -3 * LVL / 4;
 
 	if (e > 4 * LVL)
 		e = 4 * LVL;
 	else if (e < -4 * LVL)
 		e = -4 * LVL;
-	for (uint8_t j = 0; j < P25P2_RX_TAPS; j++)
-		rx->w[j] += (e * y[j]) >> sh;
-	rx->w[P25P2_RX_TAPS] += (e * LVL) >> sh;
+	if (learn) {
+		for (uint8_t j = 0; j < P25P2_RX_TAPS; j++)
+			rx->w[j] += (e * y[j]) >> sh;
+		rx->w[P25P2_RX_TAPS] += (e * LVL) >> sh;
+	}
 	rx->dib[rx->sym] = dibit_of(z);
 	rx->next += SPS;
 	if (++rx->sym == P25P2_ISCH_SYMS) {
 		isch_in(rx);
-		if (rx->miss >= P25P2_RX_LOST_SLOTS) {
+		// Open25 (dev67rw): a real lock (its superframe place known) rides out a fade longer
+		if (rx->miss >= (rx->pos != P25P2_RX_POS_NONE ? P25P2_RX_FLY_SLOTS : P25P2_RX_LOST_SLOTS)) {
 			lose(rx);
 			return;
 		}
-		if (rx->prev_ok && rx->prev_sync)
+		if (rx->prev_ok && rx->prev_sync) {
 			timing(rx);
+		} else if (rx->isch_errs < 0 && rx->train && rx->pos != P25P2_RX_POS_NONE) {
+			// A sync slot whose ISCH wasn't read: the clocks' rate difference still moves the sampling point, as
+			// the loop learned it
+			rx->st.coasts++;
+			rx->frac += rx->rate;
+			frac_norm(rx);
+		}
 	}
 	if (rx->sym == P25P2_SLOT_SYMS) {
 		slot_out(rx);

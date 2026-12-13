@@ -212,6 +212,7 @@ typedef struct {
 	uint32_t samples, syncs, slots, sf_known, isch_bad, lost, shifts;
 	uint32_t ours, duid_bad, v4, v2, frames, enc_frames, mac_ok, mac_rs, mac_crc, ptt, end, idle;
 	uint32_t calls, played, drops;	// calls and frames handed to the voice path; frames dropped (its queue full)
+	uint32_t duid_guess, coasts;	// Open25 (dev67rw): lost DUIDs played as voice; sync slots passed on the clock
 	// Open25 (dev31): the stall watch. Stalls: visits whose samples stopped for P2_STALL_MS; rearms: copy set-ups
 	// written again, rearm_ok: ... after which samples came; gap_max: the longest wait between two polls (ms)
 	uint32_t stalls, rearms, rearm_ok, gap_max;

@@ -222,6 +222,15 @@ bool p25_mbt_net_parse(const uint8_t hdr[P25_TSBK_BYTES], const uint8_t data[P25
 void p25_mbt_net_make(const p25_tsbk_t *m, uint8_t hdr[P25_TSBK_BYTES], uint8_t data[P25_TSBK_BYTES]);
 // The explicit network / RFSS status broadcast in a PDU unit, made into its abbreviated block (false: not one)
 bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES]);
+// Open25 (dev67rw): the group voice channel grant, explicit format (TIA-102.AABC-D, the alternate multiple block
+// form of opcode 0): an outbound header (its CRC already checked; MFID 0, one data block) and its data block made into
+// the abbreviated grant block p25_tsbk_parse reads: service options, channel (T), group, source. False: another
+// packet, or the packet CRC failed. Header: source address in octets 3-5, service options in octet 8. Data: channel
+// (T) in octets 0-1, channel (R) in 2-3 (not kept), group in 4-5, packet CRC in 8-11 (octet places as the standard's
+// tables give them; not yet seen on air)
+bool p25_mbt_grant(const uint8_t hdr[P25_TSBK_BYTES], const uint8_t data[P25_TSBK_BYTES], uint8_t normalized[P25_TSBK_BYTES]);
+void p25_mbt_grant_make(uint8_t svc, uint16_t ch_t, uint16_t ch_r, uint16_t tg, uint32_t src, uint8_t hdr[P25_TSBK_BYTES],
+			uint8_t data[P25_TSBK_BYTES]);
 
 // A channel number (identifier in bits 15-12, channel in 11-0) to a receive frequency in Hz, from an identifier's
 // base (Hz) and spacing (x 5 Hz) and its channels per carrier. 0 when it is past 32 bits

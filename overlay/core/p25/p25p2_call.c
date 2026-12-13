@@ -5,7 +5,11 @@
 
 #include <string.h>
 
+#include "config.h"
 #include "p25p2_rx.h"
+#if CONFIG_DMR
+#include "dmr/ambe/ambeFec.h"	// Open25 (dev67rw): a guessed burst's frames checked (built with DMR's voice)
+#endif
 
 void p25p2_call_init(p25p2_call_t *c, const p25p2_call_hooks_t *hooks, uint8_t chan, uint32_t wacn, uint16_t sysid,
 		     uint16_t nac)
@@ -15,6 +19,8 @@ void p25p2_call_init(p25p2_call_t *c, const p25p2_call_hooks_t *hooks, uint8_t c
 	c->chan = chan & 1u;
 	c->st.last_op = 0xFF;
 	c->st.algid = P25P2_ALG_CLEAR;
+	memset(c->seen, 0xFF, sizeof(c->seen));
+	c->voice_age = 0xFF;
 	p25p2_mask(c->mask, wacn, sysid, nac);
 }
 
@@ -72,7 +78,7 @@ static void mac_in(p25p2_call_t *c, uint8_t duid)
 		c->hooks->mac(pdu, len, c->hooks->ctx);
 }
 
-void p25p2_call_slot(p25p2_call_t *c, const uint8_t dib[P25P2_SLOT_SYMS], uint8_t pos)
+void p25p2_call_slot(p25p2_call_t *c, const uint8_t dib[P25P2_SLOT_SYMS], uint8_t pos, int8_t isch_errs)
 {
 	uint8_t errs;
 
@@ -81,11 +87,45 @@ void p25p2_call_slot(p25p2_call_t *c, const uint8_t dib[P25P2_SLOT_SYMS], uint8_
 		return;
 	}
 	c->st.ours++;
+	if (c->voice_age < 0xFF)
+		c->voice_age++;
 	memcpy(c->dib, dib, P25P2_SLOT_SYMS);
 	int duid = p25p2_duid(c->dib, &errs);
 	if (duid < 0) {
 		c->st.duid_bad++;
-		return;
+		// Open25 (dev67rw): in a call (a voice burst read within the last superframe, our six slots), a place that
+		// carried voice a superframe ago carries voice now: the burst is played (the vocoder's own FEC judges its
+		// frames). Anything else unread is dropped as before
+		uint8_t was = c->seen[pos % P25P2_SF_SLOTS];
+
+		if (isch_errs < 0 || c->voice_age > 6 || (was != P25P2_DUID_4V && was != P25P2_DUID_2V))
+			return;
+#if CONFIG_DMR
+		// ... and only if it reads as voice: at least half its frames' first code word (Golay 24,12) within one bit
+		// error. Random bits (a FACCH, noise) pass that one time in 160 a frame
+		uint8_t n = was == P25P2_DUID_4V ? 4 : 2, good = 0;
+
+		p25p2_descramble(c->dib, c->mask, pos);
+		for (uint8_t k = 0; k < n; k++) {
+			uint8_t frame[P25P2_AMBE_BYTES], bits[AMBE_PARAM_BITS];
+			ambe_fec_result_t r;
+
+			p25p2_voice(c->dib, k, frame);
+			ambeFecDecode(frame, bits, &r);
+			good += !r.c0_failed && r.c0_errors <= 1;
+		}
+		memcpy(c->dib, dib, P25P2_SLOT_SYMS);	// (scrambled again below, as a read DUID's slot is)
+		if (good * 2 < n)
+			return;
+#else
+		return;		// (no check without DMR's FEC: nothing guessed)
+#endif
+		duid = was;
+		c->st.duid_guess++;
+	} else {
+		c->seen[pos % P25P2_SF_SLOTS] = (uint8_t)duid;
+		if (duid == P25P2_DUID_4V || duid == P25P2_DUID_2V)
+			c->voice_age = 0;
 	}
 	if (scrambled((uint8_t)duid))
 		p25p2_descramble(c->dib, c->mask, pos);

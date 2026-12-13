@@ -1439,6 +1439,70 @@ static void testWacnExtended(void)
 	p25_follow_end(&f);
 }
 
+// Open25 (dev67rw): an explicit group voice grant packet through the unit entry; bad: its data block damaged
+static void pdu_grant(p25_follow_t *f, uint16_t ch, uint16_t tg, uint32_t src, bool bad)
+{
+	static uint8_t air[P25_UNIT_BYTES_MAX];
+	uint8_t hdr[P25_TSBK_BYTES], data[P25_TSBK_BYTES];
+	p25_rx_unit_t u = { .duid = P25_DUID_PDU, .nac = NAC, .nsyms = p25_blocks_syms(2), .air = air };
+
+	p25_mbt_grant_make(0, ch, 0x1F00, tg, src, hdr, data);
+	if (bad)
+		data[8] ^= 0x01;
+	p25_unit_begin(air, u.nsyms, NAC, P25_DUID_PDU, P25_SS_IDLE);
+	p25_block_put(air, 0, hdr);
+	p25_block_put(air, 1, data);
+	p25_follow_unit(f, &u, now_ms);
+}
+
+// The explicit grant: made and read back; followed as the abbreviated grant is, to channel (T); damaged or another
+// group's: not followed
+static void testMbtGrant(void)
+{
+	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .chan = 0x1004, .site = 3 } };
+	static const p25_follow_iden_t iden[P25_FOLLOW_IDENS] = {
+		[1] = { .base_hz = 851006250u, .spacing_hz = 6250, .tx_off_hz = -45000000 } };
+	static p25_follow_t f;
+	p25_follow_cfg_t cfg = { .wacn = P25_FOLLOW_WACN_ANY, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT,
+				 .talk_group = 100, .ncc = 1, .cc = cc, .iden_set = 1u << 1, .iden = iden };
+	uint8_t hdr[P25_TSBK_BYTES], data[P25_TSBK_BYTES], norm[P25_TSBK_BYTES], b[P25_TSBK_BYTES];
+	p25_tsbk_t m;
+	p25_follow_view_t v;
+	unsigned n;
+
+	p25_mbt_grant_make(P25_SVC_EMERGENCY, 0x100A, 0x1F0A, 100, 0x123456, hdr, data);
+	CHECK(p25_mbt_grant(hdr, data, norm) && p25_tsbk_parse(norm, &m) && m.kind == P25_TSBK_GRANT &&
+	      m.opcode == P25_OP_GRP_V_GRANT && m.u.grant.ch == 0x100A && m.u.grant.tg == 100 &&
+	      m.u.grant.src == 0x123456 && m.u.grant.svc == P25_SVC_EMERGENCY, "explicit grant read back");
+	data[5] ^= 0x01;
+	CHECK(!p25_mbt_grant(hdr, data, norm), "explicit grant: packet CRC failed");
+	p25_mbt_grant_make(0, 0x100A, 0x1F0A, 100, 1, hdr, data);
+	hdr[2] = P25_MFID_MOTOROLA;
+	p25_tsbk_seal(hdr);
+	CHECK(!p25_mbt_grant(hdr, data, norm), "another manufacturer's: not this grant");
+
+	ntunes = nsends = 0;
+	now_ms = 60000;
+	cc_alive = true;
+	p25_follow_begin(&f, &cfg, &ahooks, NULL, now_ms);
+	retune(&f);
+	mk_net(b, WACN, SYSID);
+	p25_follow_tsbk(&f, b, NAC, now_ms);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_CONTROL, "explicit grant: control channel held (%u)", v.state);
+	n = ntunes;
+	pdu_grant(&f, 0x100A, 100, 5555, true);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n && view(&f).mbt_grants == 0, "damaged: not followed");
+	pdu_grant(&f, 0x100A, 300, 5555, false);
+	CHECK(view(&f).state == P25_FOLLOW_CONTROL && ntunes == n && view(&f).mbt_grants == 1, "another group: not followed");
+	pdu_grant(&f, 0x100A, 100, 5555, false);
+	v = view(&f);
+	CHECK(v.state == P25_FOLLOW_VOICE && ntunes == n + 1 && tunes[n].hz == 851006250u + 10u * 6250u &&
+	      tunes[n].what == P25_FOLLOW_TUNE_GROUP && v.tg == 100 && v.src == 5555 && v.mbt_grants == 2,
+	      "explicit grant followed to %u", ntunes > n ? tunes[n].hz : 0);
+	p25_follow_end(&f);
+}
+
 // A voice unit (LDU1 or TDULC) whose link control is the network status broadcast naming wacn (LCO 36)
 static void lc_put(p25_follow_t *f, uint8_t duid, const uint8_t raw[P25_LC_BYTES])
 {
@@ -3189,6 +3253,7 @@ int main(void)
 	testAccessEarlyAnswers();
 	testWacnBlocked();
 	testWacnExtended();
+	testMbtGrant();
 	testWacnLinkControl();
 	testWacnNeighbor();
 	testSysidBlocked();

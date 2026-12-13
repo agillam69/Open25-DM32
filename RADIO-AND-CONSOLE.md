@@ -22,6 +22,9 @@ no PC. The PC tools add listening, names and logs while the programming cable is
 | Phase 2: up to 2.5 s to lock onto a two-slot channel before voice counts as lost; its counters in the radio status (p25p2.sum), logged by the console with each Phase 2 call | dev22 | always |
 | Talk group hold: 3 s on the last talk group after a call | upstream | system "Hold" |
 | Listen only: no registration, no transmit on these systems | - | system (never turned on) |
+| Explicit (multi-block) group voice grants followed | dev67 | - |
+| Phase 2 through fades and weak signals: equalizer held, lock kept 720 ms, lost voice headers recovered, 2 s before a heard call is lost | dev67 | - |
+| DMR Tier III channels as zone scan stops: one stop per system (its other channels' talk groups join it), the last control channel hunted first, listen only | dev68 | zone with Tier III channels |
 
 Phase 2 (TDMA) voice (dev20): two-slot voice channels are followed and played on the radio's own AMBE+2 codec, no
 PC needed (receive only; encrypted calls still skipped). Since dev21 only for talk groups in the channel's RX group list (Follow all channels stay Phase 1). RMR's SES, Police and FRV are Phase 2; CFA is Phase 1.

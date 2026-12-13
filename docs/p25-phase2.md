@@ -82,6 +82,21 @@ tap 8 kHz ─► x3 polyphase interpolator (24 kHz) ─► one-symbol integrate 
 * **Slot choice**: the grant's channel number names the logical channel: `slot = channel % slots-per-carrier`
   (2 for an H-DQPSK identifier); the carrier frequency is `base + spacing * (channel / slots)` (already in
   `p25_chan_hz`).
+* **Weak signals and fades (dev67)**:
+  - The equalizer trains on the known S-ISCH only while the ISCHs are being read (at most one slot missed), and
+    adapts on decisions only after a good ISCH and only when the symbol is within 0.75 of a level from a decision
+    (stop-and-go). In a fade it keeps what it learned instead of learning the noise.
+  - A lock whose superframe place is known (a real lock, not a chance correlation) is kept for 24 slots (720 ms)
+    without an ISCH (`P25P2_RX_FLY_SLOTS`; 8 otherwise). Sync slots passed that way move the sampling point by the
+    timing loop's learned rate (`st.coasts`), so the call picks up at once after the fade.
+  - A slot of ours whose DUID can't be read is played as voice when its ISCH was read, a voice burst was read within
+    our last six slots, the same superframe place carried 4V or 2V a superframe ago, and at least half its frames'
+    C0 (Golay 24,12) is within one bit error (`st.duid_guess`). Random bits pass that about one frame in 160.
+  - The follower waits 2 s (`P25_FOLLOW_P2_HOLD_MS`) before a heard Phase 2 call counts as lost; MAC_END_PTT and
+    MAC_IDLE still end it at once.
+  - Simulator (`p25p2Test` `testWeak`, 20 ppm): the lock now holds at 10 dB; after a 300 ms fade at 18 dB only 8 of
+    86 received frames fail (as a clean channel). Two fades close together (150 + 400 ms) still lose the lock once.
+    Not yet checked on air.
 
 ## 3. CPU and memory budget
 
