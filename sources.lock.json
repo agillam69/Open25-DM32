@@ -764,7 +764,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "eec0faa09ac20da49c208a076f1f99e50d52dba7d8a82c2c903e78a87d10e6ea",
+      "sha256": "7b99264b6be0bcc4ac80e59bd893bd94b0e0e82ec7c28f63d49cad4b6d635deb",
       "mode": "100755"
     },
     "tools/ci.sh": {
