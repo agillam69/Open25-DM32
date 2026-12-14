@@ -126,7 +126,7 @@ On a trunked channel the talk line shows the talk group and its name, for exampl
 | 5 Channels | The channels of the current zone |
 | 6 Tools | Scan, position (GPS), diagnostics, satellite passes |
 | 7 Settings | Everything else |
-| 8 Custom Tools | P25 Site Finder, SmartScan, Pager RX and Pager TX (below) |
+| 8 Custom Tools | P25 Site Finder, SmartScan and Pager RX (below) |
 
 Press the item's number to go straight to it.
 
@@ -145,7 +145,7 @@ Press the item's number to go straight to it.
 
 ### Custom Tools
 
-**Main menu > 8 Custom Tools** holds four tools, from RadioFoundry Down Under:
+**Main menu > 8 Custom Tools** holds three tools, from RadioFoundry Down Under:
 
 - **P25 Site Finder** looks for P25 control channels in a frequency range and shows what each one says about its
   system and site. **Back** ends it.
@@ -153,8 +153,6 @@ Press the item's number to go straight to it.
 - **Pager RX** receives POCSAG pages on one frequency (512, 1200 or 2400 baud) and keeps the last ten in an inbox.
   **Range scan** steps through a band and stops where a pager channel is busy; quiet channels are skipped. The
   frequencies are kept when the radio is turned off.
-- **Pager TX** sends a page. 148.5875 MHz is refused, and it starts at the lowest power. Send pages only where you
-  are licensed to.
 
 Starting a tool with **OK** goes back to Home with the tool running. Open the tool again to stop it.
 
