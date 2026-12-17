@@ -200,6 +200,15 @@ codeplug, the factory calibration or the bootloader, so your stock settings come
 <li><strong>Settings &gt; P25 trunking:</strong> shown on a trunked channel. It sets Skip encrypted, Motorola, Scan sites and Stay
     for replies for that channel's system.</li>
 </ul>
+<h3 id="the-apx-style-talk-permit-tone">The APX-style talk permit tone</h3>
+<p>With firmware dev70 or later, the radio can play four quick pips before every transmission, on analog and digital
+channels. Start talking after them. It is off until you turn it on.</p>
+<ul>
+<li>On the radio: <strong>Settings &gt; Sound &gt; APX-style permit</strong>.</li>
+<li>In the console: tick <strong>APX-style talk permit tone</strong> in the Audio box. It changes the same setting, and the radio keeps
+  it when switched off.</li>
+<li>Nothing plays if the radio's beeps are off, or on a channel that has no beeps.</li>
+</ul>
 <h3 id="custom-tools">Custom Tools</h3>
 <p><strong>Main menu &gt; 8 Custom Tools</strong> holds three tools, from RadioFoundry Down Under:</p>
 <ul>
@@ -313,6 +322,8 @@ squelch while held. <strong>Right click</strong> any key for a long press.</p>
 <h3 id="audio">Audio</h3>
 <p><strong>PC volume</strong> and <strong>Mute</strong> change only what the PC plays, not the radio's own speaker. The line under it names the
 log file for this session. <strong>Recording off/on</strong> shows whether calls are being saved.</p>
+<p><strong>APX-style talk permit tone</strong> turns the radio's own setting on or off (see section 3). It is grey when the radio's
+firmware is older than dev70.</p>
 <h3 id="the-calls-panel">The Calls panel</h3>
 <p>Every call is listed with:
 - <strong>Time</strong> and <strong>TG</strong> (talk group)
@@ -385,7 +396,10 @@ empties the list. Clear doesn't delete any recordings.</p>
   - "either" saves it if one rule does.
 - <strong>Shortest kept (s):</strong> shorter calls are thrown away.
 - <strong>Call ends after (s):</strong> a reply within this many seconds of silence goes in the same file.
-- <strong>File names:</strong> a pattern made from <code>{date} {time} {tg} {name} {channel} {from} {who} {kind}</code>.</p>
+- <strong>File names:</strong> a pattern made from <code>{date} {time} {tg} {name} {channel} {from} {who} {kind}</code>.
+- <strong>Log calls without audio:</strong> calls that are not recorded are still listed in the call log (section 8). On to start with.
+- <strong>Log FM calls:</strong> lists FM calls too. On to start with.
+- <strong>Record FM calls:</strong> saves FM calls as WAV files as well, when <strong>Record calls</strong> is on. Off to start with.</p>
 <p><img alt="Settings: Audio" src="images/settings-audio.png" /></p>
 <p><strong>Audio:</strong> the PC's output device and the buffer. A bigger buffer means fewer dropouts but more delay. Changes apply at
 the next Connect.</p>
@@ -677,6 +691,16 @@ looking at.</p>
    always or never record its talk group or channel.</li>
 </ol>
 <p>Encrypted calls are never followed, so they are never recorded.</p>
+<h3 id="the-call-log">The call log</h3>
+<p><code>recordings/calls.csv</code> lists every P25, DMR and FM call the console hears, recorded or not. A call that was not recorded
+has no file name.</p>
+<ul>
+<li>An FM call has no talk group or caller, so it shows the channel, the frequency, its length and the strongest signal.</li>
+<li>The console asks the radio about twice a second, so a very short FM call can be missed.</li>
+<li>Nothing is logged for FM while the monitor is on or the squelch is 0, because the radio then never goes quiet.</li>
+<li>FM calls are recorded only with both <strong>Record calls</strong> and <strong>Record FM calls</strong> on. They have no talk group, so a
+  talk group rule of "only" leaves them out unless <strong>Record when</strong> is "either" and the channel rule allows them.</li>
+</ul>
 <h2 id="9-systems-from-radioreference">9. Systems from RadioReference</h2>
 <p><img alt="Download from RadioReference" src="images/editor-rr-download.png" /></p>
 <p>With a RadioReference <strong>Premium</strong> subscription:

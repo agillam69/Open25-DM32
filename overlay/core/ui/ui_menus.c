@@ -8644,6 +8644,7 @@ static const set_item_t s_sound[] = {
 #if CONFIG_BEEP
 	// Open25 (dev45rw): last, so the rows before keep their places
 	LIST(TRN(O25_LABEL_TONE_STYLE, "Tone style"), "motorola beeps", UI_SET_O25_TONE_STYLE, v_tone_style, n_tone_style),
+	TOGGLE(TRN(O25_LABEL_APX_PERMIT, "APX-style permit"), "talk permit tone every channel", UI_SET_O25_APX_PERMIT),
 #endif
 };
 #if CONFIG_SIG_TONES

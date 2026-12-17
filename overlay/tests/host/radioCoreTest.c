@@ -9375,6 +9375,28 @@ static void test_w2_ptt_gate(void)
 	run(1500);
 	CHECK(sm.view.state != RS_TX && !hw.keyed);
 
+	// Open25 (dev70): no hold delay, the APX-style talk permit on: the tone, then the key
+	w2_set_delay(-1);
+	radio_settings_t ax;
+	radio_get_settings(&ax);
+	ax.apx_permit = true;
+	radio_set_settings(&ax);
+	run(20);
+	int acalls = hw.tx_calls;
+	beep_reset_stats();
+	req(RREQ_PTT, 1);
+	beep_get_stats(&bs);
+	CHECK(sm.ptt_gate == 2 && bs.last == BEEP_TX_PERMIT_SHORT && !hw.keyed && hw.tx_calls == acalls);
+	run(200);
+	CHECK(!hw.keyed);
+	run(400);
+	CHECK(sm.ptt_gate == 0 && sm.view.state == RS_TX && hw.keyed && hw.tx_calls == acalls + 1);
+	req(RREQ_PTT, 0);
+	run(1500);
+	ax.apx_permit = false;
+	radio_set_settings(&ax);
+	run(20);
+
 	// Out of range (over 3 s) reads as absent: keys at once
 	w2_set_delay(5000);
 	CHECK(sm.ptt_delay_ms == 0);
@@ -12854,6 +12876,27 @@ static void test_smartscan(void)
 }
 #endif
 
+// Last: more time in test_ui_glue moves an ARS list onto the next restart, and the data service keeps that state
+static void test_apx_permit_setting(void)
+{
+	settings_t sv;
+
+	dmr_start(true);
+	// Open25 (dev70): the APX-style talk permit, off by default, saved, and the tone style beside it kept
+	CHECK(!sm.set.apx_permit && ui_svc_setting_get(UI_SET_O25_APX_PERMIT) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_O25_APX_PERMIT, 1));
+	run(20);
+	settings_read(&sv);
+	CHECK(sm.set.apx_permit && ui_svc_setting_get(UI_SET_O25_APX_PERMIT) == 1 && (sv.rs_flags & SETTINGS_RS_APX_PERMIT));
+	CHECK(ui_svc_setting_set(UI_SET_O25_TONE_STYLE, 1));
+	run(20);
+	CHECK(sm.set.apx_permit && ui_svc_setting_get(UI_SET_O25_TONE_STYLE) == 1);
+	CHECK(ui_svc_setting_set(UI_SET_O25_TONE_STYLE, 0) && ui_svc_setting_set(UI_SET_O25_APX_PERMIT, 0));
+	run(20);
+	settings_read(&sv);
+	CHECK(!sm.set.apx_permit && !(sv.rs_flags & SETTINGS_RS_APX_PERMIT));
+}
+
 int main(void)
 {
 #if CONFIG_SMARTSCAN
@@ -13014,6 +13057,7 @@ int main(void)
 	test_dmr_data_glue();	// (last: the data service's state carries over)
 	test_factory_reset();
 	test_volume_step_of();
+	test_apx_permit_setting();
 	CHECK(rekeys == 0);	// every keying in every test above was ended before the next
 	printf("# radioCoreTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
 	return failures != 0;

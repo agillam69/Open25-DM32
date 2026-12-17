@@ -17,7 +17,7 @@ import zipfile
 RATE = 8000
 PATTERN = "{time}_TG{tg}_{name}"
 TOKENS = ("date", "time", "tg", "name", "channel", "from", "who", "kind")
-FIELDS = ["time", "tg", "name", "src", "who", "secs", "kind", "file", "channel", "enc", "title"]
+FIELDS = ["time", "tg", "name", "src", "who", "secs", "kind", "file", "channel", "enc", "title", "mhz", "rssi"]
 LOCK = threading.RLock()        # calls.csv: the link thread adds rows, the window changes them
 
 

@@ -25,6 +25,7 @@ no PC. The PC tools add listening, names and logs while the programming cable is
 | Explicit (multi-block) group voice grants followed | dev67 | - |
 | Phase 2 through fades and weak signals: equalizer held, lock kept 720 ms, lost voice headers recovered, 2 s before a heard call is lost | dev67 | - |
 | DMR Tier III channels as zone scan stops: one stop per system (its other channels' talk groups join it), the last control channel hunted first, listen only | dev68 | zone with Tier III channels |
+| APX-style talk permit tone: four quick pips before every transmission, analog and digital; off until turned on (Settings > Sound, or the console's Audio box) | dev70 | radio setting |
 
 Phase 2 (TDMA) voice (dev20): two-slot voice channels are followed and played on the radio's own AMBE+2 codec, no
 PC needed (receive only; encrypted calls still skipped). Since dev21 only for talk groups in the channel's RX group list (Follow all channels stay Phase 1). RMR's SES, Police and FRV are Phase 2; CFA is Phase 1.
@@ -42,6 +43,7 @@ Checked on air 2026-12-06: whole calls play.
 | P25 frequency scan (VFO sweep) | `radio_console.py` |
 | Call history: talk group, name, talker, length; Play (or double click) plays the recording in the console, over the live audio turned down, with a progress bar; Stop ends it | `radio_console.py` (Calls panel) |
 | Call recording: one WAV per call, `recordings/<date>/`, index `recordings/calls.csv` (with the channel); rules by talk group and by channel (each all / only / except a list), joined by both or either; right click a call to always or never record its talk group or channel; a call the radio finds encrypted keeps no file (history: "enc"); shortest kept; Recordings… finds, plays, names and exports them (WAVs, one joined WAV, or a zip); file name pattern in Settings | `radio_console.py` (Record menu, Settings > Recording) |
+| Call log: every P25, DMR and FM call in `recordings/calls.csv`, recorded or not (FM: channel, frequency, length, strongest signal); FM recording is a separate setting, off to start with | `radio_console.py` (Settings > Recording) |
 | Settings: audio output and buffer, screen zoom and refresh (normal / slow / off), keypad, history, always on top | `radio_console.py` (Console > Settings) |
 | Raw Phase 2 capture (dev24): Phase 2 > Capture raw Phase 2 signal keeps the next Phase 2 call's first 1.5 s of the radio's 8 kHz receive signal, saved as recordings/p2raw/*.wav with the system's seed; replay offline with `p2pc.py --replay FILE --tap` | `radio_console.py` (Phase 2 menu), `tools/p25p2/p2pc.py` |
 | Phase 2 (TDMA) decode on the PC: plays and records like the rest; needs the Phase 2 firmware build | `radio_console.py` (Phase 2 menu), or `tools/p25p2/p2pc.py` alone |

@@ -15,6 +15,7 @@
 #include "radio/radio_sm.h"
 #include "radio/scan.h"
 #include "radio/beep.h"
+#include "radio/beep_style.h"
 #include "radio/vibe.h"
 #include "usbaudio/audio_mux.h"
 #include "radio/battery.h"
@@ -4147,6 +4148,98 @@ static void test_dmr_beeps(void)
 	chans[6].no_beep = false;
 }
 
+// Open25 (dev70): the APX-style talk permit, off until set: FM sounds it and only then keys; a press let go in the
+// tone sends nothing; DMR plays it as its talk permit, whatever the talk permit setting and the tones off say; a
+// no-beep channel stays silent
+static void set_apx(radio_settings_t *s)
+{
+	s->apx_permit = true;
+	s->talk_permit = false;
+	s->tones_off = RADIO_TONES_MASK;
+}
+static void set_apx_off(radio_settings_t *s) { s->apx_permit = false; }
+static void test_apx_permit(void)
+{
+	beep_stats_t b0, b1;
+	const beep_seg_t *segs;
+	start();
+	CHECK(!sm.set.apx_permit);
+	CHECK(beep_pattern(BEEP_TX_PERMIT, &segs) >= 1 && segs[0].hz != 911);
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	CHECK(sm.ptt_gate == 0 && sm.view.state == RS_TX);	// off: FM keys at once, no tone
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	run(300);
+
+	settings(set_apx);
+	for (int b = BEEP_TX_PERMIT; b <= BEEP_TX_PERMIT_SHORT; b += BEEP_TX_PERMIT_SHORT - BEEP_TX_PERMIT) {
+		uint8_t n = beep_pattern((beep_t)b, &segs);
+		uint32_t ms = 0;
+		for (uint8_t i = 0; i < n; i++) {
+			CHECK(segs[i].hz == (i % 2 == 0 ? 911 : 0));
+			ms += segs[i].ms;
+		}
+		CHECK(n == 7 && ms == BEEP_APX_MS);
+	}
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT_SHORT && sm.ptt_gate == 2 && sm.view.state != RS_TX);
+	run(200);
+	CHECK(sm.view.state != RS_TX);
+	run(400);
+	CHECK(sm.ptt_gate == 0 && sm.view.state == RS_TX);
+	req(RREQ_PTT, 0);
+	run(300);
+	CHECK(sm.view.state != RS_TX);
+	// Let go in the tone
+	req(RREQ_PTT, 1);
+	run(100);
+	req(RREQ_PTT, 0);
+	run(700);
+	CHECK(sm.ptt_gate == 0 && sm.view.state != RS_TX);
+	// No-beep channel: keys at once, silent
+	chans[1].no_beep = true;
+	req(RREQ_ZONE_POS, 1);
+	req(RREQ_ZONE_POS, 0);
+	run(50);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	beep_get_stats(&b1);
+	CHECK(sm.view.state == RS_TX && b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	run(300);
+	chans[1].no_beep = false;
+	// DMR, on a board that can't beep on air: before keying, in the engine's hold
+	uint32_t caps = board.caps;
+	board.caps |= CAP_BEEP_NOT_ON_AIR;
+	req(RREQ_ZONE_POS, 5);
+	run(50);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	run(900);
+	beep_get_stats(&b1);
+	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && b1.last == BEEP_TX_PERMIT_SHORT);
+	req(RREQ_PTT, 0);
+	run(1000);
+	// Off again: talk permit is still off, so DMR is silent
+	settings(set_apx_off);
+	beep_get_stats(&b0);
+	req(RREQ_PTT, 1);
+	run(900);
+	beep_get_stats(&b1);
+	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played);
+	req(RREQ_PTT, 0);
+	run(1000);
+	CHECK(beep_pattern(BEEP_TX_PERMIT_SHORT, &segs) >= 1 && segs[0].hz != 911);
+	board.caps = caps;
+	start();
+}
+
 // Settings > Sound: a tone key of the codeplug's settings area at 0 silences its beeps, at 1 or absent they play
 // (codeplug-settings.md 3), and the radio core takes a key written without a codeplug reload
 static void set_tones_off(radio_settings_t *s) { s->tones_off = RADIO_TONES_MASK; }
@@ -5218,6 +5311,7 @@ int main(void)
 	test_supply_voltage();
 	test_battery_save();
 	test_dmr_beeps();
+	test_apx_permit();
 	test_dmr_permit_before_key();
 	test_sig_fm();
 	test_sig_dmr();

@@ -438,6 +438,11 @@ int32_t ui_svc_setting_get(uint8_t id)
 	if (id == UI_SET_O25_TONE_STYLE) {
 		return beep_style();
 	}
+	if (id == UI_SET_O25_APX_PERMIT) {
+		static radio_settings_t rs;	// static: as the setter's
+		radio_get_settings(&rs);
+		return rs.apx_permit;
+	}
 #endif
 	if (id == UI_SET_W2_HOME) {
 		return w2_home;
@@ -466,11 +471,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
 	settings_t *st;
 #if CONFIG_BEEP
-	if (id == UI_SET_O25_TONE_STYLE) {
+	if (id == UI_SET_O25_TONE_STYLE || id == UI_SET_O25_APX_PERMIT) {
 		// Open25 (dev45rw): the style now, then the radio's settings written again (rs_flags carries it)
-		beep_style_set((uint8_t)(value >= 0 && value < BEEP_STYLES ? value : BEEP_STYLE_STANDARD));
+		if (id == UI_SET_O25_TONE_STYLE) {
+			beep_style_set((uint8_t)(value >= 0 && value < BEEP_STYLES ? value : BEEP_STYLE_STANDARD));
+		}
 		static radio_settings_t rs;	// static: the UI task's stack has no room for it (stack-check)
 		radio_get_settings(&rs);
+		if (id == UI_SET_O25_APX_PERMIT) {
+			rs.apx_permit = value != 0;
+		}
 		radio_set_settings(&rs);
 		return true;
 	}
