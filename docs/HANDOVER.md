@@ -7,12 +7,12 @@ Where the work stands, how it fits together, and how to carry on. **Kept up to d
 
 Last updated: 2026-12-17.
 
-**State:** latest release `open25-dm32-trunk-dev68` (2026-12-14, tag on main at 328a6e4): dev68 firmware (CI 49232447469),
+**State:** latest release `open25-dm32-trunk-dev70` (2026-12-17, tag on main at 30998be; its permit tone and FM recording not yet confirmed by ear on the air). Before it, `open25-dm32-trunk-dev68` (2026-12-14, tag on main at 328a6e4): dev68 firmware (CI 49232447469),
 console unchanged from dev53 (help file, RadioReference key built in). Zip sha256
 9d9668e35277ef5f40e04dfc3837e18bad99984589473afede5bb3d66e34d578; self test ok except the PC Phase 2 decoder (left out).
 The public build leaves Pager TX and the raw air bench out (see below). Before it: `open25-dm32-trunk-dev53` (2026-12-10).
 
-**On `feature/p25-trunking`, not released (2026-12-17): dev70** (commit d8fa9c5, CI 49964625727 green). Firmware: an APX-style talk permit tone (911 Hz pips made by
+**Released on main (2026-12-17): dev70** (commit d8fa9c5, CI 49964625727 green). Firmware: an APX-style talk permit tone (911 Hz pips made by
 our own code, `radio/beep.c`), off by default, setting `apx_permit` (debug link setting 38, `rs_flags` 0x80), in Settings >
 Sound and the console's Audio box. Console: FM calls in `calls.csv` (channel, MHz, length, peak RSSI), calls logged without
 audio (`log_calls`), FM recording (`rec_fm`, off by default). Before it is published: hear the tone on an FM and a DMR
