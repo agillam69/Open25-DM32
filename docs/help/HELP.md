@@ -143,6 +143,16 @@ Press the item's number to go straight to it.
   - **Settings > P25 trunking:** shown on a trunked channel. It sets Skip encrypted, Motorola, Scan sites and Stay
     for replies for that channel's system.
 
+### The APX-style talk permit tone
+
+With firmware dev70 or later, the radio can play four quick pips before every transmission, on analog and digital
+channels. Start talking after them. It is off until you turn it on.
+
+- On the radio: **Settings > Sound > APX-style permit**.
+- In the console: tick **APX-style talk permit tone** in the Audio box. It changes the same setting, and the radio keeps
+  it when switched off.
+- Nothing plays if the radio's beeps are off, or on a channel that has no beeps.
+
 ### Custom Tools
 
 **Main menu > 8 Custom Tools** holds three tools, from RadioFoundry Down Under:
@@ -213,6 +223,9 @@ squelch while held. **Right click** any key for a long press.
 **PC volume** and **Mute** change only what the PC plays, not the radio's own speaker. The line under it names the
 log file for this session. **Recording off/on** shows whether calls are being saved.
 
+**APX-style talk permit tone** turns the radio's own setting on or off (see section 3). It is grey when the radio's
+firmware is older than dev70.
+
 ### The Calls panel
 
 Every call is listed with:
@@ -267,6 +280,9 @@ empties the list. Clear doesn't delete any recordings.
 - **Shortest kept (s):** shorter calls are thrown away.
 - **Call ends after (s):** a reply within this many seconds of silence goes in the same file.
 - **File names:** a pattern made from `{date} {time} {tg} {name} {channel} {from} {who} {kind}`.
+- **Log calls without audio:** calls that are not recorded are still listed in the call log (section 8). On to start with.
+- **Log FM calls:** lists FM calls too. On to start with.
+- **Record FM calls:** saves FM calls as WAV files as well, when **Record calls** is on. Off to start with.
 
 ![Settings: Audio](images/settings-audio.png)
 
@@ -516,6 +532,17 @@ Trunked channels can't be used for dual watch.
    always or never record its talk group or channel.
 
 Encrypted calls are never followed, so they are never recorded.
+
+### The call log
+
+`recordings/calls.csv` lists every P25, DMR and FM call the console hears, recorded or not. A call that was not recorded
+has no file name.
+
+- An FM call has no talk group or caller, so it shows the channel, the frequency, its length and the strongest signal.
+- The console asks the radio about twice a second, so a very short FM call can be missed.
+- Nothing is logged for FM while the monitor is on or the squelch is 0, because the radio then never goes quiet.
+- FM calls are recorded only with both **Record calls** and **Record FM calls** on. They have no talk group, so a
+  talk group rule of "only" leaves them out unless **Record when** is "either" and the channel rule allows them.
 
 ## 9. Systems from RadioReference
 

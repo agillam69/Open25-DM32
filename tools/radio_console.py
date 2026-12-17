@@ -103,6 +103,9 @@ def find_debuglink(extra):
     raise SystemExit("rfoundry_debug.py not found: prepare the source (tools/prepare_upstream.py) or pass --rfoundry-tools")
 
 
+SET_APX_PERMIT = 38         # the radio's SETTING id (debuglink_view_radio.c, dev70)
+
+
 class Player:
     """8 kHz mono out of a jitter buffer: starts after a short fill, plays silence when it runs dry"""
 
@@ -306,6 +309,8 @@ SETTINGS = {
     # Recording
     "rec_on": False, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_ch_mode": "all", "rec_chs": "",
     "rec_join": "both", "rec_min_s": 1.0, "rec_tail_s": 2.5, "rec_name": recordings.PATTERN,
+    # Calls without audio in calls.csv too; FM calls in the Calls panel and the log; FM calls recorded as well
+    "log_calls": True, "fm_calls": True, "rec_fm": False,
     # Audio
     "audio_device": "", "audio_buffer_ms": 160,
     # Interface
@@ -405,6 +410,8 @@ class Calls:
         self.pre_n = 0
         self.last_audio = 0.0
         self.channel = (0, "")   # (number, name) of the radio's channel, from its view
+        self.hz = 0              # its receive frequency
+        self.rssi = None         # the signal now (dBm); a call keeps its strongest
 
     def mark_enc(self, tg=None):
         """The radio found the call in hand encrypted (and left it): no recording is kept, the history says so. tg:
@@ -417,10 +424,13 @@ class Calls:
             return self.meta["p2"]
         if "p1" in self.meta:
             return self.meta["p1"]
-        return self.meta.get("dmr")             # a DMR call the radio plays (conventional or Tier III trunked)
+        if "dmr" in self.meta:                  # a DMR call the radio plays (conventional or Tier III trunked)
+            return self.meta["dmr"]
+        return self.meta.get("fm")              # an open squelch on an analog channel: no talk group, no caller
 
     def kind(self):
-        return "P2" if "p2" in self.meta else "P1" if "p1" in self.meta else "DMR" if "dmr" in self.meta else "P1"
+        return "P2" if "p2" in self.meta else "P1" if "p1" in self.meta else "DMR" if "dmr" in self.meta else \
+            "FM" if "fm" in self.meta else "P1"
 
     def set_meta(self, kind, active, tg=0, src=0, cc_hz=0):
         def num(x):
@@ -456,11 +466,17 @@ class Calls:
         if cur and meta and meta[0] and meta[0] != cur["tg"]:
             self.end()                       # another talk group on the same channel: a new call
             cur = None
+        elif cur and meta and (cur["kind"] == "FM" or self.kind() == "FM") and \
+                (cur["kind"], cur["chan"]) != (self.kind(), (self.channel, self.hz)):
+            self.end()                       # FM has only its channel to tell calls apart (a scan moves on)
+            cur = None
         if cur:
             if meta and meta[1] and not cur["src"]:
                 cur["src"] = meta[1]
             if meta:
                 cur["t_meta"] = now
+                if self.rssi is not None:
+                    cur["rssi"] = self.rssi if cur["rssi"] is None else max(cur["rssi"], self.rssi)
             elif now - max(self.last_audio, cur["t_meta"]) > self.st["rec_tail_s"]:
                 self.end()
         elif meta:
@@ -488,14 +504,16 @@ class Calls:
         name = tg_name(tg, cc) if tg else ""
         cur = {"tg": tg, "src": src, "cc": cc, "name": name, "start": time.time(), "t_meta": now, "samples": 0,
                "wav": None, "file": "", "kind": self.kind(), "ch": self.channel[1],
-               "enc": False}
-        if self.st["rec_on"] and self.wanted(tg):
+               "enc": False, "t0": now, "chan": (self.channel, self.hz), "hz": self.hz, "rssi": self.rssi}
+        fm = cur["kind"] == "FM"
+        if self.st["rec_on"] and (self.st["rec_fm"] or not fm) and self.wanted(tg):
             try:
                 import wave
                 day = self.st.rec_dir() / time.strftime("%Y-%m-%d")
                 day.mkdir(parents=True, exist_ok=True)
-                short = recordings.safe(name.split(" [")[0], 24)
-                path = recordings.unique(day / f"{time.strftime('%H%M%S')}_TG{tg}{'_' + short if short else ''}.wav")
+                short = recordings.safe(self.channel[1] if fm else name.split(" [")[0], 24)
+                what = "FM" if fm else f"TG{tg}"
+                path = recordings.unique(day / f"{time.strftime('%H%M%S')}_{what}{'_' + short if short else ''}.wav")
                 w = wave.open(str(path), "wb")
                 w.setnchannels(1)
                 w.setsampwidth(2)
@@ -511,13 +529,17 @@ class Calls:
         self.pre.clear()
         self.pre_n = 0
         self.cur = cur
-        self.say(call_start={k: cur[k] for k in ("tg", "src", "name", "kind")}, recording=bool(cur["wav"]))
+        self.say(call_start={k: cur[k] for k in ("tg", "src", "name", "kind", "ch")}, recording=bool(cur["wav"]))
 
     def end(self):
         cur, self.cur = self.cur, None
         if not cur:
             return
         secs = cur["samples"] / RATE
+        if cur["kind"] == "FM" or not cur["samples"]:
+            # How long the squelch was open, as far as the view (twice a second) tells: the audio has the silent tail
+            # in it, and without the speaker tap there is none
+            secs = max(0.5, cur["t_meta"] - cur["t0"])
         if cur["wav"]:
             cur["wav"].close()
             if secs < self.st["rec_min_s"] or cur["enc"]:
@@ -529,7 +551,9 @@ class Calls:
         src = cur["src"]
         row = {"time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cur["start"])), "tg": cur["tg"],
                "name": cur["name"], "src": src or "", "who": unit_name(src) if src else "", "secs": round(secs, 1),
-               "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"], "enc": cur["enc"]}
+               "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"], "enc": cur["enc"],
+               "mhz": f"{cur['hz'] / 1e6:.4f}" if cur["hz"] else "",
+               "rssi": "" if cur["rssi"] is None else cur["rssi"]}
         if cur["file"]:
             try:                             # the name pattern (Settings > Recording): the talker is known by now
                 old = Path(cur["file"])
@@ -540,10 +564,12 @@ class Calls:
                     row["file"] = str(new)
             except OSError:
                 pass
+        if cur["file"] or self.st["log_calls"]:
             try:
+                self.st.rec_dir().mkdir(parents=True, exist_ok=True)
                 recordings.add_row(self.st.rec_dir(), row)
-            except OSError:
-                pass
+            except OSError as e:
+                self.say(rec=f"calls.csv not written ({e}): is it open in Excel?")
         self.say(call_end=row, recording=False)
 
     def close(self):
@@ -872,6 +898,11 @@ class Link(threading.Thread):
         self.patches = {}
         self.mot_enable()
         self.tg_sync()
+        self.apx = None
+        try:
+            self.apx_permit()
+        except Exception as e:              # noqa: BLE001
+            self.say(audio=f"talk permit setting: {e}")
         if self.settings.get("p2raw_auto"):
             self.command("p2raw_arm")
         while not self.stop.is_set():
@@ -889,6 +920,7 @@ class Link(threading.Thread):
             self.calls.tick()
             now = time.monotonic()
             if self.scan:
+                self.calls.set_meta("fm", False)    # the view isn't read during a P25 scan
                 self.scan_step(now)
                 if now >= next_shot:            # the screen more slowly while scanning: the link is busy
                     info, data, _ = self.dl.screenshot(tries=1)
@@ -911,6 +943,8 @@ class Link(threading.Thread):
             elif now >= self.next_patch and now - self.audio_at >= 1.5:
                 self.next_patch = now + 10.0
                 self.patch_poll()
+                if self.apx is not None and self.keys.empty():      # it may have been changed in the radio's menu
+                    self.command("apx_permit")
                 self.probe_poll()
                 self.scan_act_poll()
                 self.cand_poll()
@@ -1053,6 +1087,18 @@ class Link(threading.Thread):
             self.calls.channel = (int(v.get("channel_number") or 0), str(v.get("channel_name") or ""))
         except (TypeError, ValueError):
             pass
+        try:
+            self.calls.hz = int(v.get("ch.rx_hz") or 0)
+            self.calls.rssi = int(v["rssi_dbm"]) if v.get("rssi_dbm") not in (None, "") else None
+        except (TypeError, ValueError):
+            self.calls.hz, self.calls.rssi = 0, None
+        if not self.calls.channel[0] and self.calls.hz:     # the VFO has no channel name
+            self.calls.channel = (0, f"{self.calls.hz / 1e6:.4f} MHz")
+        # FM (and AM airband): the squelch open on an analog channel. Held open by hand (monitor, squelch 0) or a
+        # broadcast station playing is not a call
+        self.calls.set_meta("fm", bool(self.settings["fm_calls"]) and str(v.get("ch.mode")) == "fm" and
+                            str(v.get("state")) == "rx" and str(v.get("monitor", "0")) == "0" and
+                            str(v.get("squelch", "1")) != "0" and str(v.get("bcast", "0")) == "0")
         if str(v.get("p25t.on")) == "1":
             active = str(v.get("p25t.state")) == "3"
             src = v.get("p25.src") if str(v.get("p25.src", "0")) != "0" else v.get("p25t.src")
@@ -1280,6 +1326,15 @@ class Link(threading.Thread):
         v = self.dl.view()
         self.say(scan_opts={k: int(v.get("set." + k, 0) or 0) for k in self.SCAN_OPTS if "set." + k in v})
 
+    def apx_permit(self, on=None):
+        """dev70: the radio's "APX-style permit" setting, written first when given, then read back. None: the
+        firmware has no such setting"""
+        if on is not None:
+            self.dl.setting(SET_APX_PERMIT, int(on))
+        v = self.dl.view(["audio"]).get("set.apx_permit")
+        self.apx = None if v is None else str(v) == "1"
+        self.say(apx=self.apx)
+
     # --- dual watch: the marked channel and the one the radio is on ---
 
     def dual(self, what):
@@ -1361,6 +1416,12 @@ class Link(threading.Thread):
                 self.scan_opts(arg)
             except Exception as e:
                 self.say(audio=f"scan options: {e}")
+            return
+        if what == "apx_permit":
+            try:
+                self.apx_permit(arg)
+            except Exception as e:          # noqa: BLE001
+                self.say(audio=f"talk permit setting: {e}", apx=self.apx)
             return
         if what == "p2raw_arm":
             try:
@@ -1590,6 +1651,12 @@ class Console:
         self.recl.grid(row=5, column=0, sticky="w", pady=(4, 0))
         self.p2l = tk.Label(audio, text="", fg=DIM, bg=BG, wraplength=200, justify="left", font=("Segoe UI", 8))
         self.p2l.grid(row=6, column=0, sticky="w")
+        # The radio's own setting (Settings > Sound > APX-style permit): off until ticked
+        self.apx_var = tk.BooleanVar(value=False)
+        self.apx_chk = tk.Checkbutton(audio, text="APX-style talk permit tone", variable=self.apx_var, fg=FG, bg=BG,
+                                      selectcolor="#333", activebackground=BG, takefocus=0, state="disabled",
+                                      command=self.set_apx)
+        self.apx_chk.grid(row=7, column=0, sticky="w")
 
         self.build_history()
         self.build_scan()
@@ -1861,6 +1928,16 @@ class Console:
             self.audiol.configure(text=f"no audio on this PC: {e}")
             return False
 
+    def set_apx(self):
+        if self.link:
+            self.link.keys.put(("cmd", "apx_permit", bool(self.apx_var.get())))
+
+    def show_apx(self, on, linked=True):
+        """The radio's setting: True, False, or None when it has none"""
+        self.apx_var.set(bool(on))
+        self.apx_chk.configure(state="disabled" if on is None else "normal", text="APX-style talk permit tone" +
+                               (" (needs dev70)" if on is None and linked else ""))
+
     def move_audio(self):
         """Put the sound on the speakers the settings name"""
         if self.player is None:
@@ -2076,6 +2153,8 @@ class Console:
         name = row["name"].split(" [")[0] if row["name"] else ""
         if row["kind"] in ("P2", "DMR"):
             name = row["kind"] + " " + name
+        elif row["kind"] == "FM":
+            name = "FM" + (f"  {row['rssi']} dBm" if row.get("rssi") not in (None, "") else "")
         iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, row.get("channel", ""), who,
                                              f"{row['secs']:.0f}", "yes" if row["file"] else ("enc" if row.get("enc") else "")))
         if row["file"]:
@@ -2269,6 +2348,7 @@ class Console:
         Console.open_ports.discard(link.port)
         self.conn_btn.configure(text="Connect")
         self.port_menu.configure(state="normal")
+        self.show_apx(None, linked=False)
         self.win.title("DM-32 console")
         self.linkl.configure(text=f"disconnected from {link.port}", fg=DIM)
 
@@ -2322,7 +2402,7 @@ class Console:
         if "call_start" in kv:
             c = kv["call_start"]
             who = f"  from {c['src']} {unit_name(c['src'])}" if c["src"] else ""
-            self.nowl.configure(text=f"{c['kind'] + ' ' if c['kind'] in ('P2', 'DMR') else ''}TG {c['tg']} {c['name']}{who}")
+            self.nowl.configure(text=f"FM {c['ch']}" if c["kind"] == "FM" else f"{c['kind'] + ' ' if c['kind'] in ('P2', 'DMR') else ''}TG {c['tg']} {c['name']}{who}")
         if "call_end" in kv:
             self.nowl.configure(text="")
             self.history_add(kv["call_end"])
@@ -2333,6 +2413,8 @@ class Console:
             self.recl.configure(text=kv["rec"], fg=BAD)
         if "p2" in kv:
             self.p2l.configure(text="Phase 2: " + kv["p2"])
+        if "apx" in kv:
+            self.show_apx(kv["apx"])
         if "scan_opts" in kv and getattr(self, "scan_dlg", None) is not None:
             self.scan_dlg.fill(kv["scan_opts"])
         if "tg_state" in kv:
@@ -2513,6 +2595,12 @@ class SettingsDialog:
             "of silence: replies within it stay in the same file")
         row(f, 9, "File names", ttk.Entry(f, textvariable=var("rec_name"), width=36),
             "from {" + "} {".join(recordings.TOKENS) + "}")
+        row(f, 10, "Log calls without audio", ttk.Checkbutton(f, variable=var("log_calls", tk.BooleanVar)),
+            "every call gets a line in calls.csv, recorded or not")
+        row(f, 11, "Log FM calls", ttk.Checkbutton(f, variable=var("fm_calls", tk.BooleanVar)),
+            "squelch openings on FM channels: channel, length and signal")
+        row(f, 12, "Record FM calls", ttk.Checkbutton(f, variable=var("rec_fm", tk.BooleanVar)),
+            "with Record calls on, FM calls get a WAV too")
 
         f = page("Audio")
         devs = ["(system default)"] + output_devices()

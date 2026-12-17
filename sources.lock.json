@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev68",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev70",
     "epoch": 1795307532,
     "board": "dm32",
     "application_bytes": null,
@@ -136,7 +136,7 @@
       "mode": "100644"
     },
     "core/debuglink/debuglink_view_radio.c": {
-      "sha256": "557747ead8d17b90a55387739c56ff4473e91d213cfc8a6dd56069b45af0870a",
+      "sha256": "cb1d8abb6139cbc418f9414a8e6642f2f8325cd1841099b7566b55c97e7c625f",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
@@ -364,15 +364,15 @@
       "mode": "100644"
     },
     "core/radio/beep.c": {
-      "sha256": "cb2cdb91c9b006bc02720f7c64048df74501350bfa96052225b9b5bbe60f6e98",
+      "sha256": "82ae84e7810de43443213b793253c4f9935174389214cab1cb5413083346c0d9",
       "mode": "100644"
     },
     "core/radio/beep.h": {
-      "sha256": "dc3dae8b6390619b5311523863bcbdfcde2af20458520b591abf0b6bf089ed2a",
+      "sha256": "c6559898149fb0103aa63d06ece36c31f3775ab0ccd0f64e840199222b0ac3d6",
       "mode": "100644"
     },
     "core/radio/beep_style.h": {
-      "sha256": "90489226d2f6ee49be4547fc88857c8a02bd8f8d80df145f4a2ffd08dbd54880",
+      "sha256": "76d80b503892e5b913d435ba3ca37671be1fdc9f247b53c3eb9f35724aff9b2d",
       "mode": "100644"
     },
     "core/radio/p25_tx_policy.h": {
@@ -380,7 +380,7 @@
       "mode": "100644"
     },
     "core/radio/radio.h": {
-      "sha256": "a4c8a2e0b5582e40d29c6e65a56157f06928f8832c6643b05236b1ecaa8070ce",
+      "sha256": "62366ae43ef39fa71a51389a592534bd20915d18c3f7f18dab63d3a6769c7c65",
       "mode": "100644"
     },
     "core/radio/radio_p25.c": {
@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "1853ce9c0cd9e9bf89e3ce0f9753c143c86bafd3012f97e1c49a6bedab38647a",
+      "sha256": "ee1f3631f0b627ed8ede5af8425047b49ebc5fce8c668dc996511b944d39369f",
       "mode": "100644"
     },
     "core/radio/radio_sm.h": {
@@ -420,7 +420,7 @@
       "mode": "100644"
     },
     "core/settings/settings.h": {
-      "sha256": "3f4e1f7787d4cffe06f1d6fe8d02b59d65c6c20775713f26f643540fd9e493bd",
+      "sha256": "7c07208fab836bed748aa2d44ea7bf6e8b03b42420c0e84e6b97a48c5ad75a80",
       "mode": "100644"
     },
     "core/storage/storage.c": {
@@ -464,7 +464,7 @@
       "mode": "100644"
     },
     "core/ui/ui_menus.c": {
-      "sha256": "abfe41eb3ab0e92ca7c366aea652a8e146a313513535961edfb36a782b2426ce",
+      "sha256": "01b487e47266b4daeb39edd27d43fa4efbfef90a115cadd2f49b75ba92fe3a64",
       "mode": "100644"
     },
     "core/ui/ui_nav.h": {
@@ -480,7 +480,7 @@
       "mode": "100644"
     },
     "core/ui/ui_svc.h": {
-      "sha256": "7e181d15f45bff386f74200f7f5ad95d8044e506a21c7ce530a2983052f525a1",
+      "sha256": "0f22b48ef340da45fcd0139a6417282f33c4b738890ad9fc15879c9e1268ca0f",
       "mode": "100644"
     },
     "core/ui/ui_svc_radio.c": {
@@ -488,7 +488,7 @@
       "mode": "100644"
     },
     "core/ui/ui_svc_storage.c": {
-      "sha256": "d77edbc846aee750469913d88459fd34400df282aa18b02cbe83cbafdd2a18ff",
+      "sha256": "c47189f09b19322e46ff3c53ee2f3c55ad5df32766efdd394aa19b21d3c1db77",
       "mode": "100644"
     },
     "core/ui/ui_svc_stub.c": {
@@ -700,11 +700,11 @@
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {
-      "sha256": "979dfde2bcf37fa0e351d61467b1dca5aa9e6ef1265ef36228a7ad1286d0229c",
+      "sha256": "99f08864c4aae6e45f34532ab3551a87433a587460b2e1ebcaae5db5cc26c43e",
       "mode": "100644"
     },
     "tests/host/radioFeaturesTest.c": {
-      "sha256": "a210d830504e5a5590653c6724d511cbd7076a1bb547108f118934e0c2b7bc6f",
+      "sha256": "f18a58a0da219eaaa0d8407e466062c0a5efd8c19e986c1ab7d7dcb70f156ed5",
       "mode": "100644"
     },
     "tests/host/radioListenBandsTest.c": {
@@ -764,7 +764,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "7b99264b6be0bcc4ac80e59bd893bd94b0e0e82ec7c28f63d49cad4b6d635deb",
+      "sha256": "37efd39b712ef90754bbbad506c54de662237ec3553751d8043c224f0353db44",
       "mode": "100755"
     },
     "tools/ci.sh": {
@@ -800,7 +800,7 @@
       "mode": "100644"
     },
     "tools/rfoundry_debug.py": {
-      "sha256": "92ccbbb13a132a968fe31e3c6daa33df874f65dc113c2828e6dc880f134aa92b",
+      "sha256": "0c8a05d66e318b7a4e7c9fc85c16723de4ef7e299ed2cdcab9b652c3799b264c",
       "mode": "100644"
     },
     "tools/test_classic_bands.py": {

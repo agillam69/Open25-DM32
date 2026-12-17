@@ -112,6 +112,8 @@ typedef struct {
 	uint16_t vox_tail_ms;	// stays keyed this long after the voice stops
 	// Power
 	uint8_t rx_save;	// receiver battery saving (CONFIG_BATTERY_SAVE): 0 off, 1..3 = sleep 1, 2, 4 x the listen time
+	bool apx_permit;	// Open25 (dev70): the APX-style talk permit before every transmission, all modes (beep_style.h).
+				// Here, not with the beeps: it fills a padding byte, so the struct and its stack copies don't grow
 	uint16_t rx_save_idle_s;	// starts after this long without activity
 	uint16_t battery_off_s;	// switch off after this long with the battery critical, 0 = never
 	uint16_t backlight_dim_s;	// for batt_backlight_pct (radio/battery.h): dim after, 0 = never

@@ -5,12 +5,18 @@
 
 Where the work stands, how it fits together, and how to carry on. **Kept up to date with every change** (same commit).
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-17.
 
 **State:** latest release `open25-dm32-trunk-dev68` (2026-12-14, tag on main at 328a6e4): dev68 firmware (CI 49232447469),
 console unchanged from dev53 (help file, RadioReference key built in). Zip sha256
 9d9668e35277ef5f40e04dfc3837e18bad99984589473afede5bb3d66e34d578; self test ok except the PC Phase 2 decoder (left out).
 The public build leaves Pager TX and the raw air bench out (see below). Before it: `open25-dm32-trunk-dev53` (2026-12-10).
+
+**On `feature/p25-trunking`, not released (2026-12-17): dev70** (commit d8fa9c5, CI 49964625727 green). Firmware: an APX-style talk permit tone (911 Hz pips made by
+our own code, `radio/beep.c`), off by default, setting `apx_permit` (debug link setting 38, `rs_flags` 0x80), in Settings >
+Sound and the console's Audio box. Console: FM calls in `calls.csv` (channel, MHz, length, peak RSSI), calls logged without
+audio (`log_calls`), FM recording (`rec_fm`, off by default). Before it is published: hear the tone on an FM and a DMR
+channel, and play back one recorded FM call. No RadioReference file ever goes in this repository or a release.
 
 **Released on main (2026-12-14): dev68.** Firmware only, the console is unchanged. dev68 adds DMR Tier III channels as zone scan stops: one stop per system (a zone's later channels of the system fold into the first, their talk groups join its list), the system's last confirmed control channel hunted first (10 min), listen only (nothing is sent while scanning); stopping the scan on the system puts the channel's own talk groups back. Host test `test_t3_scan`. dev67 adds explicit (multi-block) group voice grants and Phase 2 weak-signal work: the equalizer learns only from trusted symbols, a real lock rides out 720 ms without sync, lost voice headers inside a call are played when the frames read as voice, and a heard call gets 2 s before it counts as lost (simulator results in docs/p25-phase2.md). Neither is tested on air yet. dev64 adds the Custom Tools menu ported from RadioFoundry Down Under (MIT): P25 Site Finder, SmartScan, the POCSAG pager receiver (with a range scan that skips quiet channels, inbox, aliases, frequencies kept over power off) and Pager TX. Since 2026-12-14 the public build leaves Pager TX and the raw air bench out (CONFIG_PAGER_TX=n, CONFIG_AIR_RAW=n in tools/build_classic.py; they stay in the private build): the public firmware transmits only where a channel's own codeplug allows it. Also: Scan during dual watch returns to the user's own zone; scan activity counts passed-over DMR calls; the scan no longer walks the settings flash for channel tags and hot keys. Released 2026-12-14 (not yet run on a radio).
 
@@ -169,7 +175,7 @@ ProScan is the reference PC program for Uniden scanners. What it has that this p
 
 | Gap | ProScan | Here now | Where it would go |
 |---|---|---|---|
-| Call history that lasts, hit counters, search | history log with start, duration, avg RSSI, service type, hit counts (TG/UID), notes, reset at midnight | Calls panel for the session; calls.csv on disk, not loaded back | console |
+| Call history that lasts, hit counters, search | history log with start, duration, avg RSSI, service type, hit counts (TG/UID), notes, reset at midnight | Calls panel for the session; calls.csv on disk (P25, DMR and FM, recorded or not; dev70), not loaded back | console |
 | Alerts | alert light and colours by talk group / service type | none | console (sound, Windows notification, row colours by RadioReference category) |
 | Remote listening | web server with live audio and recordings, Broadcastify / Icecast source, remote control over IP | none | console (local web page; optional Icecast source) |
 | Recording housekeeping | MP3 or WAV, max length, auto-delete by age, ID3/WAV tags, network drives | WAV, shortest kept, any folder | console |

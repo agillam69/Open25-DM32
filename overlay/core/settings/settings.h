@@ -424,6 +424,7 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
 #define SETTINGS_RS_SCAN_BEEP		0x08u
 #define SETTINGS_RS_KEY_BEEP		0x10u
 #define SETTINGS_RS_MOTO_TONES		0x40u	// Open25 (dev45rw): Motorola-style tones (radio/beep_style.h)
+#define SETTINGS_RS_APX_PERMIT		0x80u	// Open25 (dev70): the APX-style talk permit on every channel type
 #define SETTINGS_RS_NO_TALK_PERMIT	0x20u	// the talk permit tone off (0 = on, as before)
 // settings_t.rpt_beacon (taken with the roam_ fields)
 #define SETTINGS_RPT_BEACON		0x01u	// our repeater roles key an idle beacon

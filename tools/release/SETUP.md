@@ -84,6 +84,8 @@ Then **Write to radio**: the editor backs the radio up first, writes, and checks
 
 The **Calls** panel lists every call with its talk group name and caller. **Record > Record calls** saves each call as
 a WAV (rules by talk group and channel in Recording options). Encrypted calls are never followed or recorded.
+`recordings/calls.csv` lists every P25, DMR and FM call, recorded or not; **Record FM calls** in Recording options saves FM
+audio too (off to start with).
 
 **Quick actions**, under the keypad, presses the side keys, starts a scan, and locks out or holds the last talk group.
 Right click a call and **Name unit...** to name its caller; the editor's **Unit IDs** tab has the whole list.

@@ -369,17 +369,34 @@ static bool beep_shared_now(void)
 // W2WFP (docs/spec/w2wfp.md 2): the short permit beep's length
 // (beep.c p_permit_short) plus a little air so the tone is over before the transmitter switches
 #define W2_PERMIT_SHORT_MS	120u
+// Open25 (dev70): the APX-style talk permit before keying: its length, the route's silent block and a little air;
+// then up to APX_DRAIN_MS more while its end is still in the board's buffers
+#define APX_PERMIT_MS		(BEEP_APX_MS + 30u)
+#define APX_DRAIN_MS		200u
 
 static void beep(radio_sm_t *sm, uint8_t b)
 {
 #if CONFIG_BEEP
-	if (radio_tone_off(sm->set.tones_off, b)) {
+	// The APX-style talk permit was asked for by its own setting, which holds over the list of tones off
+	bool apx = sm->set.apx_permit && (b == BEEP_TX_PERMIT || b == BEEP_TX_PERMIT_SHORT);
+	if (!apx && radio_tone_off(sm->set.tones_off, b)) {
 		return;		// Settings > Sound turned it off (the codeplug's settings area)
 	}
 	beep_play((beep_t)b, beep_level_now(sm), beep_shared_now());
 #else
 	(void)sm;
 	(void)b;
+#endif
+}
+
+// A beep still plays, or its audio is still in the board's buffers
+static bool permit_busy(void)
+{
+#if CONFIG_BEEP
+	const hal_audio_t *a = board.audio;
+	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
+#else
+	return false;
 #endif
 }
 
@@ -1992,21 +2009,12 @@ static uint8_t hang_s(uint16_t ms, uint8_t dflt)
 // Longest our DMR end tone waits for the audio path to open after the transmission (the engine's last burst)
 #define DMR_END_WAIT_MS		400u
 
-static bool permit_busy(void)
-{
-#if CONFIG_BEEP
-	const hal_audio_t *a = board.audio;
-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
-#else
-	return false;
-#endif
-}
-
 // Whether the DMR talk permit sounds on the speaker: the radio's own tone when the setting is the default (and the
-// talk permit is on), else the start of transmission tone's sequence when it is set to sound there
+// talk permit is on, or the APX-style one), else the start of transmission tone's sequence when it is set to sound there
 static bool permit_local(const radio_sm_t *sm)
 {
-	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit : sig_local_on(sm, SIG_EV_BEGIN);
+	return sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT ? sm->set.talk_permit || sm->set.apx_permit :
+		sig_local_on(sm, SIG_EV_BEGIN);
 }
 
 static void permit_play(radio_sm_t *sm, uint8_t b)
@@ -9910,6 +9918,10 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 	beep_style_set((st->rs_flags & SETTINGS_RS_MOTO_TONES) ? BEEP_STYLE_MOTOROLA : BEEP_STYLE_STANDARD);	// Open25
 #endif
 	s->talk_permit = (st->rs_flags & SETTINGS_RS_NO_TALK_PERMIT) == 0;
+	s->apx_permit = (st->rs_flags & SETTINGS_RS_APX_PERMIT) != 0;
+#if CONFIG_BEEP
+	beep_apx_set(s->apx_permit);
+#endif
 	s->scan_resume = st->rs_scan_resume;
 	s->scan_hold_s = st->rs_scan_hold_s;
 	s->scan_delay_ms = st->rs_scan_delay_ms;
@@ -9937,6 +9949,7 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 				 (s->scan_priority ? SETTINGS_RS_SCAN_PRIORITY : 0) |
 				 (s->scan_beep ? SETTINGS_RS_SCAN_BEEP : 0) | (s->key_beep ? SETTINGS_RS_KEY_BEEP : 0) |
 				 (s->talk_permit ? 0 : SETTINGS_RS_NO_TALK_PERMIT) |
+				 (s->apx_permit ? SETTINGS_RS_APX_PERMIT : 0) |
 				 (CONFIG_BEEP && beep_style() == BEEP_STYLE_MOTOROLA ? SETTINGS_RS_MOTO_TONES : 0));
 	st->rs_scan_resume = s->scan_resume;
 	st->rs_scan_hold_s = s->scan_hold_s;
@@ -9981,7 +9994,7 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 #if CONFIG_DMR
 	bool inhibit_changed = s->tx_inhibit != sm->set.tx_inhibit;
 	bool reply_changed = s->reply_s != sm->set.reply_s || s->sfr_rx != sm->set.sfr_rx ||
-		s->talk_permit != sm->set.talk_permit	// the permit hold (permit_before_key)
+		s->talk_permit != sm->set.talk_permit || s->apx_permit != sm->set.apx_permit	// the permit hold (permit_before_key)
 #if CONFIG_SIG_TONES
 		|| s->sig_dmr[SIG_EV_BEGIN] != sm->set.sig_dmr[SIG_EV_BEGIN]
 #endif
@@ -9989,6 +10002,9 @@ static void use_settings(radio_sm_t *sm, const radio_settings_t *s, uint32_t now
 #endif
 	sm->set = *s;
 	clamp_settings(&sm->set);
+#if CONFIG_BEEP
+	beep_apx_set(sm->set.apx_permit);
+#endif
 	apply_tot(sm);
 #if CONFIG_DMR_ROAMING
 	roam_cfg_t rc;
@@ -10548,7 +10564,8 @@ static void vfo_step_size_request(radio_sm_t *sm, const radio_req_t *req, uint32
 // The press tone, played now, before the radio keys: its length in ms, 0 = none. P25 and NXDN: the digital start tone
 // when it is set to sound on the speaker (left at its default: only after a hold delay, the short talk permit beep). FM: the short permit beep, only after a hold
 // delay and with the start tone left at its default (a set FM start tone already plays as the radio keys). DMR: none
-// here, its talk permit tone says when the voice goes on air
+// here, its talk permit tone says when the voice goes on air. Open25: with the APX-style talk permit on, that tone
+// before every key-up in every mode but DMR (which plays it in its own hold), unless the start tone is set otherwise
 static uint16_t press_tone(radio_sm_t *sm, bool delayed)
 {
 #if CONFIG_BEEP
@@ -10556,6 +10573,10 @@ static uint16_t press_tone(radio_sm_t *sm, bool delayed)
 		return 0;
 	}
 	uint8_t out = sig_out(sm, SIG_EV_BEGIN);
+	if (sm->set.apx_permit && out == SIG_OUT_DEFAULT && sm->view.ch.mode != RADIO_MODE_DMR && beep_level_now(sm) != 0) {
+		beep(sm, BEEP_TX_PERMIT_SHORT);
+		return APX_PERMIT_MS;
+	}
 #if CONFIG_AIR
 	if (air_mode(sm->view.ch.mode)) {
 		if (out == SIG_OUT_DEFAULT) {
@@ -10598,6 +10619,9 @@ static void ptt_gate_tick(radio_sm_t *sm, uint32_t now_ms)
 			sm->ptt_gate_ms = now_ms + t;
 			return;
 		}
+	}
+	if (sm->ptt_gate == 2 && sm->set.apx_permit && permit_busy() && now_ms - sm->ptt_gate_ms < APX_DRAIN_MS) {
+		return;		// none of the tone is left to go out on air
 	}
 	sm->ptt_gate = 0;
 	ptt_go(sm, 1, now_ms);

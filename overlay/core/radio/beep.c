@@ -55,6 +55,9 @@ static const beep_seg_t m_call_end[] = { { 1000, 40 } };
 static const beep_seg_t m_scan_hold[] = { { 1800, 30 } };
 static const beep_seg_t m_system_back[] = { { 900, 50 }, { 0, 30 }, { 1800, 50 } };
 static uint8_t style;
+// Open25 (dev70): the APX-style talk permit, generated here (BEEP_APX_MS in all)
+static const beep_seg_t apx_permit[] = { { 911, 24 }, { 0, 24 }, { 911, 24 }, { 0, 24 }, { 911, 48 }, { 0, 32 }, { 911, 74 } };
+static bool apx;
 
 #define PAT(p)	{ p, sizeof(p) / sizeof(p[0]) }
 static const struct {
@@ -165,6 +168,11 @@ bool beep_warm_on(void)
 // The style's pattern for b: true (and segs, count) when it has its own
 static bool style_pattern(uint8_t b, const beep_seg_t **segs, uint8_t *count)
 {
+	if (apx && (b == BEEP_TX_PERMIT || b == BEEP_TX_PERMIT_SHORT)) {
+		*segs = apx_permit;
+		*count = sizeof apx_permit / sizeof apx_permit[0];
+		return true;
+	}
 	if (style != BEEP_STYLE_MOTOROLA)
 		return false;
 	const beep_seg_t *p = NULL;
@@ -188,6 +196,11 @@ static bool style_pattern(uint8_t b, const beep_seg_t **segs, uint8_t *count)
 void beep_style_set(uint8_t s)
 {
 	style = s < BEEP_STYLES ? s : BEEP_STYLE_STANDARD;
+}
+
+void beep_apx_set(bool on)
+{
+	apx = on;
 }
 
 uint8_t beep_style(void)

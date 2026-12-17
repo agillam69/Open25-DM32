@@ -517,6 +517,7 @@ typedef enum {
 	// sensitivity RX_SENS_*, the speaker's and the microphone's EQ styles VOICE_EQ_* (radio/voice_audio.h)
 	UI_SET_W2_MIC_SENS, UI_SET_W2_RX_SENS, UI_SET_W2_EQ_RX, UI_SET_W2_EQ_TX,
 	UI_SET_O25_TONE_STYLE,	// Open25 (dev45rw): radio/beep_style.h BEEP_STYLE_* (Settings > Sound)
+	UI_SET_O25_APX_PERMIT,	// Open25 (dev70): radio_settings_t.apx_permit (Settings > Sound)
 	UI_SET_COUNT
 } ui_setting_t;
 
