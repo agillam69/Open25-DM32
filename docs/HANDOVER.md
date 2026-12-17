@@ -12,7 +12,7 @@ console unchanged from dev53 (help file, RadioReference key built in). Zip sha25
 9d9668e35277ef5f40e04dfc3837e18bad99984589473afede5bb3d66e34d578; self test ok except the PC Phase 2 decoder (left out).
 The public build leaves Pager TX and the raw air bench out (see below). Before it: `open25-dm32-trunk-dev53` (2026-12-10).
 
-**On `feature/p25-trunking`, not released (2026-12-17): dev70.** Firmware: an APX-style talk permit tone (911 Hz pips made by
+**On `feature/p25-trunking`, not released (2026-12-17): dev70** (commit d8fa9c5, CI 49964625727 green). Firmware: an APX-style talk permit tone (911 Hz pips made by
 our own code, `radio/beep.c`), off by default, setting `apx_permit` (debug link setting 38, `rs_flags` 0x80), in Settings >
 Sound and the console's Audio box. Console: FM calls in `calls.csv` (channel, MHz, length, peak RSSI), calls logged without
 audio (`log_calls`), FM recording (`rec_fm`, off by default). Before it is published: hear the tone on an FM and a DMR
