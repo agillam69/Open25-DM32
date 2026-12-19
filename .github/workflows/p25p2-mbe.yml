@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 # The PC's AMBE+2 decoder for tools/p25p2 (tools/p25p2/mbe/README.md): mbelib (ISC licence) fetched at a pinned commit
 # and built with our shim into p2mbe.dll (Windows x64) and libp2mbe.so (Linux), each tested through ambe.py, then

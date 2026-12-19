@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Open25-DM32 Contributors
 // Talk group lockout and hold over the debug link (tg_ctl.h)
 #include "config.h"

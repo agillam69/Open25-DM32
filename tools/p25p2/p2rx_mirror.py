@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 # Usage, from this folder: python p2rx_mirror.py capture.wav [snr_db] [ppm]
 # A line-for-line Python mirror of overlay/core/p25/p25p2_rx.c (integer arithmetic, C division), run on the real

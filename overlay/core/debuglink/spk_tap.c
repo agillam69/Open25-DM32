@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Open25-DM32 Contributors
 // The speaker tap (spk_tap.h). The audio driver's context writes the ring, the debug link's task reads it: one writer,
 // one reader, free-running block counts. A reader more than the ring behind skips ahead and counts what it lost.

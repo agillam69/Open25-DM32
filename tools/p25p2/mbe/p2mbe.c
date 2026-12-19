@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Open25-DM32 Contributors
 // A shim over mbelib (ISC licence, fetched at build time, never committed here) for tools/p25p2/ambe.py: AMBE+2
 // 3600x2450 parameter bits, FEC already done, to 160 samples of 8 kHz speech. One decoder state, one caller.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Contributors
 // P25 channels and systems in the codeplug (p25_codeplug.h, docs/spec/p25-codeplug.md)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """ambe.py's checks: the FEC against the DMR silence frame and random frames with errors; with the library built,
 speech out of mbelib (the silence frame quiet, a frame of voice not)."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """The Open25 CSV: a codeplug's talk groups, RX group lists, channels and zones in one spreadsheet-friendly file, to
 export, edit and import again (the codeplug editor's Import / Export menus).

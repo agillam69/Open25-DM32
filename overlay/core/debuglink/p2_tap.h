@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Open25-DM32 Contributors
 // The Phase 2 slot tap (CONFIG_P25_PHASE2): every slot the radio's Phase 2 receiver demodulates on a two-slot voice
 // channel (core/p25/p25p2_rx.h), read by a PC over the debug link, which does the decoding (docs/p25-phase2.md 6).

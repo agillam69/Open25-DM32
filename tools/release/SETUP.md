@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 <!-- Copyright (c) 2026 Open25-DM32 Contributors -->
 
 # Setting up Open25 on a Baofeng DM-32UV ({VERSION})

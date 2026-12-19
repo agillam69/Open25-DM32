@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 <!-- Copyright (c) 2026 Open25-DM32 Contributors -->
 
 # Credits
@@ -6,6 +6,9 @@
 This fork is built from other people's work. Each project keeps its own copyright and licence; the texts are in
 [`LICENSES/`](LICENSES) and [`notices/`](notices). See also [`LICENSE`](LICENSE), [`AUTHORS`](AUTHORS) and
 [`CONTRIBUTORS`](CONTRIBUTORS). None of these projects endorses or supports this fork.
+
+This fork's own work is under the PolyForm Noncommercial License 1.0.0 from 2026-12-19 on (releases up to dev70 stay
+MIT). The projects below keep their own licences; see [`LICENSE`](LICENSE).
 
 ## Built from
 
