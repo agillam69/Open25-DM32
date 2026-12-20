@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """P25 Phase 2 on the PC: the radio receives, this decodes (docs/p25-phase2.md 6).
 

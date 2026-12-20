@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 <!-- Copyright (c) 2026 Open25-DM32 Contributors -->
 
 <p align="center">
@@ -131,6 +131,8 @@ Thank you to everyone who tested Classic, reported problems and contributed impr
 - [Classic r14 documentation](https://github.com/tylerwatt12/Open25-DM32/blob/classic-0.1.0-rc1-r14/README.md) — historical installation, programming, limitations and warnings.
 - [Past releases](https://github.com/tylerwatt12/Open25-DM32/releases) — retained for reference; Classic is no longer maintained.
 - [Source build documentation](BUILD.md) — archived source includes unreleased development changes.
-- [License](LICENSE), [third-party licenses](LICENSES) and [notices](notices).
+- [License](LICENSE), [third-party licenses](LICENSES) and [notices](notices). From 2026-12-19 (after dev70), this
+  fork's own work is under the PolyForm Noncommercial License 1.0.0: free for any noncommercial use, commercial use not
+  allowed. The code it builds on keeps its own licence, mostly MIT. Releases up to dev70 stay MIT.
 
 This repository contains Classic source only. Next source remains private.

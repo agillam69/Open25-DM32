@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 # Prepare the pinned upstream with the Classic overlay, run the host regressions (P25 trunking included) and the
 # Classic policy/product checks, then build an unpinned development application with a cached C-SKY toolchain.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """AMBE+2 3600x2450 voice frames on the PC: the 72-bit air frame's FEC (as core/dmr/ambe/ambeFec.c), then speech
 through mbelib (ISC licence, built as p2mbe.dll / libp2mbe.so by .github/workflows/p25p2-mbe.yml; see tools/p25p2/mbe).

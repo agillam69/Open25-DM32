@@ -3,6 +3,10 @@
 
 # Using RadioFoundry in Your Project
 
+> **Note from Open25-DM32:** this page is RadioFoundry's and is about RadioFoundry's code, which stays MIT. This
+> fork's own work is under the PolyForm Noncommercial License 1.0.0 from 2026-12-19 on, so a commercial product can't
+> use it. [LICENSE](LICENSE) says which parts are which.
+
 RadioFoundry is MIT licensed ([LICENSE](LICENSE)). You may build your own firmware on it, copy parts of it into
 another project, change it, sell it and ship it in a product, open or closed source. You don't need to ask.
 

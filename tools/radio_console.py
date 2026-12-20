@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """Radio console: the DM-32's screen, keys and speaker on a PC over the K1 programming cable's debug link.
 
@@ -1751,7 +1751,7 @@ class Console:
     def about(self):
         messagebox.showinfo("About", "Open25 console for the Baofeng DM-32UV\n\nThe radio's screen, keys "
                             "and audio on the PC, call history, recording, the codeplug editor and the firmware "
-                            "wizard.\n\nMIT licence; see CREDITS.md for the projects it builds on.\n\nHelp: F1",
+                            "wizard.\n\nNoncommercial use only (PolyForm Noncommercial 1.0.0); the parts it builds on keep their own licences, see LICENSE and CREDITS.md.\n\nHelp: F1",
                             parent=self.win)
 
     def scan_options(self):

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 # Reference model for docs/p25-phase2.md (numpy). Run from this folder on a mono 16-bit WAV of discriminator audio:
 #   python p2model.py capture.wav            decode slots (ISCH, DUID, LCCH/FACCH/SACCH) at the file's rate

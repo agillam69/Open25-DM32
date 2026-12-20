@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 <!-- Copyright (c) 2026 Open25-DM32 Contributors -->
 
 # Handover: Open25-DM32 P25 trunking fork
@@ -162,6 +162,7 @@ close the console, then `rfoundry flash rfoundry_dm32.bin --board dm32 --port CO
 |---|---|
 | Phase 2 voice on the radio | Fixed in dev34 and checked on air (1480 of 1480 frames played). The cause was the follower's clock, not the tap (section 8). Open: patched Phase 2 calls on air |
 | Codeplug write from the in-console editor | In-process read, write and verify all tested on a radio (2026-12-02: site scan turned off, 6 bytes, verified) |
+| Licence | From 2026-12-19 (after dev70) this fork's own work is PolyForm Noncommercial 1.0.0 (LICENSE, LICENSES/PolyForm-Noncommercial-1.0.0.txt); upstream parts keep MIT. Own files: SPDX `PolyForm-Noncommercial-1.0.0`, or `MIT AND PolyForm-Noncommercial-1.0.0` where RadioFoundry's copyright line is also there; tylerwatt12's files stay MIT. Releases up to dev70 stay MIT. Lets a noncommercial-only component (e.g. va3bpf's AMBE+2 vocoder) be used; mind DVSI patents |
 | Public release | `open25-dm32-trunk-dev70` (2026-12-17) is the latest (dev68 before it). The README has a short RadioReference section; keep it in step with `tools/release/RADIO-REFERENCE.md`. make_release.py refuses file names with radioreference / recordings, so help pictures avoid them |
 | Site choice | dev23 site preference checked on air (2026-12-02): held metro site 1-9 for 10 min with 16 calls followed and 1 hunt (dev21 with scan: 23 hunts in 4 min). Keep watching over a day |
 | Talk group lockout / hold from the console | Done (dev25, on the radio since 2026-12-03): right click a call, Radio > Locked-out talk groups; resent on connect |
