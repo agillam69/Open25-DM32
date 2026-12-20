@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Contributors
 // The list screens and the screen table (information-architecture.md 4, 6, 8): the Hub with its six destinations,
@@ -5735,6 +5735,7 @@ static const char *about_text(void)
 #endif
 	sb_str(&b, TR(ABOUT_BODY_LICENSE, "License: "));
 	sb_str(&b, "MIT, (c) 2026 The RadioFoundry Authors\n");
+	sb_str(&b, "Open25 parts: PolyForm Noncommercial 1.0.0\n");
 	// The authors (the copyright line above) are everyone who has contributed: too many to list here, so the page
 	// names the maintainers (AUTHORS) and says where the contributors are listed. One maintainer per line, in AUTHORS
 	// order: a comma-joined list wraps mid-name on every display

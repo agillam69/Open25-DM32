@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """Help > Help contents and F1: docs/help/index.html (made by tools/help_build.py from HELP.md) in the web browser. The
 exe carries it (build_console_exe.py) and copies it beside its data folder first, so the page and its pictures stay

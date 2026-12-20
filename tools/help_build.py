@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """docs/help/HELP.md made into docs/help/index.html, the page Help > Help contents opens (F1). Run after editing
 HELP.md; needs the markdown package (pip install markdown), at build time only.
@@ -35,7 +35,7 @@ def main():
     md = (HELP / "HELP.md").read_text(encoding="utf-8")
     body = markdown.markdown(md, extensions=["tables", "toc", "sane_lists"])
     title = "Open25 help"
-    html = (f'<!DOCTYPE html>\n<!-- SPDX-License-Identifier: MIT -->\n<!-- made by tools/help_build.py from HELP.md:'
+    html = (f'<!DOCTYPE html>\n<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->\n<!-- made by tools/help_build.py from HELP.md:'
             f' edit that -->\n<html lang="en"><head><meta charset="utf-8"><title>{title}</title>'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><style>{STYLE}</style></head>'
             f'<body><main>\n{body}\n</main></body></html>\n')

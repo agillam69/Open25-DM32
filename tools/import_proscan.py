@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copyright (c) 2026 Open25-DM32 Contributors
 """Import a ProScan export of a Uniden scanner's favorites (File > Export, the .csv with "Favorites / Systems") into a
 DM-32UV codeplug image: receive-only channels in zones of their own.

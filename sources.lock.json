@@ -32,7 +32,7 @@
   },
   "overlay": {
     "boards/dm32/board.c": {
-      "sha256": "7da1f141e28f68372bfc256de13809a8044189195b2414238903ebd32d0cfd16",
+      "sha256": "954c383099d9e730d7f0aff2660e4cb78b71821f288cdb4607b89c1c3ec5f2d5",
       "mode": "100644"
     },
     "boards/dm32/classic.toml": {
@@ -48,7 +48,7 @@
       "mode": "100644"
     },
     "config/variants/classic.mk": {
-      "sha256": "4a17627b5b8ee65e4b5f039db29e8ef2163d1cb8bdf62c9406f3ef86f7977a29",
+      "sha256": "aaa75224375dc7ad04292c9618475bce725ef7da776d0b14ffaa41022c460f02",
       "mode": "100644"
     },
     "core/acars/acars.c": {
@@ -76,7 +76,7 @@
       "mode": "100644"
     },
     "core/codeplug/codeplug.c": {
-      "sha256": "7e402b618d71fdcca0fc2470a945e8fbafb7ccd1b014c635dbc9cc5c9f392a70",
+      "sha256": "6b88a8c29f01e24aa33b7074f0e5869352c66b99df9765ab98b224d176e4e317",
       "mode": "100644"
     },
     "core/codeplug/codeplug_kv.c": {
@@ -100,7 +100,7 @@
       "mode": "100644"
     },
     "core/config.h": {
-      "sha256": "146ea6dccee36a7634dd980720bedb8dca6b553b6d056562100d1759c44d958f",
+      "sha256": "2b83d6f27935cc285b9b27a761bcd01191551065e962e2e80b74c676b34682b7",
       "mode": "100644"
     },
     "core/cps/cps_fast.c": {
@@ -108,7 +108,7 @@
       "mode": "100644"
     },
     "core/cps/cps_openfw.c": {
-      "sha256": "0a80d0045d664eba0e8c2317b700678861b6cbd5ff4a2b18c57c07fc290f94f3",
+      "sha256": "b6336920e5aeeb49f20f33c76f9414059304225b2e4fbe96fac9d2dfd460c9e3",
       "mode": "100644"
     },
     "core/debuglink/debuglink.c": {
@@ -140,27 +140,27 @@
       "mode": "100644"
     },
     "core/debuglink/p2_tap.c": {
-      "sha256": "cc75f2e4f4b3fee00ad275bab0bd8cd123291885dca85bed8ce0db5c8f662c3c",
+      "sha256": "9015fb0ce87c336add92709edb926bf5daccebdaaf9a0bf7565076d360db5203",
       "mode": "100644"
     },
     "core/debuglink/p2_tap.h": {
-      "sha256": "75088d1b47d87129b589240e3a9fe165fe28b8a7970b74823226afa4cd0b0f1f",
+      "sha256": "be89f771da9917330403c21d49bf388d1cccf0ed7ff62e6c9f96be7ead8b8d29",
       "mode": "100644"
     },
     "core/debuglink/spk_tap.c": {
-      "sha256": "e2b13f4291d5692b931b5bb9778c45d6ca15fcbcc1ff3c4cce69487935eff858",
+      "sha256": "9a5fc0d12c7d1e839f420d3fe245882492425d19920530bf64c5e4c85a08b457",
       "mode": "100644"
     },
     "core/debuglink/spk_tap.h": {
-      "sha256": "14d55cf68ca352da5e67e658e9e6455d16833ca7b86aca5d484bf680a21306c1",
+      "sha256": "ea647c660b2208312a15ddf029fa1c3fab5d43c8cfcca16f29408db294c6b972",
       "mode": "100644"
     },
     "core/debuglink/tg_ctl.c": {
-      "sha256": "94b3fad12a0667b897116fc4f6296eae34cfcdba97114b8768e7d82469a7473d",
+      "sha256": "97b5a5df97cf91e242321a70ba30f40c2c9b5fcbfd1c7582594318b288ba23ff",
       "mode": "100644"
     },
     "core/debuglink/tg_ctl.h": {
-      "sha256": "23e3c6662bed571865f70d44a4e962802e82c5437f849b90305c2588b40e33f6",
+      "sha256": "4d03f0fadb7f577a3b0bc3fd06abd8a9ada20450658f5a846ec235b107b4a5b9",
       "mode": "100644"
     },
     "core/dmr/ambe/ambeVoice.c": {
@@ -196,7 +196,7 @@
       "mode": "100644"
     },
     "core/hostlink/hostlink.c": {
-      "sha256": "ef26e67e8d93b3e5cc5adf0cbc6378d836a7113fd40a0d08085d42eaf1d37f89",
+      "sha256": "ad4242ffae8dd736e79da18da95d310faa11bc1f3005f349f47d2fa8f871dbd9",
       "mode": "100644"
     },
     "core/input/input_engine.c": {
@@ -252,7 +252,7 @@
       "mode": "100644"
     },
     "core/p25/p25_codeplug.c": {
-      "sha256": "4312394980d465ea9b6cc1ff6e0d175b779efacc537099a490c3f7ec67593af8",
+      "sha256": "c0d35b41ccf11a5b24bad5ec70d53f45e12ae74eeeb229c3547f5fb940415a0e",
       "mode": "100644"
     },
     "core/p25/p25_codeplug.h": {
@@ -372,7 +372,7 @@
       "mode": "100644"
     },
     "core/radio/beep_style.h": {
-      "sha256": "76d80b503892e5b913d435ba3ca37671be1fdc9f247b53c3eb9f35724aff9b2d",
+      "sha256": "accf5a00b288a69c8fafd1eef5bd76bf038ee30a6ded74b3ba149507ebd12288",
       "mode": "100644"
     },
     "core/radio/p25_tx_policy.h": {
@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "ee1f3631f0b627ed8ede5af8425047b49ebc5fce8c668dc996511b944d39369f",
+      "sha256": "7c1194eed9a9d9161400c681fe91150570b79bcc6cef040f1666820b401c4307",
       "mode": "100644"
     },
     "core/radio/radio_sm.h": {
@@ -400,7 +400,7 @@
       "mode": "100644"
     },
     "core/radio/radio_tap_diag.h": {
-      "sha256": "3a5d139fd67538562b3e19d6c0ffb3d7482c0317b317315a44b5c57e4c7689e1",
+      "sha256": "cf335adb1a44366391cbe3df7ca0a022ae1559262eda919874620a89ef0efd6a",
       "mode": "100644"
     },
     "core/radio/radio_task.c": {
@@ -464,7 +464,7 @@
       "mode": "100644"
     },
     "core/ui/ui_menus.c": {
-      "sha256": "01b487e47266b4daeb39edd27d43fa4efbfef90a115cadd2f49b75ba92fe3a64",
+      "sha256": "54fdc5e4875fafa695aff79fe0603a62c896a784b891d071532f8fb1949418f2",
       "mode": "100644"
     },
     "core/ui/ui_nav.h": {
@@ -472,11 +472,11 @@
       "mode": "100644"
     },
     "core/ui/ui_screens.c": {
-      "sha256": "46a7e1f015588dd2552b7ba1431b91e98046931bf1fa4be43e182eb63c68f0fa",
+      "sha256": "b0dd40ebe39f8258ac2c136e7e33cc8928d31eef9b960d5fed45be0ee58e274a",
       "mode": "100644"
     },
     "core/ui/ui_screens.h": {
-      "sha256": "1b035b21939685ace05a4c578df31724677bee602335afdc09398615eef41bb9",
+      "sha256": "5eeaed0a965543c3ff4df74a7e9867bae0d9f274b336d64223d3f3e2d65ddaf6",
       "mode": "100644"
     },
     "core/ui/ui_svc.h": {
@@ -488,7 +488,7 @@
       "mode": "100644"
     },
     "core/ui/ui_svc_storage.c": {
-      "sha256": "c47189f09b19322e46ff3c53ee2f3c55ad5df32766efdd394aa19b21d3c1db77",
+      "sha256": "ef0692cc7e60c7805d687f8029a8b9bc90674e23d580ca6bfd04b021369b474f",
       "mode": "100644"
     },
     "core/ui/ui_svc_stub.c": {
@@ -700,7 +700,7 @@
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {
-      "sha256": "99f08864c4aae6e45f34532ab3551a87433a587460b2e1ebcaae5db5cc26c43e",
+      "sha256": "1e604f147d66733ed06ae2287a0abefda5c694c988b448985f6d51615ce2f6f5",
       "mode": "100644"
     },
     "tests/host/radioFeaturesTest.c": {
@@ -764,7 +764,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "37efd39b712ef90754bbbad506c54de662237ec3553751d8043c224f0353db44",
+      "sha256": "db0b33859cc7dd3ce2ff29ea10a88d031be76a40bc48581331071872ab455e71",
       "mode": "100755"
     },
     "tools/ci.sh": {
@@ -804,11 +804,11 @@
       "mode": "100644"
     },
     "tools/test_classic_bands.py": {
-      "sha256": "ccaf0c5226c6662ff1f180bff908ecc8ec847d6369dc27850d2b4c095d710435",
+      "sha256": "418d31ef4a47f5079b80e1be0131e400bea46a5f5b4e4cad350b6b19b218b51d",
       "mode": "100644"
     },
     "tools/test_classic_product.py": {
-      "sha256": "aaab41531fc6559230fc66c530e84865713736178d6b299436501c6686f3ed73",
+      "sha256": "54d86a9a6f966586d3781b47cae3138fca4a776996ec2c70183e708c3ece9fe0",
       "mode": "100644"
     }
   }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Open25-DM32 Contributors
 
 // Open25 (dev31): the receive tap seen from the Phase 2 stall watch (radio_p25.c). The board's platform defines both

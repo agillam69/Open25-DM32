@@ -654,8 +654,31 @@ static int16_t kv_cmode = -1;	// W2WFP: byte 0 of the contacts' modes (w2wfp.md 
 static int16_t kv_csys3 = -1;	// W2WFP: contact 3's trunked system (w2wfp.md 28), -1 the key absent
 static int16_t kv_tsauto_len = -1;	// W2WFP Auto timeslot (w2wfp.md 39): the key's bytes, -1 absent
 static uint8_t kv_tsauto[8];
+// W2WFP: scan list 1 (CODEPLUG_KEY_W2_SCANLIST, w2wfp.md 18.2) and the zone scan byte that picks it; -1 / 0 absent
+static int16_t kv_slist_len = -1;
+static uint8_t kv_slist[CODEPLUG_SCANLIST_HDR + 2u * 20u];
+static uint8_t kv_zscan;
+// A value read from offset on as the real store does: at most max bytes copied, its length from offset answered
+static int kv_value_at(const uint8_t *v, int len, uint16_t offset, void *buf, uint16_t max)
+{
+	if (len < 0) {
+		return -1;
+	}
+	int left = offset < len ? len - offset : 0;
+	memcpy(buf, v + (offset < len ? offset : len), (size_t)(left < max ? left : max));
+	return left;
+}
 int codeplug_kv_get_at(uint16_t key, uint16_t offset, void *buf, uint16_t max)
 {
+	if (key == CODEPLUG_KEY_W2_SCANLIST) {
+		return kv_value_at(kv_slist, kv_slist_len, offset, buf, max);
+	}
+	if (key == CODEPLUG_KEY_W2_ZONE_SCAN && kv_zscan != 0) {
+		if (max != 0) {
+			*(uint8_t *)buf = kv_zscan;	// every zone scans list kv_zscan
+		}
+		return 1;
+	}
 	if (key == CODEPLUG_KEY_W2_TS_AUTO) {
 		if (kv_tsauto_len < 0) {
 			return -1;
@@ -694,6 +717,9 @@ static int kv_colors_len = -1;
 
 int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
 {
+	if (key == CODEPLUG_KEY_W2_SCANLIST) {
+		return kv_value_at(kv_slist, kv_slist_len, 0, buf, max);
+	}
 #if CONFIG_W2_STYLES
 	if (key >= CODEPLUG_KEY_W2_STYLE && key <= CODEPLUG_KEY_W2_STYLE_EXTRA) {
 		int16_t v = kv_w2s[key - CODEPLUG_KEY_W2_STYLE];
@@ -8731,6 +8757,33 @@ static void test_p25_trunk_scan(void)
 	req(RREQ_ZONE_POS, 0);
 	run(100);
 	CHECK(!sm.tscan && sm.view.scan == 0);
+
+	// W2WFP (w2wfp.md 18.2): the zone's scan list, longer than the 16 entries the walk reads at a time. The store
+	// answers a read with the value's length from the offset, not what it copied, so the walk reads only its chunk
+	// (SANITIZE=1 catches a read past it). The list's one channel of the system, 5, is its 19th entry: followed and
+	// named from the list the scan kept
+	memset(kv_slist, 0, sizeof kv_slist);
+	kv_slist[0] = 20;	// entries; no priority channels, no name
+	kv_slist[CODEPLUG_SCANLIST_HDR + 2u * 18u] = 5;
+	kv_slist_len = (int16_t)sizeof kv_slist;
+	kv_zscan = 1;
+	kv_serial++;
+	req(RREQ_ZONE_POS, 2);
+	run(1500);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(sm.tscan);
+	run(200);
+	p25t_title = "P25T TG9";
+	p25t_call(9, true);	// the list's 19th entry, read in its second chunk
+	p25t_title = NULL;
+	p25t_call(300, false);	// still nothing beyond the list
+	req(RREQ_SCAN, RSCAN_STOP);
+	CHECK(!sm.tscan);
+	kv_slist_len = -1;
+	kv_zscan = 0;
+	kv_serial++;
+	req(RREQ_ZONE_POS, 0);
+	run(100);
 
 	// The RX group list (contacts 201 and 9; the private one skipped): talk group 9 followed without a scan
 	chans[3].listen_list = 1;

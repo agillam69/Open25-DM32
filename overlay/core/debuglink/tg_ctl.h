@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 Open25-DM32 Contributors
 // Open25 (dev25): talk group lockout and hold over the debug link (radio_p25.h radio_p25_tg_*), for the console's
 // right click on a call and its lockout list (sent again on connect: the radio keeps the list in RAM). Receive only.

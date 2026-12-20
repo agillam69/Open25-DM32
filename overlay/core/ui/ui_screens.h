@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND PolyForm-Noncommercial-1.0.0
 // Copyright (c) 2026 The RadioFoundry Authors
 // Copyright (c) 2026 Open25-DM32 Contributors
 // Screen drawing (docs/ux/wireframes): layout from the display size, no task or input code, so host tests and the
