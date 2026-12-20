@@ -266,9 +266,8 @@ APRSLIB := $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/a
 aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm
 
-# A test with long output: its FAIL lines and last line only. The test's own exit status is kept, which a pipe into tail
-# would drop (a failing check then passed the run).
-TAIL_RUN = ./$(1) > $(1).out; status=$$?; grep -E "^FAIL|FAILED" $(1).out; tail -1 $(1).out; exit $$status
+# A test with long output: its FAIL lines and last line only, written out (not "| tail -1") so the test's own exit
+# status is kept; a pipe dropped it, and a failing check then passed the run
 TAIL_OUT := fecTest.out mbeTest.out imbeEncTest.out airSoftmodemTest.out nxdnTest.out nxdnEngineTest.out fxpHalvesTest.out fxpHalvesSplitTest.out mbeExactTest.out mbeExactSplitTest.out
 
 run: $(TESTS)
@@ -283,19 +282,19 @@ run: $(TESTS)
 	./dmrPrivacyTest
 	./lrrpTest
 	./airQueueTest
-	$(call TAIL_RUN,fecTest)
+	./fecTest > fecTest.out; status=$$?; grep -E "^FAIL|FAILED" fecTest.out; tail -1 fecTest.out; exit $$status
 	./airFramerTest
 	./p25Test
 	./fxpTest
-	$(call TAIL_RUN,mbeTest)
-	$(call TAIL_RUN,imbeEncTest)
+	./mbeTest > mbeTest.out; status=$$?; grep -E "^FAIL|FAILED" mbeTest.out; tail -1 mbeTest.out; exit $$status
+	./imbeEncTest > imbeEncTest.out; status=$$?; grep -E "^FAIL|FAILED" imbeEncTest.out; tail -1 imbeEncTest.out; exit $$status
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./pocsagTest
-	$(call TAIL_RUN,airSoftmodemTest)
+	./airSoftmodemTest > airSoftmodemTest.out; status=$$?; grep -E "^FAIL|FAILED" airSoftmodemTest.out; tail -1 airSoftmodemTest.out; exit $$status
 	./p25EngineTest
 	./p25EngineTrunkTest
-	$(call TAIL_RUN,nxdnTest)
-	$(call TAIL_RUN,nxdnEngineTest)
+	./nxdnTest > nxdnTest.out; status=$$?; grep -E "^FAIL|FAILED" nxdnTest.out; tail -1 nxdnTest.out; exit $$status
+	./nxdnEngineTest > nxdnEngineTest.out; status=$$?; grep -E "^FAIL|FAILED" nxdnEngineTest.out; tail -1 nxdnEngineTest.out; exit $$status
 	./p25TrunkTest
 	./p25VoiceTest
 	./hrc6000AirTest
@@ -1957,10 +1956,10 @@ mbeExactSplitTest: mbeExactTest.c $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp
 
 run: run-mbe-halves
 run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest
-	$(call TAIL_RUN,fxpHalvesTest)
-	$(call TAIL_RUN,fxpHalvesSplitTest)
-	$(call TAIL_RUN,mbeExactTest)
-	$(call TAIL_RUN,mbeExactSplitTest)
+	./fxpHalvesTest > fxpHalvesTest.out; status=$$?; grep -E "^FAIL|FAILED" fxpHalvesTest.out; tail -1 fxpHalvesTest.out; exit $$status
+	./fxpHalvesSplitTest > fxpHalvesSplitTest.out; status=$$?; grep -E "^FAIL|FAILED" fxpHalvesSplitTest.out; tail -1 fxpHalvesSplitTest.out; exit $$status
+	./mbeExactTest > mbeExactTest.out; status=$$?; grep -E "^FAIL|FAILED" mbeExactTest.out; tail -1 mbeExactTest.out; exit $$status
+	./mbeExactSplitTest > mbeExactSplitTest.out; status=$$?; grep -E "^FAIL|FAILED" mbeExactSplitTest.out; tail -1 mbeExactSplitTest.out; exit $$status
 .PHONY: run-mbe-halves
 
 # Each board's own host tests (boards/<id>/tests/host.mk): a fragment adds its tests to TESTS and a run-boards:: rule

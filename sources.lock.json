@@ -640,7 +640,7 @@
       "mode": "100644"
     },
     "tests/host/Makefile": {
-      "sha256": "d4959aee82a8e06e017b86edd40cbe7edb6846218cd39898c1ad66c63654894b",
+      "sha256": "4fa760b30a0ec6b7a3a31ef471d41af2b3ef12149921557d97a93437cf4de069",
       "mode": "100644"
     },
     "tests/host/mbeTest.c": {
