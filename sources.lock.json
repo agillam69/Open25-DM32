@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "ee1f3631f0b627ed8ede5af8425047b49ebc5fce8c668dc996511b944d39369f",
+      "sha256": "7c1194eed9a9d9161400c681fe91150570b79bcc6cef040f1666820b401c4307",
       "mode": "100644"
     },
     "core/radio/radio_sm.h": {
@@ -700,7 +700,7 @@
       "mode": "100644"
     },
     "tests/host/radioCoreTest.c": {
-      "sha256": "99f08864c4aae6e45f34532ab3551a87433a587460b2e1ebcaae5db5cc26c43e",
+      "sha256": "1e604f147d66733ed06ae2287a0abefda5c694c988b448985f6d51615ce2f6f5",
       "mode": "100644"
     },
     "tests/host/radioFeaturesTest.c": {
