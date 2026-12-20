@@ -232,7 +232,7 @@
       "mode": "100644"
     },
     "core/nxdn/nxdn_call.c": {
-      "sha256": "4d1407120ca35dfdbaa55a87d74593b53099e47d8276f5cbd93cbba734bbe1f8",
+      "sha256": "58d6948498f0665ef9532b173474cc0d8752b6a02ffbc3c42ef81f2d6a639602",
       "mode": "100644"
     },
     "core/nxdn/nxdn_engine.c": {
@@ -640,7 +640,7 @@
       "mode": "100644"
     },
     "tests/host/Makefile": {
-      "sha256": "444fe886ac549e98ae45e204c9db4fe8ebaa4314776edfb48a9e1304efb71581",
+      "sha256": "d4959aee82a8e06e017b86edd40cbe7edb6846218cd39898c1ad66c63654894b",
       "mode": "100644"
     },
     "tests/host/mbeTest.c": {
@@ -809,6 +809,10 @@
     },
     "tools/test_classic_product.py": {
       "sha256": "54d86a9a6f966586d3781b47cae3138fca4a776996ec2c70183e708c3ece9fe0",
+      "mode": "100644"
+    },
+    "tests/host/mbeExactTest.c": {
+      "sha256": "37da84c297b4f03705e59c678f3b0a64cfcbed186df0b969a6891c62a541f683",
       "mode": "100644"
     }
   }

@@ -142,7 +142,9 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 	}
 	if (f->rssi_dbm)
 		c->call.rssi_dbm = f->rssi_dbm;
-	if (f->lich >= 0 && (NXDN_LICH_RF(lich) != NXDN_RF_RDCH || usc == NXDN_USC_UDCH)) {
+	// A conventional call is RDCH, or RTCH as Kenwood radios and repeaters send it in repeat mode (W2WFP, as nxdn_rx.c)
+	if (f->lich >= 0 && ((NXDN_LICH_RF(lich) != NXDN_RF_RDCH && NXDN_LICH_RF(lich) != NXDN_RF_RTCH) ||
+			     usc == NXDN_USC_UDCH)) {
 		c->sf_parts = 0;
 		c->sf_next = -1;
 		return;

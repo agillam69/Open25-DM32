@@ -266,6 +266,11 @@ APRSLIB := $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/a
 aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm
 
+# A test with long output: its FAIL lines and last line only. The test's own exit status is kept, which a pipe into tail
+# would drop (a failing check then passed the run).
+TAIL_RUN = ./$(1) > $(1).out; status=$$?; grep -E "^FAIL|FAILED" $(1).out; tail -1 $(1).out; exit $$status
+TAIL_OUT := fecTest.out mbeTest.out imbeEncTest.out airSoftmodemTest.out nxdnTest.out nxdnEngineTest.out fxpHalvesTest.out fxpHalvesSplitTest.out mbeExactTest.out mbeExactSplitTest.out
+
 run: $(TESTS)
 	./dmrFecTest
 	./dmrSoftBptcTest
@@ -278,19 +283,19 @@ run: $(TESTS)
 	./dmrPrivacyTest
 	./lrrpTest
 	./airQueueTest
-	./fecTest | tail -1
+	$(call TAIL_RUN,fecTest)
 	./airFramerTest
 	./p25Test
 	./fxpTest
-	./mbeTest | tail -1
-	./imbeEncTest | tail -1
+	$(call TAIL_RUN,mbeTest)
+	$(call TAIL_RUN,imbeEncTest)
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./pocsagTest
-	./airSoftmodemTest | tail -1
+	$(call TAIL_RUN,airSoftmodemTest)
 	./p25EngineTest
 	./p25EngineTrunkTest
-	./nxdnTest | tail -1
-	./nxdnEngineTest | tail -1
+	$(call TAIL_RUN,nxdnTest)
+	$(call TAIL_RUN,nxdnEngineTest)
 	./p25TrunkTest
 	./p25VoiceTest
 	./hrc6000AirTest
@@ -317,7 +322,7 @@ clean:
 	rm -f mdnsTest.pcap tftpTest.pcap netTest.expert hrc7000_test_slot.bin codec_desc_test.bin codec_desc_md380.bin \
 		codec_desc_md9600.bin codec_desc_md9600own.bin
 	rm -rf gen
-	rm -f $(TESTS) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTest31.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
+	rm -f $(TESTS) $(TAIL_OUT) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTest31.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
 	rm -f *.gcda *.gcno
@@ -1952,10 +1957,10 @@ mbeExactSplitTest: mbeExactTest.c $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp
 
 run: run-mbe-halves
 run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest
-	./fxpHalvesTest | tail -1
-	./fxpHalvesSplitTest | tail -1
-	./mbeExactTest | tail -1
-	./mbeExactSplitTest | tail -1
+	$(call TAIL_RUN,fxpHalvesTest)
+	$(call TAIL_RUN,fxpHalvesSplitTest)
+	$(call TAIL_RUN,mbeExactTest)
+	$(call TAIL_RUN,mbeExactSplitTest)
 .PHONY: run-mbe-halves
 
 # Each board's own host tests (boards/<id>/tests/host.mk): a fragment adds its tests to TESTS and a run-boards:: rule
