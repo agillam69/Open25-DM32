@@ -307,10 +307,11 @@ def tg_name(tg, cc_hz=0):
 
 SETTINGS = {
     # Recording
-    "rec_on": False, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_ch_mode": "all", "rec_chs": "",
+    "rec_on": True, "rec_dir": "", "rec_mode": "all", "rec_tgs": "", "rec_ch_mode": "all", "rec_chs": "",
     "rec_join": "both", "rec_min_s": 1.0, "rec_tail_s": 2.5, "rec_name": recordings.PATTERN,
-    # Calls without audio in calls.csv too; FM calls in the Calls panel and the log; FM calls recorded as well
-    "log_calls": True, "fm_calls": True, "rec_fm": False,
+    # Calls without audio in calls.csv too; FM calls in the Calls panel and the log; FM calls recorded as well (a WAV
+    # only when FM audio reaches the PC). Every kind is logged and recorded to start with
+    "log_calls": True, "fm_calls": True, "rec_fm": True,
     # Audio
     "audio_device": "", "audio_buffer_ms": 160,
     # Interface
@@ -450,6 +451,7 @@ class Calls:
             self.last_audio = now
         if self.cur:
             self.cur["samples"] += len(pcm)
+            self.cur["loud"] = self.cur["loud"] or loud
             if self.cur["wav"]:
                 self.cur["wav"].writeframes(pcm.tobytes())
         else:
@@ -504,7 +506,8 @@ class Calls:
         name = tg_name(tg, cc) if tg else ""
         cur = {"tg": tg, "src": src, "cc": cc, "name": name, "start": time.time(), "t_meta": now, "samples": 0,
                "wav": None, "file": "", "kind": self.kind(), "ch": self.channel[1],
-               "enc": False, "t0": now, "chan": (self.channel, self.hz), "hz": self.hz, "rssi": self.rssi}
+               "enc": False, "t0": now, "chan": (self.channel, self.hz), "hz": self.hz, "rssi": self.rssi,
+               "loud": now - self.last_audio < self.PRE_S}
         fm = cur["kind"] == "FM"
         if self.st["rec_on"] and (self.st["rec_fm"] or not fm) and self.wanted(tg):
             try:
@@ -542,7 +545,9 @@ class Calls:
             secs = max(0.5, cur["t_meta"] - cur["t0"])
         if cur["wav"]:
             cur["wav"].close()
-            if secs < self.st["rec_min_s"] or cur["enc"]:
+            # Silence only (FM: the radio plays FM on its own speaker path, which the cable does not carry) keeps no WAV
+            cur["silent"] = not cur["loud"] and not cur["enc"]
+            if secs < self.st["rec_min_s"] or cur["enc"] or cur["silent"]:
                 try:
                     os_remove(cur["file"])
                 except OSError:
@@ -553,7 +558,7 @@ class Calls:
                "name": cur["name"], "src": src or "", "who": unit_name(src) if src else "", "secs": round(secs, 1),
                "kind": cur["kind"], "file": cur["file"], "channel": cur["ch"], "enc": cur["enc"],
                "mhz": f"{cur['hz'] / 1e6:.4f}" if cur["hz"] else "",
-               "rssi": "" if cur["rssi"] is None else cur["rssi"]}
+               "rssi": "" if cur["rssi"] is None else cur["rssi"], "silent": cur.get("silent", False)}
         if cur["file"]:
             try:                             # the name pattern (Settings > Recording): the talker is known by now
                 old = Path(cur["file"])
@@ -1563,6 +1568,85 @@ def probe(rd, port):
             pass
 
 
+def fm_status(rec_on, fm_calls, rec_fm):
+    """What happens to FM calls, in one line for the console window and the settings"""
+    if not fm_calls:
+        return "FM calls: not logged or recorded"
+    if not (rec_on and rec_fm):
+        return "FM calls: logged only, FM recording OFF"
+    return "FM calls: logged, recorded when FM audio reaches the PC"
+
+
+def work_area(win):
+    """The desktop's free width and height (the screen less the taskbar), in Tk's pixels"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):     # SPI_GETWORKAREA
+            return r.right - r.left, r.bottom - r.top
+    except (AttributeError, OSError):
+        pass
+    return win.winfo_screenwidth(), win.winfo_screenheight() - 60
+
+
+class ScrollBody:
+    """A window's panels in a frame that scrolls: the window never grows taller than the desktop, and a scroll bar
+    shows only while something is out of sight"""
+
+    def __init__(self, win):
+        from tkinter import ttk
+        self.win = win
+        self.canvas = tk.Canvas(win, bg=BG, highlightthickness=0, bd=0, yscrollincrement=20)
+        self.bar = ttk.Scrollbar(win, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.bar.set)
+        self.frame = tk.Frame(self.canvas, bg=BG)
+        self.canvas.create_window(0, 0, window=self.frame, anchor="nw")
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        win.grid_rowconfigure(0, weight=1)
+        win.grid_columnconfigure(0, weight=1)
+        self.frame.bind("<Configure>", lambda e: self.fit())
+        self.canvas.bind("<Configure>", lambda e: self.show_bar())
+        win.bind("<MouseWheel>", self.wheel, add="+")
+
+    def room(self):
+        """The most height the panels get: the desktop's, less the title bar, the menu and the frame"""
+        return work_area(self.win)[1] - int(70 * self.win.winfo_fpixels("1i") / 96)
+
+    def fit(self):
+        w, h = self.frame.winfo_reqwidth(), self.frame.winfo_reqheight()
+        self.canvas.configure(scrollregion=(0, 0, w, h), width=w, height=min(h, self.room()))
+        self.show_bar()
+        self.win.after_idle(self.on_screen)
+
+    def show_bar(self):
+        if self.frame.winfo_reqheight() > self.canvas.winfo_height() + 1:
+            self.bar.grid(row=0, column=1, sticky="ns")
+        else:
+            self.bar.grid_remove()
+            self.canvas.yview_moveto(0)
+
+    def on_screen(self):
+        """A window grown past the taskbar moves up (a panel shown, a bigger zoom)"""
+        try:
+            if not self.win.winfo_ismapped():
+                return
+            over = self.win.winfo_rooty() + self.win.winfo_height() + 8 - work_area(self.win)[1]
+            if over > 0 and self.win.winfo_y() > 0:
+                self.win.geometry(f"+{self.win.winfo_x()}+{max(0, self.win.winfo_y() - over)}")
+        except tk.TclError:
+            pass
+
+    def wheel(self, e):
+        try:
+            if not self.bar.winfo_ismapped() or e.widget.winfo_class() in (
+                    "Treeview", "Listbox", "Text", "Scale", "TScale", "TCombobox", "TSpinbox"):
+                return
+        except (AttributeError, tk.TclError):
+            return
+        self.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+
+
 class Console:
     """One window per radio. All windows share the process; a port is used by one window at a time"""
 
@@ -1582,8 +1666,9 @@ class Console:
         self.win.title("DM-32 console")
         self.win.protocol("WM_DELETE_WINDOW", self.close)
         self.build_menu()
+        self.body = ScrollBody(self.win).frame
 
-        top = tk.Frame(self.win, bg=BG)
+        top = tk.Frame(self.body, bg=BG)
         top.grid(row=0, column=0, columnspan=2, sticky="we", padx=12, pady=(10, 0))
         tk.Label(top, text="Port", fg=FG, bg=BG).pack(side="left")
         self.port_var = tk.StringVar()
@@ -1596,15 +1681,15 @@ class Console:
         self.conn_btn.pack(side="left", padx=4)
         tk.Button(top, text="New window", command=lambda: app.new_console()).pack(side="left", padx=4)
 
-        self.screen = tk.Label(self.win, bg="black", bd=0)
+        self.screen = tk.Label(self.body, bg="black", bd=0)
         self.screen.grid(row=1, column=0, rowspan=3, padx=12, pady=12)
-        self.info = tk.Label(self.win, text="", fg=FG, bg=BG, justify="left", anchor="w", font=("Consolas", 10))
+        self.info = tk.Label(self.body, text="", fg=FG, bg=BG, justify="left", anchor="w", font=("Consolas", 10))
         self.info.grid(row=4, column=0, sticky="we", padx=12)
-        self.linkl = tk.Label(self.win, text="pick a port and Connect", fg=DIM, bg=BG, anchor="w", justify="left",
+        self.linkl = tk.Label(self.body, text="pick a port and Connect", fg=DIM, bg=BG, anchor="w", justify="left",
                               wraplength=560, font=("Segoe UI", 9))
         self.linkl.grid(row=5, column=0, columnspan=2, sticky="we", padx=12, pady=(0, 8))
 
-        pad = tk.Frame(self.win, bg=BG)
+        pad = tk.Frame(self.body, bg=BG)
         self.pad = pad
         pad.grid(row=1, column=1, padx=(0, 12), pady=12, sticky="n")
         for r, row in enumerate(KEYPAD):
@@ -1631,7 +1716,7 @@ class Console:
         for i, (label, cmd) in enumerate(quick):
             tk.Button(qa, text=label, width=10, command=cmd).grid(row=i // 3, column=i % 3, padx=1, pady=1)
 
-        audio = tk.Frame(self.win, bg=BG)
+        audio = tk.Frame(self.body, bg=BG)
         audio.grid(row=2, column=1, padx=(0, 12), sticky="n")
         tk.Label(audio, text="PC volume", fg=FG, bg=BG).grid(row=0, column=0, sticky="w")
         self.vol = tk.Scale(audio, from_=0, to=400, orient="horizontal", length=200, showvalue=False, bg=BG,
@@ -1647,8 +1732,12 @@ class Console:
         self.audiol = tk.Label(audio, text="", fg=DIM, bg=BG, wraplength=200, justify="left",
                                font=("Segoe UI", 8))
         self.audiol.grid(row=4, column=0, sticky="w")
-        self.recl = tk.Label(audio, text="", fg=DIM, bg=BG, font=("Segoe UI", 9, "bold"), anchor="w")
-        self.recl.grid(row=5, column=0, sticky="w", pady=(4, 0))
+        recf = tk.Frame(audio, bg=BG)
+        recf.grid(row=5, column=0, sticky="w", pady=(4, 0))
+        self.recl = tk.Label(recf, text="", fg=DIM, bg=BG, font=("Segoe UI", 9, "bold"), anchor="w")
+        self.recl.pack(anchor="w")
+        self.fml = tk.Label(recf, text="", fg=DIM, bg=BG, font=("Segoe UI", 9), anchor="w")
+        self.fml.pack(anchor="w")
         self.p2l = tk.Label(audio, text="", fg=DIM, bg=BG, wraplength=200, justify="left", font=("Segoe UI", 8))
         self.p2l.grid(row=6, column=0, sticky="w")
         # The radio's own setting (Settings > Sound > APX-style permit): off until ticked
@@ -1705,6 +1794,11 @@ class Console:
         r = tk.Menu(bar, tearoff=0)
         r.add_checkbutton(label="Record calls", variable=self.rec_var,
                           command=lambda: self.flip("rec_on", self.rec_var))
+        self.fm_vars = {k: tk.BooleanVar(value=st[k]) for k in ("fm_calls", "rec_fm")}
+        r.add_checkbutton(label="Log FM calls", variable=self.fm_vars["fm_calls"],
+                          command=lambda: self.flip("fm_calls", self.fm_vars["fm_calls"]))
+        r.add_checkbutton(label="Record FM calls (needs Record calls and Log FM calls)",
+                          variable=self.fm_vars["rec_fm"], command=lambda: self.flip("rec_fm", self.fm_vars["rec_fm"]))
         r.add_command(label="Recordings: play, name, export...", command=self.recordings_window)
         r.add_command(label="Recording options...", command=lambda: SettingsDialog(self.app, "Recording"))
         r.add_command(label="Open recordings folder", command=lambda: open_path(self.settings.rec_dir()))
@@ -1845,6 +1939,8 @@ class Console:
         for k, var in self.view_vars.items():
             var.set(st[k])
         self.rec_var.set(st["rec_on"])
+        for k, var in self.fm_vars.items():
+            var.set(st[k])
         self.p2_var.set(st["p2_on"])
         if st["keypad"]:
             self.pad.grid()
@@ -1863,6 +1959,9 @@ class Console:
 
     def show_rec(self):
         st = self.settings
+        fm_off = st["fm_calls"] and not (st["rec_on"] and st["rec_fm"])
+        self.fml.configure(text=fm_status(st["rec_on"], st["fm_calls"], st["rec_fm"]),
+                           fg="#ffb74d" if fm_off else DIM)
         if not st["rec_on"]:
             self.recl.configure(text="Recording off", fg=DIM)
             return
@@ -1880,7 +1979,7 @@ class Console:
 
     def build_history(self):
         from tkinter import ttk
-        box = tk.LabelFrame(self.win, text=" Calls ", fg=FG, bg=BG)
+        box = tk.LabelFrame(self.body, text=" Calls ", fg=FG, bg=BG)
         self.hist_box = box
         box.grid(row=1, column=2, rowspan=4, sticky="ns", padx=(0, 12), pady=12)
         self.nowl = tk.Label(box, text="", fg="#81c784", bg=BG, anchor="w", justify="left", wraplength=400,
@@ -2156,7 +2255,8 @@ class Console:
         elif row["kind"] == "FM":
             name = "FM" + (f"  {row['rssi']} dBm" if row.get("rssi") not in (None, "") else "")
         iid = self.hist.insert("", 0, values=(row["time"][11:], row["tg"] or "", name, row.get("channel", ""), who,
-                                             f"{row['secs']:.0f}", "yes" if row["file"] else ("enc" if row.get("enc") else "")))
+                                             f"{row['secs']:.0f}", "yes" if row["file"] else "enc" if row.get("enc") else
+                                             "no audio" if row.get("silent") else "log"))
         if row["file"]:
             self.hist_files[iid] = row["file"]
         for old in self.hist.get_children()[500:]:
@@ -2176,10 +2276,10 @@ class Console:
 
     def build_scan(self):
         from tkinter import ttk
-        box = tk.LabelFrame(self.win, text=" P25 scan ", fg=FG, bg=BG)
+        box = tk.LabelFrame(self.body, text=" P25 scan ", fg=FG, bg=BG)
         self.scan_box = box
         self.scan_shown = False
-        self.scan_btn = tk.Button(self.win, text="Show P25 scan", command=self.toggle_scan)
+        self.scan_btn = tk.Button(self.body, text="Show P25 scan", command=self.toggle_scan)
         self.scan_btn.grid(row=6, column=0, columnspan=2, sticky="w", padx=12, pady=(0, 10))
         self.scan_vars = {}
         for i, (key, label, default, w) in enumerate((("lo", "From MHz", "165.0000", 9), ("hi", "To MHz", "167.6000", 9),
@@ -2599,8 +2699,22 @@ class SettingsDialog:
             "every call gets a line in calls.csv, recorded or not")
         row(f, 11, "Log FM calls", ttk.Checkbutton(f, variable=var("fm_calls", tk.BooleanVar)),
             "squelch openings on FM channels: channel, length and signal")
-        row(f, 12, "Record FM calls", ttk.Checkbutton(f, variable=var("rec_fm", tk.BooleanVar)),
-            "with Record calls on, FM calls get a WAV too")
+        fm_box = ttk.Checkbutton(f, variable=var("rec_fm", tk.BooleanVar))
+        row(f, 12, "Record FM calls", fm_box, "needs Record calls and Log FM calls")
+        fm_note = ttk.Label(f, text="", font=("Segoe UI", 9, "bold"), anchor="w")
+        fm_note.grid(row=13, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        ttk.Label(f, text="The radio plays FM on its own speaker path, which the cable does not carry: an FM call keeps "
+                          "a WAV only\nwhen sound reached the PC. Calls with no sound are logged (Rec: \"no audio\") "
+                          "and keep no file.", foreground="#777", justify="left").grid(
+            row=14, column=0, columnspan=3, sticky="w")
+
+        def fm_state(*_):
+            rec, log, fm = (bool(self.v[k].get()) for k in ("rec_on", "fm_calls", "rec_fm"))
+            fm_box.configure(state="normal" if rec and log else "disabled")
+            fm_note.configure(text=fm_status(rec, log, fm), foreground="#b26a00" if log and not (rec and fm) else "#555")
+        for k in ("rec_on", "fm_calls", "rec_fm"):
+            self.v[k].trace_add("write", fm_state)
+        fm_state()
 
         f = page("Audio")
         devs = ["(system default)"] + output_devices()
