@@ -24,6 +24,9 @@ static const uint8_t fn_action[KEYFN_COUNT] = {
 	[KEYFN_SCAN_MODE] = ACT_SCAN_MODE,
 	[KEYFN_BRIGHT_DARK] = ACT_BRIGHT_DARK,
 	[KEYFN_JUMP_1] = ACT_JUMP_1, [KEYFN_JUMP_2] = ACT_JUMP_2, [KEYFN_JUMP_3] = ACT_JUMP_3, [KEYFN_JUMP_4] = ACT_JUMP_4,
+#if CONFIG_VOICE_ANNOUNCE
+	[KEYFN_SPEAK] = ACT_SPEAK_STATUS,
+#endif
 };
 
 bool keyassign_allowed(uint8_t fn, bool hold)
@@ -41,6 +44,14 @@ bool keyassign_allowed(uint8_t fn, bool hold)
 #endif
 #if !CONFIG_P25_TRUNK
 	if (fn == KEYFN_TG_LOCKOUT || fn == KEYFN_TG_HOLD) {
+		return false;
+	}
+#endif
+	if (fn == KEYFN_UNUSED_29) {
+		return false;	// not a function in this build
+	}
+#if !CONFIG_VOICE_ANNOUNCE
+	if (fn == KEYFN_SPEAK) {
 		return false;
 	}
 #endif

@@ -17,7 +17,7 @@ import zipfile
 import boards
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "open25-classic-0.1.0-rc1-r15-trunk-dev70"
+VERSION = "open25-classic-0.1.0-rc1-r15-trunk-dev74"
 PROFILE = {
     "PRODUCT_CLASSIC": "y", "CPS_RFKV_ONLY": "y",
     "FM": "y", "DMR": "y", "P25": "y", "NXDN": "y", "HRC7000_NATIVE_RX": "y", "P25_MIC_AGC": "y",
@@ -26,6 +26,8 @@ PROFILE = {
     # Pager TX and the raw air bench (AIR_RAW) stay in the private build: this firmware transmits only where a
     # channel's own codeplug allows it.
     "P25_DISCOVERY": "y", "SMARTSCAN": "y", "POCSAG": "y", "AIR_RAW": "n", "PAGER_TX": "n",
+    # Open25: channel announcements from a voice pack in the data flash (tools/voice_pack.py)
+    "VOICE_ANNOUNCE": "y",
 }
 
 

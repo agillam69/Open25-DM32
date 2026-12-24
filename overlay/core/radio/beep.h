@@ -40,6 +40,8 @@ typedef enum {
 // A signaling tone (sigtone.h): steps handed to beep_play_custom, not a fixed pattern. Not in the enum: it has no entry
 // in the pattern table, and the beep reel and the debug link go through that
 #define BEEP_CUSTOM	((beep_t)BEEP_COUNT)
+// Open25: PCM from a source (beep_play_pcm), the channel announcements (core/voice)
+#define BEEP_PCM	((beep_t)(BEEP_COUNT + 1))
 
 typedef struct {
 	uint16_t hz;		// 0 = silence, BEEP_HZ_SWEEP = the sweep
@@ -91,6 +93,9 @@ void beep_play(beep_t b, uint8_t level, bool shared);
 void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool shared);
 // Every radio poll: stop the beep's own stream once the pattern is over (shared: the voice stream took over), and
 // let the amplifier go once its hang has run out
+// Open25: play samples a source gives (CONFIG_VOICE_ANNOUNCE) at level 1..100, as beep_play otherwise. The
+// source runs on the audio side: it fills n samples and returns false once it has no more
+void beep_play_pcm(bool (*src)(int16_t *out, unsigned n), uint8_t level, bool shared);
 void beep_service(bool shared, uint32_t now_ms);
 #define BEEP_SERVICE_NOW	1	// beep_service takes now_ms (the beep reel builds older beep.h files too)
 // The user or the radio did something a sound may follow (a key, PTT, a reception, a beep): on a board with

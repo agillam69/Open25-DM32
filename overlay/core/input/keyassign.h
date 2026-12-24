@@ -48,6 +48,8 @@ typedef enum {
 	KEYFN_BRIGHT_DARK,	// W2WFP: Bright mode / Dark mode (w2wfp.md 30, CONFIG_W2_STYLES)
 	// Open25 (dev46rw): go to quick jump 1-4's zone and channel (CODEPLUG_KEY_O25_JUMPS, set in the codeplug editor)
 	KEYFN_JUMP_1, KEYFN_JUMP_2, KEYFN_JUMP_3, KEYFN_JUMP_4,
+	KEYFN_UNUSED_29,	// not used here: keeps the numbers the same as other Open25 builds (codeplugs stay compatible)
+	KEYFN_SPEAK,		// Open25: Channel Announce, say the zone, channel or frequency (CONFIG_VOICE_ANNOUNCE)
 	KEYFN_COUNT
 } keyfn_t;
 

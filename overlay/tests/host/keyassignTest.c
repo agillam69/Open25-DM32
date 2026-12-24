@@ -159,12 +159,20 @@ static void test_toggles(void)
 		// W2WFP's, after Open25's: KEYFN_NIGHT 22, KEYFN_SCAN_MODE 23, KEYFN_BRIGHT_DARK 24 in this build
 		{ KEYFN_NIGHT, 22, ACT_NIGHT }, { KEYFN_SCAN_MODE, 23, ACT_SCAN_MODE },
 		{ KEYFN_BRIGHT_DARK, 24, ACT_BRIGHT_DARK },
+#if CONFIG_VOICE_ANNOUNCE
+		{ KEYFN_SPEAK, 30, ACT_SPEAK_STATUS },	// Open25: Channel Announce
+#endif
 	};
 	// Stored in the codeplug's slots: append only, so every value that shipped keeps its number
 	CHECK(KEYFN_DEFAULT == 0 && KEYFN_NONE == 1 && KEYFN_MONITOR == 2 && KEYFN_TALK_TARGET == 3 &&
 	      KEYFN_POWER == 4 && KEYFN_ZONE_UP == 5 && KEYFN_ZONE_DOWN == 6 && KEYFN_SCAN == 7 && KEYFN_EMERGENCY == 8);
-	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_COUNT == 29);
+	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_COUNT == 31);
 	CHECK(KEYFN_JUMP_1 == 25 && KEYFN_JUMP_4 == 28);	// Open25 (dev46rw)
+	CHECK(KEYFN_SPEAK == 30);			// Open25: Channel Announce
+	CHECK(!keyassign_allowed(KEYFN_UNUSED_29, false) && !keyassign_allowed(KEYFN_UNUSED_29, true));
+#if !CONFIG_VOICE_ANNOUNCE
+	CHECK(!keyassign_allowed(KEYFN_SPEAK, false) && !keyassign_allowed(KEYFN_SPEAK, true));
+#endif
 	CHECK(KEYFN_TG_LOCKOUT == 20 && KEYFN_TG_HOLD == 21);
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
 		uint16_t s[KEYASSIGN_SLOTS] = { 0 };

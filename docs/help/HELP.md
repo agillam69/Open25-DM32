@@ -221,7 +221,11 @@ squelch while held. **Right click** any key for a long press.
 ### Audio
 
 **PC volume** and **Mute** change only what the PC plays, not the radio's own speaker. The line under it names the
-log file for this session. **Recording off/on** shows whether calls are being saved.
+log file for this session. **Recording off/on** shows whether calls are being saved. The line under it says
+what happens to FM calls; **FM recording OFF** in orange means FM calls are only logged.
+
+When the window would be taller than the screen, it stops at the screen's height and gets a scroll bar (the mouse
+wheel scrolls it too).
 
 **APX-style talk permit tone** turns the radio's own setting on or off (see section 3). It is grey when the radio's
 firmware is older than dev70.
@@ -234,7 +238,8 @@ Every call is listed with:
 - **Channel**
 - **From:** the caller's radio ID, with its name if you have one
 - **Sec:** how long the call lasted
-- **Rec:** whether it was recorded
+- **Rec:** what became of the call: "yes" (recorded; double click to play), "log" (logged only), "no audio"
+  (recording was on but no sound reached the PC, so no file was kept) or "enc" (encrypted)
 
 **Double click** a call to play its recording. **Right click** a call for more:
 - Play, or Name this recording
@@ -267,7 +272,7 @@ empties the list. Clear doesn't delete any recordings.
 ![Settings: Recording](images/settings-recording.png)
 
 **Recording:**
-- **Record calls:** on or off.
+- **Record calls:** on or off. On to start with.
 - **Folder:** where recordings go. Leave it empty for `recordings/` beside the program.
 - **Talk group rule** and **Talk groups:**
   - "all" records every talk group.
@@ -282,7 +287,11 @@ empties the list. Clear doesn't delete any recordings.
 - **File names:** a pattern made from `{date} {time} {tg} {name} {channel} {from} {who} {kind}`.
 - **Log calls without audio:** calls that are not recorded are still listed in the call log (section 8). On to start with.
 - **Log FM calls:** lists FM calls too. On to start with.
-- **Record FM calls:** saves FM calls as WAV files as well, when **Record calls** is on. Off to start with.
+- **Record FM calls:** saves FM calls as WAV files as well. On to start with. It needs **Record calls** and
+  **Log FM calls** on, and is greyed out without them. The orange line under it says when FM calls are only logged.
+  The DM-32 plays FM on its own speaker path, which the programming cable does not carry, so an FM call usually
+  reaches the PC without sound: it is then logged with Rec "no audio" and keeps no file. Any call with no sound at
+  all keeps no file.
 
 ![Settings: Audio](images/settings-audio.png)
 
@@ -541,7 +550,8 @@ has no file name.
 - An FM call has no talk group or caller, so it shows the channel, the frequency, its length and the strongest signal.
 - The console asks the radio about twice a second, so a very short FM call can be missed.
 - Nothing is logged for FM while the monitor is on or the squelch is 0, because the radio then never goes quiet.
-- FM calls are recorded only with both **Record calls** and **Record FM calls** on. They have no talk group, so a
+- FM calls are recorded only with **Record calls**, **Log FM calls** and **Record FM calls** on, and only when sound
+  reached the PC (see Record FM calls above). They have no talk group, so a
   talk group rule of "only" leaves them out unless **Record when** is "either" and the channel rule allows them.
 
 ## 9. Systems from RadioReference

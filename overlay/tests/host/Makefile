@@ -225,6 +225,11 @@ TESTS   += sigToneTest
 sigToneTest: sigToneTest.c $(CORE)/radio/sigtone.c $(CORE)/radio/sigtone.h $(CORE)/radio/beep.c $(CORE)/radio/beep.h
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ sigToneTest.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c
 
+# Open25: the channel announcements' voice pack, against a fake flash and beep path
+TESTS   += voicePackTest
+voicePackTest: voicePackTest.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_pack.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -DCONFIG_VOICE_ANNOUNCE=1 -o $@ voicePackTest.c $(CORE)/voice/voice_pack.c
+
 # Tables of settings-area keys (core/codeplug/codeplug_keys.c) and the radio core's (core/radio/radio_keys.h): lookup,
 # the types and ranges, apply, write-back
 TESTS   += radioKeysTest
@@ -266,6 +271,10 @@ APRSLIB := $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/a
 aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
 	$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm
 
+# A test with long output: its FAIL lines and last line only, written out (not "| tail -1") so the test's own exit
+# status is kept; a pipe dropped it, and a failing check then passed the run
+TAIL_OUT := fecTest.out mbeTest.out imbeEncTest.out airSoftmodemTest.out nxdnTest.out nxdnEngineTest.out fxpHalvesTest.out fxpHalvesSplitTest.out mbeExactTest.out mbeExactSplitTest.out
+
 run: $(TESTS)
 	./dmrFecTest
 	./dmrSoftBptcTest
@@ -278,19 +287,19 @@ run: $(TESTS)
 	./dmrPrivacyTest
 	./lrrpTest
 	./airQueueTest
-	./fecTest | tail -1
+	./fecTest > fecTest.out; status=$$?; grep -E "^FAIL|FAILED" fecTest.out; tail -1 fecTest.out; exit $$status
 	./airFramerTest
 	./p25Test
 	./fxpTest
-	./mbeTest | tail -1
-	./imbeEncTest | tail -1
+	./mbeTest > mbeTest.out; status=$$?; grep -E "^FAIL|FAILED" mbeTest.out; tail -1 mbeTest.out; exit $$status
+	./imbeEncTest > imbeEncTest.out; status=$$?; grep -E "^FAIL|FAILED" imbeEncTest.out; tail -1 imbeEncTest.out; exit $$status
 	for v in $(VOICE_SETS); do ./imbeVoiceGen --check $(VOICE)/$$v.pcm $(VOICE)/$$v.imbe || exit 1; done
 	./pocsagTest
-	./airSoftmodemTest | tail -1
+	./airSoftmodemTest > airSoftmodemTest.out; status=$$?; grep -E "^FAIL|FAILED" airSoftmodemTest.out; tail -1 airSoftmodemTest.out; exit $$status
 	./p25EngineTest
 	./p25EngineTrunkTest
-	./nxdnTest | tail -1
-	./nxdnEngineTest | tail -1
+	./nxdnTest > nxdnTest.out; status=$$?; grep -E "^FAIL|FAILED" nxdnTest.out; tail -1 nxdnTest.out; exit $$status
+	./nxdnEngineTest > nxdnEngineTest.out; status=$$?; grep -E "^FAIL|FAILED" nxdnEngineTest.out; tail -1 nxdnEngineTest.out; exit $$status
 	./p25TrunkTest
 	./p25VoiceTest
 	./hrc6000AirTest
@@ -317,7 +326,7 @@ clean:
 	rm -f mdnsTest.pcap tftpTest.pcap netTest.expert hrc7000_test_slot.bin codec_desc_test.bin codec_desc_md380.bin \
 		codec_desc_md9600.bin codec_desc_md9600own.bin
 	rm -rf gen
-	rm -f $(TESTS) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTest31.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
+	rm -f $(TESTS) $(TAIL_OUT) dmrDataTest.out ipGatewayTest.pcap ipGatewayTest16.pcap ipGatewayTest31.pcap ipGatewayTestShared.pcap ipGatewayTestAir440.pcap \
 		ipGatewayTest.expert
 	rm -rf *.dSYM out
 	rm -f *.gcda *.gcno
@@ -969,11 +978,12 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: voiceAudioTest ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: voiceAudioTest ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest voicePackTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
 	./sigToneTest
+	./voicePackTest
 	./micGainTest
 	./voiceAudioTest
 	./refTrimTest
@@ -1952,10 +1962,10 @@ mbeExactSplitTest: mbeExactTest.c $(MBE) $(wildcard $(CORE)/mbe/*.h) $(CORE)/dsp
 
 run: run-mbe-halves
 run-mbe-halves: fxpHalvesTest fxpHalvesSplitTest mbeExactTest mbeExactSplitTest
-	./fxpHalvesTest | tail -1
-	./fxpHalvesSplitTest | tail -1
-	./mbeExactTest | tail -1
-	./mbeExactSplitTest | tail -1
+	./fxpHalvesTest > fxpHalvesTest.out; status=$$?; grep -E "^FAIL|FAILED" fxpHalvesTest.out; tail -1 fxpHalvesTest.out; exit $$status
+	./fxpHalvesSplitTest > fxpHalvesSplitTest.out; status=$$?; grep -E "^FAIL|FAILED" fxpHalvesSplitTest.out; tail -1 fxpHalvesSplitTest.out; exit $$status
+	./mbeExactTest > mbeExactTest.out; status=$$?; grep -E "^FAIL|FAILED" mbeExactTest.out; tail -1 mbeExactTest.out; exit $$status
+	./mbeExactSplitTest > mbeExactSplitTest.out; status=$$?; grep -E "^FAIL|FAILED" mbeExactSplitTest.out; tail -1 mbeExactSplitTest.out; exit $$status
 .PHONY: run-mbe-halves
 
 # Each board's own host tests (boards/<id>/tests/host.mk): a fragment adds its tests to TESTS and a run-boards:: rule

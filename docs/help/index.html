@@ -18,7 +18,7 @@ a { color: #0b7a7a; }
 img[src*="radio-"] { width: 220px; }
 hr { border: 0; border-top: 1px solid #ddd; margin: 24px 0; }
 </style></head><body><main>
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 <!-- Copyright (c) 2026 Open25-DM32 Contributors -->
 
 <h1 id="open25-for-the-baofeng-dm-32uv-help">Open25 for the Baofeng DM-32UV: help</h1>
@@ -321,7 +321,10 @@ squelch while held. <strong>Right click</strong> any key for a long press.</p>
 </table>
 <h3 id="audio">Audio</h3>
 <p><strong>PC volume</strong> and <strong>Mute</strong> change only what the PC plays, not the radio's own speaker. The line under it names the
-log file for this session. <strong>Recording off/on</strong> shows whether calls are being saved.</p>
+log file for this session. <strong>Recording off/on</strong> shows whether calls are being saved. The line under it says
+what happens to FM calls; <strong>FM recording OFF</strong> in orange means FM calls are only logged.</p>
+<p>When the window would be taller than the screen, it stops at the screen's height and gets a scroll bar (the mouse
+wheel scrolls it too).</p>
 <p><strong>APX-style talk permit tone</strong> turns the radio's own setting on or off (see section 3). It is grey when the radio's
 firmware is older than dev70.</p>
 <h3 id="the-calls-panel">The Calls panel</h3>
@@ -331,7 +334,8 @@ firmware is older than dev70.</p>
 - <strong>Channel</strong>
 - <strong>From:</strong> the caller's radio ID, with its name if you have one
 - <strong>Sec:</strong> how long the call lasted
-- <strong>Rec:</strong> whether it was recorded</p>
+- <strong>Rec:</strong> what became of the call: "yes" (recorded; double click to play), "log" (logged only), "no audio"
+  (recording was on but no sound reached the PC, so no file was kept) or "enc" (encrypted)</p>
 <p><strong>Double click</strong> a call to play its recording. <strong>Right click</strong> a call for more:
 - Play, or Name this recording
 - Name unit NNN (the caller)
@@ -384,7 +388,7 @@ empties the list. Clear doesn't delete any recordings.</p>
 <p><strong>Console &gt; Settings...</strong> has four tabs. <strong>Save</strong> keeps the changes.</p>
 <p><img alt="Settings: Recording" src="images/settings-recording.png" /></p>
 <p><strong>Recording:</strong>
-- <strong>Record calls:</strong> on or off.
+- <strong>Record calls:</strong> on or off. On to start with.
 - <strong>Folder:</strong> where recordings go. Leave it empty for <code>recordings/</code> beside the program.
 - <strong>Talk group rule</strong> and <strong>Talk groups:</strong>
   - "all" records every talk group.
@@ -399,7 +403,11 @@ empties the list. Clear doesn't delete any recordings.</p>
 - <strong>File names:</strong> a pattern made from <code>{date} {time} {tg} {name} {channel} {from} {who} {kind}</code>.
 - <strong>Log calls without audio:</strong> calls that are not recorded are still listed in the call log (section 8). On to start with.
 - <strong>Log FM calls:</strong> lists FM calls too. On to start with.
-- <strong>Record FM calls:</strong> saves FM calls as WAV files as well, when <strong>Record calls</strong> is on. Off to start with.</p>
+- <strong>Record FM calls:</strong> saves FM calls as WAV files as well. On to start with. It needs <strong>Record calls</strong> and
+  <strong>Log FM calls</strong> on, and is greyed out without them. The orange line under it says when FM calls are only logged.
+  The DM-32 plays FM on its own speaker path, which the programming cable does not carry, so an FM call usually
+  reaches the PC without sound: it is then logged with Rec "no audio" and keeps no file. Any call with no sound at
+  all keeps no file.</p>
 <p><img alt="Settings: Audio" src="images/settings-audio.png" /></p>
 <p><strong>Audio:</strong> the PC's output device and the buffer. A bigger buffer means fewer dropouts but more delay. Changes apply at
 the next Connect.</p>
@@ -698,7 +706,8 @@ has no file name.</p>
 <li>An FM call has no talk group or caller, so it shows the channel, the frequency, its length and the strongest signal.</li>
 <li>The console asks the radio about twice a second, so a very short FM call can be missed.</li>
 <li>Nothing is logged for FM while the monitor is on or the squelch is 0, because the radio then never goes quiet.</li>
-<li>FM calls are recorded only with both <strong>Record calls</strong> and <strong>Record FM calls</strong> on. They have no talk group, so a
+<li>FM calls are recorded only with <strong>Record calls</strong>, <strong>Log FM calls</strong> and <strong>Record FM calls</strong> on, and only when sound
+  reached the PC (see Record FM calls above). They have no talk group, so a
   talk group rule of "only" leaves them out unless <strong>Record when</strong> is "either" and the channel rule allows them.</li>
 </ul>
 <h2 id="9-systems-from-radioreference">9. Systems from RadioReference</h2>
