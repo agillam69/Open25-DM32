@@ -100,6 +100,9 @@ static void cw_cancel(radio_sm_t *sm);
 #if CONFIG_POSITION
 #include "position/position.h"		// our position for DMR GPS Info and LRRP (docs/spec/position.md)
 #endif
+#if CONFIG_VOICE_ANNOUNCE
+#include "voice/voice_pack.h"		// Open25: channel announcements
+#endif
 
 static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms);
 
@@ -9901,6 +9904,9 @@ static void settings_to_radio(const settings_t *st, radio_settings_t *s)
 		clamp_settings(s);
 	}
 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
+#if CONFIG_VOICE_ANNOUNCE
+	vp_set_enabled((st->reserved10[0] & SETTINGS_O25_VOICE_ON) != 0);	// Open25: off in a record from before it
+#endif
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		s->sig_dmr[i] = st->sig_dmr[i];	// 0 = default, in a record from before them; clamp_settings checks
@@ -9972,6 +9978,9 @@ static void radio_to_settings(const radio_settings_t *s, uint32_t now_ms)
 	st->rs_dual_delay = (uint8_t)(s->dual_delay_ms / 100u + 1u);
 	st->rs_bcast_step = (uint8_t)(s->bcast_step + 1u);
 	settings_set_tones_off(st, s->tones_off);
+#if CONFIG_VOICE_ANNOUNCE
+	st->reserved10[0] = (uint8_t)((st->reserved10[0] & ~SETTINGS_O25_VOICE_ON) | (vp_enabled() ? SETTINGS_O25_VOICE_ON : 0u));
+#endif
 #if CONFIG_SIG_TONES
 	for (int i = 0; i < SIG_EV_COUNT; i++) {
 		st->sig_dmr[i] = s->sig_dmr[i];
@@ -10465,6 +10474,11 @@ static void ch_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, u
 			channel_step(sm, dir, now_ms);
 		}
 	}
+#if CONFIG_VOICE_ANNOUNCE
+	if (!sm->view.vfo && sm->have_channels && sm->view.zone_pos < sm->zone.count) {
+		vp_channel((uint16_t)(sm->view.zone_pos + 1u), sm->zone.channels[sm->view.zone_pos], now_ms);	// Open25: the knob and arrows
+	}
+#endif
 }
 
 static void vfo_step_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint32_t now_ms)
@@ -10489,6 +10503,9 @@ static void zone_pos_request(radio_sm_t *sm, const radio_req_t *req, bool busy, 
 	if (channel_read(sm->zone.channels[pos], &ch)) {
 		set_channel(sm, pos, &ch);
 		tune(sm, now_ms);
+#if CONFIG_VOICE_ANNOUNCE
+		vp_channel((uint16_t)(pos + 1u), sm->zone.channels[pos], now_ms);	// Open25: "Channel n", its place in the zone as the screen shows it
+#endif
 	}
 }
 
@@ -10505,6 +10522,9 @@ static void zone_request(radio_sm_t *sm, const radio_req_t *req, bool busy, uint
 		set_channel(sm, pos, &ch);
 		sm->have_channels = true;
 		tune(sm, now_ms);
+#if CONFIG_VOICE_ANNOUNCE
+		vp_zone((uint16_t)(req->arg + 1), (uint16_t)(pos + 1u), z.channels[pos], now_ms);	// Open25: "Zone z, channel n"
+#endif
 	}
 }
 
@@ -12733,6 +12753,15 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 	sm->led_now = now_ms;
 	ptt_gate_tick(sm, now_ms);
 	w2_fm_tick(sm, now_ms);
+#if CONFIG_VOICE_ANNOUNCE
+	// Open25: channel announcements, quiet while a call is heard or the radio transmits
+	if (vp_take_status_request()) {
+		vp_status(sm->view.vfo, (uint16_t)(sm->view.zone_index + 1u), (uint16_t)(sm->view.zone_pos + 1u),
+			  sm->view.zone_pos < sm->zone.count ? sm->zone.channels[sm->view.zone_pos] : 0u,
+			  sm->view.ch.rx_hz, now_ms);
+	}
+	vp_poll(sm->view.state != RS_IDLE || sm->ptt, beep_level_now(sm), beep_shared_now(), now_ms);
+#endif
 	if (codeplug_kv_serial() != kv_seen) {
 		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
 #if CONFIG_DMR_TRUNK

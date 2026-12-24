@@ -12,8 +12,8 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev70",
-    "epoch": 1795307532,
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev74",
+    "epoch": 1798104205,
     "board": "dm32",
     "application_bytes": null,
     "application_sha256": null,
@@ -44,7 +44,7 @@
       "mode": "100644"
     },
     "config/features.mk": {
-      "sha256": "8f239a2708e17af8c4d0d94e63cf829cbc654ddb62556c971ff9935c4e415e6b",
+      "sha256": "831068045a8dfbc2c8df58935e543d2842801351184b0eefca3da673fd33a59d",
       "mode": "100644"
     },
     "config/variants/classic.mk": {
@@ -100,7 +100,7 @@
       "mode": "100644"
     },
     "core/config.h": {
-      "sha256": "2b83d6f27935cc285b9b27a761bcd01191551065e962e2e80b74c676b34682b7",
+      "sha256": "ff54590b08f0d4cca3800d2f268e1401da1ef31362f7a03d2d948e9f218b5404",
       "mode": "100644"
     },
     "core/cps/cps_fast.c": {
@@ -204,11 +204,11 @@
       "mode": "100644"
     },
     "core/input/keyassign.c": {
-      "sha256": "e43028b13c3d016f83bdf813dfbabd8efa76c7517435983595951dee97bfed1d",
+      "sha256": "8e04fa7765c4dce314f5e7f18df2984e18bdfc93a4a70102505642149a4be7ee",
       "mode": "100644"
     },
     "core/input/keyassign.h": {
-      "sha256": "45e2211a031a1cfc919bd800199ff974126d8fcd0c75e94de9c24664ab333b0a",
+      "sha256": "26ee7c147c5abd1f7099365289f9a16aaa06ac02a725053a06fc79fc6943204f",
       "mode": "100644"
     },
     "core/mbe/imbe.h": {
@@ -364,11 +364,11 @@
       "mode": "100644"
     },
     "core/radio/beep.c": {
-      "sha256": "82ae84e7810de43443213b793253c4f9935174389214cab1cb5413083346c0d9",
+      "sha256": "958186bad636cd849814865ac147762c6c95cc079d4f3b36716a9c4e6a3e4966",
       "mode": "100644"
     },
     "core/radio/beep.h": {
-      "sha256": "c6559898149fb0103aa63d06ece36c31f3775ab0ccd0f64e840199222b0ac3d6",
+      "sha256": "d82bcbc1ecd439b3af6faa78d1f50e5a45de9a631abb99628abf1f942c392008",
       "mode": "100644"
     },
     "core/radio/beep_style.h": {
@@ -392,7 +392,7 @@
       "mode": "100644"
     },
     "core/radio/radio_sm.c": {
-      "sha256": "7c1194eed9a9d9161400c681fe91150570b79bcc6cef040f1666820b401c4307",
+      "sha256": "e04c4be64d36659e1c5f34c06cc7739823eb65f29a81eca9c3e7d6f2342600bc",
       "mode": "100644"
     },
     "core/radio/radio_sm.h": {
@@ -420,7 +420,7 @@
       "mode": "100644"
     },
     "core/settings/settings.h": {
-      "sha256": "7c07208fab836bed748aa2d44ea7bf6e8b03b42420c0e84e6b97a48c5ad75a80",
+      "sha256": "5238214a838e43f2596f9977ec2c0d2804525482833e7d01183d651e5214cce6",
       "mode": "100644"
     },
     "core/storage/storage.c": {
@@ -460,11 +460,11 @@
       "mode": "100644"
     },
     "core/ui/ui_app.c": {
-      "sha256": "6938e2757daa89dfdc7fe2e3d256b974e582d06210db7d6cb11d3f9233771379",
+      "sha256": "4548b52f536a49a3236fa13569c3098391f7a0c486290186978e1ea8fc1dc8c0",
       "mode": "100644"
     },
     "core/ui/ui_menus.c": {
-      "sha256": "54fdc5e4875fafa695aff79fe0603a62c896a784b891d071532f8fb1949418f2",
+      "sha256": "71488beae727146af82556d7298147bf6045fb1f4b21fe94dc842c25ddd657c8",
       "mode": "100644"
     },
     "core/ui/ui_nav.h": {
@@ -488,11 +488,19 @@
       "mode": "100644"
     },
     "core/ui/ui_svc_storage.c": {
-      "sha256": "ef0692cc7e60c7805d687f8029a8b9bc90674e23d580ca6bfd04b021369b474f",
+      "sha256": "777697167f7d8e3b49c1cdc55ce5d88f6f6db55d02d49068a18681307d752938",
       "mode": "100644"
     },
     "core/ui/ui_svc_stub.c": {
       "sha256": "d25ecec4da6581872810574a8649a055ebb252f648e1d0a90b3c5804bad0609b",
+      "mode": "100644"
+    },
+    "core/voice/voice_pack.c": {
+      "sha256": "1d73119b0909798ed791863e9eaaf82faddbb7d7e2810fa773e5cd672221d510",
+      "mode": "100644"
+    },
+    "core/voice/voice_pack.h": {
+      "sha256": "2df8084ee1d4beb64ed4e53c79a29bada3cd4d2d99c3126ed5cc444d6494e12a",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
@@ -520,11 +528,11 @@
       "mode": "100644"
     },
     "hal/hal_input.h": {
-      "sha256": "1ab68cf48603ee661224b1bb5b9824a93e870bf847fbaa68c5ce3464c157d315",
+      "sha256": "e22e99fee88d95174f5a1fcd837385174783582abfa381dffcd591577c1531cd",
       "mode": "100644"
     },
     "Makefile": {
-      "sha256": "29bbd679adfae0ebc531fcf5a83efc5a7c38207ab2d238e0b5d8cf0a1a10bf2f",
+      "sha256": "4c7e5f918ac322362da725c1cace797e4ad2c770cab5f8a6ff070b0d7cf043dd",
       "mode": "100644"
     },
     "platform/hrc7000/audio_pcm.c": {
@@ -636,11 +644,15 @@
       "mode": "100644"
     },
     "tests/host/keyassignTest.c": {
-      "sha256": "963379a8e087515def6e19e1ddb4603599dfa770d2cd2926bae52e923f29d3e3",
+      "sha256": "bbcc798127bed40ba381104a87d6449557248bd1dfef837c95de0e943df4c91c",
       "mode": "100644"
     },
     "tests/host/Makefile": {
-      "sha256": "4fa760b30a0ec6b7a3a31ef471d41af2b3ef12149921557d97a93437cf4de069",
+      "sha256": "52d97e4437e5e818071843d5864fcc77f96d02a4321416e01562cb7990da1400",
+      "mode": "100644"
+    },
+    "tests/host/mbeExactTest.c": {
+      "sha256": "37da84c297b4f03705e59c678f3b0a64cfcbed186df0b969a6891c62a541f683",
       "mode": "100644"
     },
     "tests/host/mbeTest.c": {
@@ -747,6 +759,10 @@
       "sha256": "7f4f12f912b10340097e3b0d5c1968fb3f777b56a340569e4d610c0a6c00026b",
       "mode": "100644"
     },
+    "tests/host/voicePackTest.c": {
+      "sha256": "c10124b4f92b269457dfcc5c4770bcd6db1a53788a8ac5a09633288f98ba37be",
+      "mode": "100644"
+    },
     "tests/vectors/channel-modes.txt": {
       "sha256": "cbcf3d6aaa35047ef30bfdb13d438369c93325415012d1ef7f2c4c07132d1bcf",
       "mode": "100644"
@@ -764,7 +780,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "db0b33859cc7dd3ce2ff29ea10a88d031be76a40bc48581331071872ab455e71",
+      "sha256": "16d3a7f0cac3ca90675a32e65a8091eb4617c251c8648c9db26b0d60b5cf33c7",
       "mode": "100755"
     },
     "tools/ci.sh": {
@@ -809,10 +825,6 @@
     },
     "tools/test_classic_product.py": {
       "sha256": "54d86a9a6f966586d3781b47cae3138fca4a776996ec2c70183e708c3ece9fe0",
-      "mode": "100644"
-    },
-    "tests/host/mbeExactTest.c": {
-      "sha256": "37da84c297b4f03705e59c678f3b0a64cfcbed186df0b969a6891c62a541f683",
       "mode": "100644"
     }
   }

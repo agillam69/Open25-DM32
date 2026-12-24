@@ -54,7 +54,7 @@ def main():
            # dev25: the firmware wizard (Console > Install or update firmware): RadioFoundry's flasher (the whole
            # rfoundry package and its codec maps), the bootloader route (serial_loader) and the codec merge
            "--hidden-import", "flash_wizard", "--hidden-import", "serial_loader", "--hidden-import", "hrc7000_codec",
-           "--hidden-import", "rr_client",
+           "--hidden-import", "rr_client", "--hidden-import", "voice_pack",
            # Help > Help contents (F1): the help page and its pictures (tools/help_open.py, docs/help)
            "--hidden-import", "help_open", "--add-data", f"{HERE.parent / 'docs' / 'help' / 'index.html'};help",
            "--add-data", f"{HERE.parent / 'docs' / 'help' / 'images'};help/images",

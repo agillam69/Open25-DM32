@@ -251,7 +251,8 @@ static bool start_own_stream(void)
 
 void beep_play(beep_t b, uint8_t level, bool shared)
 {
-	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM)) || level == 0) {
+	if (b <= BEEP_NONE || (b >= BEEP_COUNT && (!CONFIG_SIG_TONES || b != BEEP_CUSTOM) &&
+				(!CONFIG_VOICE_ANNOUNCE || b != BEEP_PCM)) || level == 0) {
 		return;
 	}
 	stats.last = (uint8_t)b;
@@ -271,6 +272,22 @@ void beep_play(beep_t b, uint8_t level, bool shared)
 	}
 	stats.played++;
 }
+
+#if CONFIG_VOICE_ANNOUNCE
+// Open25: the source is handed over before the request's sequence number, as a custom pattern's steps
+static bool (*volatile pcm_src)(int16_t *out, unsigned n);
+static bool cb_pcm;		// audio side: the pattern playing is the source's
+static int32_t cb_pcm_amp;
+
+void beep_play_pcm(bool (*src)(int16_t *out, unsigned n), uint8_t level, bool shared)
+{
+	if (src == NULL) {
+		return;
+	}
+	pcm_src = src;
+	beep_play(BEEP_PCM, level, shared);
+}
+#endif
 
 #if CONFIG_SIG_TONES
 void beep_play_custom(const beep_seg_t *segs, uint8_t n, uint8_t level, bool shared)
@@ -425,8 +442,18 @@ static bool tone_mix(int16_t *spk)
 	if (seq != cb_seq) {
 		cb_seq = seq;
 		cb_pattern = req_pattern;
-		const beep_seg_t *segs;
-		uint8_t count;
+#if CONFIG_VOICE_ANNOUNCE
+		cb_pcm = cb_pattern == (uint8_t)BEEP_PCM;
+		if (cb_pcm) {
+			cb_pcm_amp = (int32_t)req_level * AMP_PER_LEVEL;
+			cb_active = true;
+		}
+#endif
+		const beep_seg_t *segs = NULL;
+		uint8_t count = 0;
+		if (CONFIG_VOICE_ANNOUNCE && cb_pattern == (uint8_t)BEEP_PCM) {
+			// the source's samples, below (the pattern table has no entry for it)
+		} else
 #if CONFIG_SIG_TONES
 		if (cb_pattern == BEEP_CUSTOM) {
 			segs = cust[req_slot];
@@ -437,8 +464,10 @@ static bool tone_mix(int16_t *spk)
 			segs = patterns[cb_pattern].segs;
 			count = patterns[cb_pattern].count;
 		}
-		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
-		cb_active = true;
+		if (segs != NULL) {
+			beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
+			cb_active = true;
+		}
 	}
 	if (!cb_active) {
 		if (cb_idle < 255) {
@@ -448,6 +477,24 @@ static bool tone_mix(int16_t *spk)
 	}
 	cb_idle = 0;
 	stats.blocks++;
+#if CONFIG_VOICE_ANNOUNCE
+	if (cb_pcm) {
+		int16_t pcm[AUDIO_BLOCK_SAMPLES];
+		bool (*src)(int16_t *, unsigned) = pcm_src;
+		bool more = src != NULL && src(pcm, AUDIO_BLOCK_SAMPLES);
+		if (src == NULL) {
+			memset(pcm, 0, sizeof pcm);
+		}
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			int32_t out = spk[i] + ((pcm[i] * cb_pcm_amp) >> 15);
+			spk[i] = (int16_t)(out > 32767 ? 32767 : out < -32768 ? -32768 : out);
+		}
+		if (!more) {
+			cb_active = false;
+		}
+		return true;
+	}
+#endif
 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
 		int32_t v;
 		if (!beep_gen_next(&cb_gen, &v)) {

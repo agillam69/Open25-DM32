@@ -2839,6 +2839,8 @@ class App:
         if ed is not None and ed.winfo_exists():
             ed.deiconify()
             ed.lift()
+            if console.port() and console.port() != ed.port_name():
+                ed.port.set(console.port())     # the cable moved (a new COM number): follow the console
             return ed
         try:
             import codeplug_editor
@@ -2882,9 +2884,16 @@ class App:
     def _release(self, port):
         """Before the editor reads or writes the radio: every console window on that port lets go of it"""
         held = [c for c in self.consoles if c.link and c.link.port == port]
+        if not held and getattr(self, "_editor", None) is not None:
+            # the editor still names an old COM port (the cable was replugged): use the one the console has
+            live = [c for c in self.consoles if c.link]
+            if len(live) == 1:
+                port = live[0].link.port
+                self._editor.port.set(port)
+                held = live
         if held and not messagebox.askokcancel(
                 "Codeplug", f"The console lets go of {port} while the radio is read or written, then connects again.",
-                parent=self._editor):
+                parent=getattr(self, "_editor", None)):
             return False
         for c in held:
             c.disconnect()

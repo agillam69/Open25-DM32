@@ -225,6 +225,11 @@ TESTS   += sigToneTest
 sigToneTest: sigToneTest.c $(CORE)/radio/sigtone.c $(CORE)/radio/sigtone.h $(CORE)/radio/beep.c $(CORE)/radio/beep.h
 	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -o $@ sigToneTest.c $(CORE)/radio/sigtone.c $(CORE)/radio/beep.c
 
+# Open25: the channel announcements' voice pack, against a fake flash and beep path
+TESTS   += voicePackTest
+voicePackTest: voicePackTest.c $(CORE)/voice/voice_pack.c $(CORE)/voice/voice_pack.h
+	$(CC) $(CFLAGS) -Wshadow -I$(ROOT)/hal -DCONFIG_VOICE_ANNOUNCE=1 -o $@ voicePackTest.c $(CORE)/voice/voice_pack.c
+
 # Tables of settings-area keys (core/codeplug/codeplug_keys.c) and the radio core's (core/radio/radio_keys.h): lookup,
 # the types and ranges, apply, write-back
 TESTS   += radioKeysTest
@@ -973,11 +978,12 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: voiceAudioTest ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: voiceAudioTest ambeFecTest ambeVoiceTest ambeVoiceCaptureTest sigToneTest voicePackTest micGainTest refTrimTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
 	./sigToneTest
+	./voicePackTest
 	./micGainTest
 	./voiceAudioTest
 	./refTrimTest

@@ -30,6 +30,9 @@
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_VOICE_ANNOUNCE
+#include "voice/voice_pack.h"	// Open25: Settings > Sound > Voice prompts
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -434,6 +437,11 @@ static int8_t w2_utc_off;
 
 int32_t ui_svc_setting_get(uint8_t id)
 {
+#if CONFIG_VOICE_ANNOUNCE
+	if (id == UI_SET_VOICE_PROMPTS) {
+		return vp_enabled();
+	}
+#endif
 #if CONFIG_BEEP
 	if (id == UI_SET_O25_TONE_STYLE) {
 		return beep_style();
@@ -470,6 +478,16 @@ int32_t ui_svc_setting_get(uint8_t id)
 bool ui_svc_setting_set(uint8_t id, int32_t value)
 {
 	settings_t *st;
+#if CONFIG_VOICE_ANNOUNCE
+	if (id == UI_SET_VOICE_PROMPTS) {
+		// Open25: on now, then the radio's settings written again (radio_to_settings keeps it in reserved10[0])
+		vp_set_enabled(value != 0);
+		static radio_settings_t vrs;	// static: the UI task's stack has no room for it
+		radio_get_settings(&vrs);
+		radio_set_settings(&vrs);
+		return true;
+	}
+#endif
 #if CONFIG_BEEP
 	if (id == UI_SET_O25_TONE_STYLE || id == UI_SET_O25_APX_PERMIT) {
 		// Open25 (dev45rw): the style now, then the radio's settings written again (rs_flags carries it)

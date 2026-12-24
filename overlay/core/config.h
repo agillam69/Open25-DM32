@@ -408,6 +408,12 @@
 #ifndef CONFIG_POCSAG
 #define CONFIG_POCSAG			0
 #endif
+#ifndef CONFIG_VOICE_ANNOUNCE
+#define CONFIG_VOICE_ANNOUNCE		0	// Open25: channel announcements from a voice pack (core/voice)
+#endif
+#if CONFIG_VOICE_ANNOUNCE && !CONFIG_BEEP
+#error "CONFIG_VOICE_ANNOUNCE needs CONFIG_BEEP"
+#endif
 #ifndef CONFIG_SPK_TAP
 #define CONFIG_SPK_TAP			0	// the speaker tap on the debug link (Open25, spk_tap.h)
 #endif

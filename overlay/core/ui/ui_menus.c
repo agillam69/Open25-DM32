@@ -38,6 +38,9 @@
 #include "radio/radio_am.h"
 #include "radio/radio_bands.h"
 #include "input/keyassign.h"
+#if CONFIG_VOICE_ANNOUNCE
+#include "voice/voice_pack.h"	// Open25: channel announcements
+#endif
 #if CONFIG_HOTSPOT || CONFIG_USB_NETWORK
 #include "hostlink/hostlink.h"
 #endif
@@ -319,8 +322,9 @@ static void act_item(uint16_t i, ui_item_t *it)
 			it->flags |= UI_ITEM_DIM;
 		break;
 	case A_SPEAK:
-		sb_str(&b, TR(ACT_ROW_SPEAK_STATUS, "Speak status"));
-		it->flags |= UI_ITEM_DIM;
+		sb_str(&b, tr(TRX(O25_ACT_CHANNEL_ANNOUNCE, "Channel Announce")));
+		if (!CONFIG_VOICE_ANNOUNCE)
+			it->flags |= UI_ITEM_DIM;
 		break;
 	case A_SAVE_CHANNEL:
 		sb_str(&b, TR(ACT_ROW_SAVE_TO_CHANNEL, "Save to channel"));
@@ -406,7 +410,16 @@ static void act_select(uint16_t i, bool hold)
 			TR(ACT_TOAST_ADD_CONTACTS_IN_QDMR, "Add contacts in qdmr"));
 		break;
 	case A_SPEAK:
+#if CONFIG_VOICE_ANNOUNCE
+		if (vp_ready()) {
+			vp_request_status();	// Open25: said by the radio task, at the beep level
+			ui_go_home();
+		} else {
+			ui_toast(tr(TRX(O25_VP_NO_PACK, "No voice pack: send one from the PC")));
+		}
+#else
 		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
+#endif
 		break;
 	case A_SAVE_CHANNEL:
 		if (ui_try_save_channel())
@@ -8459,7 +8472,10 @@ static const int16_t v_keyfn_press[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_MONITO
 #if CONFIG_W2_STYLES
 					 KEYFN_BRIGHT_DARK,
 #endif
-					 KEYFN_JUMP_1, KEYFN_JUMP_2, KEYFN_JUMP_3, KEYFN_JUMP_4,	// Open25 (dev46rw), last
+					 KEYFN_JUMP_1, KEYFN_JUMP_2, KEYFN_JUMP_3, KEYFN_JUMP_4,	// Open25 (dev46rw)
+#if CONFIG_VOICE_ANNOUNCE
+					 KEYFN_SPEAK,	// Open25: Channel Announce, last
+#endif
 };
 static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_MONITOR, "Monitor"), TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"),
@@ -8491,6 +8507,9 @@ static const tr_id_t n_keyfn_press[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYF
 #endif
 					     TRN(O25_KEYFN_JUMP_1, "Quick jump 1"), TRN(O25_KEYFN_JUMP_2, "Quick jump 2"),
 					     TRN(O25_KEYFN_JUMP_3, "Quick jump 3"), TRN(O25_KEYFN_JUMP_4, "Quick jump 4"),
+#if CONFIG_VOICE_ANNOUNCE
+					     TRX(O25_KEYFN_CHANNEL_ANNOUNCE, "Channel Announce"),
+#endif
 };
 static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TARGET, KEYFN_POWER, KEYFN_ZONE_UP,
 					KEYFN_ZONE_DOWN, KEYFN_SCAN,
@@ -8514,7 +8533,10 @@ static const int16_t v_keyfn_hold[] = { KEYFN_DEFAULT, KEYFN_NONE, KEYFN_TALK_TA
 #if CONFIG_W2_STYLES
 					KEYFN_BRIGHT_DARK,
 #endif
-					 KEYFN_JUMP_1, KEYFN_JUMP_2, KEYFN_JUMP_3, KEYFN_JUMP_4,	// Open25 (dev46rw), last
+					 KEYFN_JUMP_1, KEYFN_JUMP_2, KEYFN_JUMP_3, KEYFN_JUMP_4,	// Open25 (dev46rw)
+#if CONFIG_VOICE_ANNOUNCE
+					 KEYFN_SPEAK,	// Open25: Channel Announce, last
+#endif
 };
 static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN_VALUE_NOTHING, "Nothing"),
 	TRN(KEYFN_VALUE_TALK_TARGET, "Talk target"), TRN(KEYFN_VALUE_POWER_LEVEL, "Power level"),
@@ -8545,6 +8567,9 @@ static const tr_id_t n_keyfn_hold[] = { TRN(VALUE_DEFAULT, "Default"), TRN(KEYFN
 #endif
 					     TRN(O25_KEYFN_JUMP_1, "Quick jump 1"), TRN(O25_KEYFN_JUMP_2, "Quick jump 2"),
 					     TRN(O25_KEYFN_JUMP_3, "Quick jump 3"), TRN(O25_KEYFN_JUMP_4, "Quick jump 4"),
+#if CONFIG_VOICE_ANNOUNCE
+					     TRX(O25_KEYFN_CHANNEL_ANNOUNCE, "Channel Announce"),
+#endif
 };
 #endif
 static const int16_t v_updown[] = { 0, 1, 2 };
@@ -9373,7 +9398,7 @@ static const char *set_why_not(const set_item_t *s)
 			TR(WHY_TONES_NOT_IN_BUILD, "Tones: not in this build") : NULL;
 	switch (s->id) {
 	case UI_SET_VOICE_PROMPTS:
-		return TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
+		return CONFIG_VOICE_ANNOUNCE ? NULL : TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build");
 	case UI_SET_TALK_PERMIT:
 		return CONFIG_DMR && CONFIG_BEEP ? NULL :
 			TR(WHY_PERMIT_TONE_NOT_IN_BUILD, "Talk permit tone: not in this build");

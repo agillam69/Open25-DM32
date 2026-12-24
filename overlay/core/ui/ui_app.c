@@ -26,6 +26,9 @@
 #include "config.h"
 #include "codeplug/codeplug_kv.h"	// Open25 (dev46rw): the quick jumps
 #include "codeplug/codeplug_modes.h"	// CODEPLUG_KIND_NONE
+#if CONFIG_VOICE_ANNOUNCE
+#include "voice/voice_pack.h"		// Open25: Channel Announce
+#endif
 #if CONFIG_HOTSPOT || (CONFIG_USB_NETWORK && CONFIG_HOSTLINK)
 #include "hostlink/hostlink.h"
 #endif
@@ -2482,6 +2485,14 @@ void ui_app_key(const input_event_t *ev)
 		case ACT_JUMP_4:
 			quick_jump((uint8_t)(ev->action - ACT_JUMP_1));
 			return;
+#if CONFIG_VOICE_ANNOUNCE
+		case ACT_SPEAK_STATUS:
+			if (vp_ready())
+				vp_request_status();
+			else
+				ui_toast(tr(TRX(O25_VP_NO_PACK, "No voice pack: send one from the PC")));
+			return;
+#endif
 		default:
 			break;
 		}
@@ -2504,7 +2515,14 @@ void ui_app_key(const input_event_t *ev)
 		return;
 	}
 	if (ev->action == ACT_USER_3 && ev->gesture == GESTURE_LONG) {
+#if CONFIG_VOICE_ANNOUNCE
+		if (vp_ready())
+			vp_request_status();
+		else
+			ui_toast(tr(TRX(O25_VP_NO_PACK, "No voice pack: send one from the PC")));
+#else
 		ui_toast(TR(WHY_VOICE_PROMPTS_NOT_IN_BUILD, "Voice prompts: not in this build"));
+#endif
 		return;
 	}
 	// In text entry * and # are the typewriter's keys, not quick settings or a banner's

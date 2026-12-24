@@ -36,6 +36,7 @@ typedef enum {
 	ACT_TG_HOLD,		// Open25 (dev25): hold on / release the trunked call's talk group (a side key function)
 	// Open25 (dev46rw): go to the zone and channel quick jump n holds (CODEPLUG_KEY_O25_JUMPS; a side key function)
 	ACT_JUMP_1, ACT_JUMP_2, ACT_JUMP_3, ACT_JUMP_4,
+	ACT_SPEAK_STATUS,	// Open25: Channel Announce, say the zone, channel or frequency (a side key function)
 	ACT_COUNT
 } input_action_t;
 

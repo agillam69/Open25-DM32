@@ -368,6 +368,7 @@ class Editor(tk.Toplevel):
         self._zones_tab()
         self._uids_tab()
         self._keys_tab()
+        self._voice_tab()
         self.scan_ports()
 
     def _tree(self, parent, cols, widths, height=8):
@@ -761,6 +762,187 @@ class Editor(tk.Toplevel):
             self.events.put(("info", "Unit IDs", f"{len(recs)} unit IDs written ({n} blocks), read back and "
                              f"compared. Before: {bpath}"))
             self.events.put(("status", f"{len(recs)} unit IDs on the radio"))
+        self.in_thread(job)
+
+    # ── Voice (Open25): Channel Announce clips, imported or spoken, attached to channels ──
+    def _voice_tab(self):
+        try:
+            import voice_pack as VP
+        except Exception:       # noqa: BLE001 - no tab without it
+            return
+        self.VP = VP
+        self.vlib = work_dir("voice")
+        tab = ttk.Frame(self.nb, padding=6)
+        self.nb.add(tab, text="Voice")
+        ttk.Label(tab, text="Channel Announce: the radio says a channel's own clip when you change to it (else "
+                  "\"Channel n\"). Import a sound file (WAV, MP3, anything Windows plays; converted to 8 kHz) or type "
+                  "words for Windows to speak, then attach the clip to one or more channels.",
+                  wraplength=900, justify="left").pack(anchor="w")
+        f, self.vtree = self._tree(tab, ("name", "secs", "channels"), (220, 60, 600), height=12)
+        f.pack(fill="both", expand=True)
+        self._buttons(tab, [("Import file…", self.voice_import), ("Speak text…", self.voice_speak),
+                            ("Attach to channels…", self.voice_attach), ("Play", self.voice_play),
+                            ("Rename", self.voice_rename), ("Delete", self.voice_delete),
+                            ("Send to radio", self.voice_send)])
+        f = ttk.Frame(tab)
+        f.pack(anchor="w", pady=(6, 0))
+        ttk.Label(f, text="Voice for the built-in words and spoken text:").pack(side="left")
+        d = VP.lib_load(self.vlib)
+        self.vvoice = tk.StringVar(value=d.get("voice", ""))
+        try:
+            names = VP.voices()
+        except Exception:       # noqa: BLE001
+            names = []
+        ttk.Combobox(f, textvariable=self.vvoice, values=[""] + list(names), width=40).pack(side="left", padx=4)
+        self.vspace = ttk.Label(tab, text="")
+        self.vspace.pack(anchor="w", pady=(4, 0))
+        self.voice_show()
+
+    def _vlib(self):
+        return self.VP.lib_load(self.vlib)
+
+    def _vsave(self, d):
+        d["voice"] = self.vvoice.get()
+        self.VP.lib_save(self.vlib, d)
+        self.voice_show()
+
+    def voice_show(self):
+        d = self._vlib()
+        self.vtree.delete(*self.vtree.get_children())
+        total = 0.0
+        for i, c in enumerate(d["clips"]):
+            secs = c.get("secs", 0.0)
+            if c.get("channels"):
+                total += secs
+            names = []
+            for n in c.get("channels", []):
+                ch = self.cp.channel(int(n)) if self.cp else None
+                names.append(ch.name if ch is not None and ch.used else f"#{n}")
+            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.1f}", ", ".join(names) or "(none)"))
+        room = (self.VP.VP_AREA - self.VP.VP_DATA_OFF) / self.VP.RATE - 15.0
+        self.vspace.config(text=f"Attached clips: {total:.1f} s of about {room:.0f} s free after the built-in words.")
+
+    def _vsel(self):
+        s = self.vtree.selection()
+        return int(s[0]) if s else None
+
+    def _vadd(self, name, a):
+        a = self.VP.prepare(a)
+        if len(a) == 0:
+            messagebox.showerror("Voice", "That clip is silent.", parent=self)
+            return
+        d = self._vlib()
+        fn = f"clip{len(d['clips'])}_{stamp()}.wav"
+        self.VP.save_wav8k(a, os.path.join(self.vlib, fn))
+        d["clips"].append({"name": name, "file": fn, "secs": round(len(a) / self.VP.RATE, 2), "channels": []})
+        self._vsave(d)
+        self.vtree.selection_set(str(len(d["clips"]) - 1))
+        self.voice_attach()
+
+    def voice_import(self):
+        path = filedialog.askopenfilename(parent=self, title="Sound file",
+                                          filetypes=[("Sound", "*.wav *.mp3 *.m4a *.wma *.ogg *.flac"), ("All", "*.*")])
+        if not path:
+            return
+        try:
+            a = self.VP.load_audio(path)
+        except Exception as e:      # noqa: BLE001 - shown
+            messagebox.showerror("Voice", f"Couldn't read {path}: {e}", parent=self)
+            return
+        self._vadd(os.path.splitext(os.path.basename(path))[0], a)
+
+    def voice_speak(self):
+        t = simpledialog.askstring("Speak text", "Words for the clip (e.g. \"Fire ground two\"):", parent=self)
+        if not t or not t.strip():
+            return
+        try:
+            p = self.VP.speak_texts([t.strip()], self.vvoice.get() or None)[0]
+            a = self.VP.load_audio(p)
+        except Exception as e:      # noqa: BLE001
+            messagebox.showerror("Voice", f"Windows couldn't speak it: {e}", parent=self)
+            return
+        self._vadd(t.strip(), a)
+
+    def voice_attach(self):
+        i = self._vsel()
+        if i is None or not self.cp:
+            return
+        d = self._vlib()
+        have = set(int(n) for n in d["clips"][i].get("channels", []))
+        rows = [(c.n, c.name, f"{c.rx_hz / 1e6:.5f}") for c in self.cp.channels()]
+        w = tk.Toplevel(self)
+        w.title(f"Channels for \"{d['clips'][i]['name']}\"")
+        w.transient(self)
+        ttk.Label(w, text="Tick the channels that say this clip (Ctrl / Shift click for several):").pack(anchor="w", padx=6)
+        t = ttk.Treeview(w, columns=("n", "name", "mhz"), show="headings", height=20, selectmode="extended")
+        for c, wd in (("n", 50), ("name", 220), ("mhz", 100)):
+            t.heading(c, text=c)
+            t.column(c, width=wd)
+        for r in rows:
+            t.insert("", "end", iid=str(r[0]), values=r)
+        t.selection_set([str(n) for n in have if t.exists(str(n))])
+        t.pack(fill="both", expand=True, padx=6, pady=4)
+
+        def ok():
+            d["clips"][i]["channels"] = sorted(int(x) for x in t.selection())
+            self._vsave(d)
+            w.destroy()
+        b = ttk.Frame(w)
+        b.pack(pady=4)
+        ttk.Button(b, text="OK", command=ok).pack(side="left", padx=4)
+        ttk.Button(b, text="Cancel", command=w.destroy).pack(side="left")
+        w.grab_set()
+
+    def voice_play(self):
+        i = self._vsel()
+        if i is None:
+            return
+        try:
+            import winsound
+            winsound.PlaySound(os.path.join(self.vlib, self._vlib()["clips"][i]["file"]),
+                               winsound.SND_FILENAME | winsound.SND_ASYNC)
+        except Exception as e:      # noqa: BLE001
+            messagebox.showerror("Voice", str(e), parent=self)
+
+    def voice_rename(self):
+        i = self._vsel()
+        if i is None:
+            return
+        d = self._vlib()
+        t = simpledialog.askstring("Rename", "Name:", initialvalue=d["clips"][i]["name"], parent=self)
+        if t:
+            d["clips"][i]["name"] = t
+            self._vsave(d)
+
+    def voice_delete(self):
+        i = self._vsel()
+        if i is None or not messagebox.askyesno("Voice", "Delete this clip?", parent=self):
+            return
+        d = self._vlib()
+        c = d["clips"].pop(i)
+        try:
+            os.remove(os.path.join(self.vlib, c["file"]))
+        except OSError:
+            pass
+        self._vsave(d)
+
+    def voice_send(self):
+        """Builds the pack (built-in words + attached clips) and writes it to the radio (receive only: nothing sent
+        on air)"""
+        self._vsave(self._vlib())
+        out = os.path.join(self.vlib, "voice_pack.bin")
+        voice = self.vvoice.get() or None
+        try:
+            self.VP.make(out, voice=voice, rate=2, library=self.vlib, log=lambda m: None)
+        except Exception as e:      # noqa: BLE001
+            messagebox.showerror("Voice", str(e), parent=self)
+            return
+        port = self.port_name()
+
+        def job():
+            self.events.put(("status", "Sending the voice pack…"))
+            self.VP.send(port, out, log=lambda m: self.events.put(("status", m)), progress=lambda i, n: None)
+            self.events.put(("status", "Voice pack sent: the radio checks it in a few seconds."))
         self.in_thread(job)
 
     def _keys_tab(self):
@@ -2306,10 +2488,17 @@ class Editor(tk.Toplevel):
         def prog(done, total):
             self.events.put(("prog", done * 100 // max(total, 1)))
         regions = cc.REGIONS["codeplug"]
-        try:
-            cps = cc.open_cps(self.port_name(), None, offset=int(OFFSET, 0))
-        except Exception as e:              # noqa: BLE001 - the port: shown to the user
-            return 2, f"error: {e}"
+        import time
+        for attempt in range(8):            # the console lets go of the port a moment after it is asked to
+            try:
+                cps = cc.open_cps(self.port_name(), None, offset=int(OFFSET, 0))
+                break
+            except Exception as e:          # noqa: BLE001 - the port: shown to the user
+                low = str(e).lower()
+                if attempt < 7 and ("access is denied" in low or "permission" in low or "in use" in low):
+                    time.sleep(1)
+                    continue
+                return 2, f"error: {e}"
         try:
             if cmd == "read":
                 img = cps.read_image(regions, progress=prog)

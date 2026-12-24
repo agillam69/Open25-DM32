@@ -42,7 +42,8 @@ KEY_FNS = {0: "Default", 1: "Nothing", 2: "Monitor", 4: "Power level", 5: "Next 
            11: "Key lock", 13: "Home zone", 14: "Copy to VFO", 15: "Dual watch", 16: "A/B", 17: "VFO/Channel",
            19: "TG name / number", 20: "Lock out TG", 21: "Hold TG",
            22: "Night mode", 23: "Scan: list / zone", 24: "Bright / Dark mode",
-           25: "Quick jump 1", 26: "Quick jump 2", 27: "Quick jump 3", 28: "Quick jump 4"}
+           25: "Quick jump 1", 26: "Quick jump 2", 27: "Quick jump 3", 28: "Quick jump 4",
+           30: "Channel Announce"}
 KEY_BOOT = 0x8101        # Open25 (dev53): the boot picture (boot_picture.py), kept in the second block
 KEY_JUMPS = 0x8100       # Open25 (dev53): 4 x (zone index + 1, position in the zone + 1); 0 0 not set
 KEY_PRESS_ONLY = {2}        # Monitor needs the key held: a press only

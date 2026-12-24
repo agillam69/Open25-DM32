@@ -351,6 +351,9 @@ CONFIG_AIR_RAW ?= n
 # Experimental receive-only paging through the existing discriminator tap.
 CONFIG_POCSAG ?= n
 CONFIG_PAGER_TX ?= n
+# Open25: channel announcements, spoken from a voice pack the PC uploads to the data flash (core/voice;
+# needs BEEP)
+CONFIG_VOICE_ANNOUNCE ?= n
 CONFIG_WATERFALL ?= n
 CONFIG_ACARS ?= n
 # Optional on-radio CPU, heap and codeplug occupancy diagnostics
@@ -392,7 +395,7 @@ FEATURES := USB_SERIAL_REQUEST FM SUBTONE DMR DMR_PRIVACY DMR_TALKER_ALIAS DMR_G
 	ZONE_EDIT CONTACT_EDIT VOLUME_BAR W2_STYLES W2_AUDIO P25 P25_TRUNK NXDN NXDN_SCRAMBLER AIR_RAW \
 	PRODUCT_CLASSIC CPS_RFKV_ONLY RX_EXT_ALWAYS P25_TX_BAND_POLICY P25_TRUNK_TX P25_PHASE2 SPK_TAP P25_MIC_AGC \
 	HRC7000_NATIVE_RX \
-	POCSAG PAGER_TX P25_DISCOVERY WATERFALL ACARS SYSTEM_STATS SMARTSCAN
+	POCSAG PAGER_TX P25_DISCOVERY WATERFALL ACARS SYSTEM_STATS SMARTSCAN VOICE_ANNOUNCE
 
 # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
 # first). Empty when it names none, which counts as a narrow panel

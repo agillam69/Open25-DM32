@@ -120,6 +120,9 @@ endif
 ifneq ($(filter y,$(CONFIG_POCSAG) $(CONFIG_PAGER_TX)),)
 CORE_DIRS += core/pocsag
 endif
+ifeq ($(CONFIG_VOICE_ANNOUNCE),y)
+CORE_DIRS += core/voice
+endif
 ifeq ($(CONFIG_P25),y)
 CORE_DIRS += core/p25
 endif
