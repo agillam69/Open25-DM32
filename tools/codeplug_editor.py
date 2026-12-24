@@ -783,7 +783,7 @@ class Editor(tk.Toplevel):
         self._buttons(tab, [("Import file…", self.voice_import), ("Speak text…", self.voice_speak),
                             ("Attach to channels…", self.voice_attach), ("Play", self.voice_play),
                             ("Rename", self.voice_rename), ("Delete", self.voice_delete),
-                            ("Send to radio", self.voice_send)])
+                            ("Check space", self.voice_space), ("Send to radio", self.voice_send)])
         f = ttk.Frame(tab)
         f.pack(anchor="w", pady=(6, 0))
         ttk.Label(f, text="Voice for the built-in words and spoken text:").pack(side="left")
@@ -806,35 +806,145 @@ class Editor(tk.Toplevel):
         self.VP.lib_save(self.vlib, d)
         self.voice_show()
 
+    def _vkey(self, ch):
+        return [ch.name, int(ch.rx_hz)]
+
+    def _vreconcile(self, d):
+        """Clips follow their channels: each attachment remembers the channel's name and frequency. A channel
+        number that now holds something else is looked up by name + frequency elsewhere; when it is gone the
+        attachment is parked as missing (not sent) until a matching channel comes back. -> changed"""
+        if not self.cp:
+            return False
+        used = [c for c in self.cp.channels() if c.used]
+        by_key = {(c.name, int(c.rx_hz)): c.n for c in used}
+        live = {c.n: c for c in used}
+        changed = False
+        for c in d["clips"]:
+            keys = c.setdefault("keys", {})
+            out, missing = [], []
+            for n in c.get("channels", []):
+                n = int(n)
+                k = keys.get(str(n))
+                ch = live.get(n)
+                if k is None and ch is not None:            # older library: learn the channel now
+                    keys[str(n)] = self._vkey(ch)
+                    changed = True
+                    out.append(n)
+                elif ch is not None and (ch.name == k[0] or int(ch.rx_hz) == int(k[1])):
+                    if self._vkey(ch) != k:                 # renamed or retuned in place: still the same channel
+                        keys[str(n)] = self._vkey(ch)
+                        changed = True
+                    out.append(n)
+                elif k is not None and tuple(k) in by_key:  # moved to another slot
+                    m = by_key[tuple(k)]
+                    keys.pop(str(n), None)
+                    keys[str(m)] = k
+                    out.append(m)
+                    changed = True
+                else:
+                    missing.append(k or [f"#{n}", 0])
+                    keys.pop(str(n), None)
+                    changed = True
+            for k in c.get("missing", []):                   # a parked one that is back
+                m = by_key.get(tuple(k))
+                if m is not None:
+                    out.append(m)
+                    keys[str(m)] = list(k)
+                    changed = True
+                else:
+                    missing.append(k)
+            c["channels"] = sorted(set(out))
+            c["missing"] = missing
+        return changed
+
+    def _vbuiltin(self, speak=False):
+        return self.VP.builtin_bytes(self.vlib, self.vvoice.get() or None, 2, speak=speak)
+
     def voice_show(self):
         d = self._vlib()
+        if self._vreconcile(d):
+            d["voice"] = self.vvoice.get()
+            self.VP.lib_save(self.vlib, d)
         self.vtree.delete(*self.vtree.get_children())
-        total = 0.0
         for i, c in enumerate(d["clips"]):
-            secs = c.get("secs", 0.0)
-            if c.get("channels"):
-                total += secs
+            secs = self.VP.clip_bytes(self.vlib, c) / self.VP.RATE
             names = []
             for n in c.get("channels", []):
                 ch = self.cp.channel(int(n)) if self.cp else None
                 names.append(ch.name if ch is not None and ch.used else f"#{n}")
-            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.1f}", ", ".join(names) or "(none)"))
-        room = (self.VP.VP_AREA - self.VP.VP_DATA_OFF) / self.VP.RATE - 15.0
-        self.vspace.config(text=f"Attached clips: {total:.1f} s of about {room:.0f} s free after the built-in words.")
+            names += [f"(missing: {k[0]})" for k in c.get("missing", [])]
+            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.2f}", ", ".join(names) or "(none)"))
+        b = self._vbuiltin()
+        used, cap, probs = self.VP.lib_usage(self.vlib, d, b)
+        if b is None:
+            txt = (f"Clips attached: {(used) / self.VP.RATE:.1f} s, plus the built-in words (sized at the first Send, "
+                   f"or press Check space). The radio holds {cap / self.VP.RATE:.1f} s.")
+            colour = ""
+        else:
+            pct = 100 * used / cap
+            txt = (f"Speech space: {used / self.VP.RATE:.1f} s of {cap / self.VP.RATE:.1f} s used ({pct:.0f} %): "
+                   f"built-in words {b / self.VP.RATE:.1f} s, clips {(used - b) / self.VP.RATE:.1f} s, "
+                   f"{max(0, cap - used) / self.VP.RATE:.1f} s free.")
+            colour = "red" if used > cap else "#c07000" if pct >= 90 else "dark green"
+        if probs:
+            txt += "\n" + "\n".join("⚠ " + p for p in probs)
+            colour = "red"
+        self.vspace.config(text=txt, foreground=colour)
+
+    def voice_space(self):
+        """Speaks the built-in words once (a few seconds) so the meter is exact"""
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            self._vbuiltin(speak=True)
+        except Exception as e:      # noqa: BLE001
+            messagebox.showerror("Voice", f"Windows couldn't speak the built-in words: {e}", parent=self)
+        finally:
+            self.config(cursor="")
+        self.voice_show()
+
+    def _vfits(self, d, what):
+        """False (and says why) when d would not fit the radio"""
+        b = self._vbuiltin()
+        if b is None:
+            try:
+                b = self._vbuiltin(speak=True)
+            except Exception:       # noqa: BLE001 - fall back to an estimate
+                b = 15 * self.VP.RATE
+        used, cap, probs = self.VP.lib_usage(self.vlib, d, b)
+        hard = [p for p in probs if "both" not in p]
+        if hard:
+            messagebox.showerror("Voice", f"{what} wouldn't fit the radio:\n" + "\n".join(hard) +
+                                 f"\n\nUsed {used / self.VP.RATE:.1f} s of {cap / self.VP.RATE:.1f} s.", parent=self)
+            return False
+        return True
 
     def _vsel(self):
         s = self.vtree.selection()
         return int(s[0]) if s else None
 
     def _vadd(self, name, a):
-        a = self.VP.prepare(a)
+        a, cut = self.VP.prepare_ex(a)
         if len(a) == 0:
             messagebox.showerror("Voice", "That clip is silent.", parent=self)
+            return
+        if cut > 0 and not messagebox.askyesno(
+                "Voice", f"\"{name}\" is {self.VP.MAX_CLIP_S + cut:.1f} s after trimming the silence; a clip can be "
+                f"{self.VP.MAX_CLIP_S:.0f} s, so the last {cut:.1f} s would be cut off.\n\nKeep the first "
+                f"{self.VP.MAX_CLIP_S:.0f} s?", parent=self):
             return
         d = self._vlib()
         fn = f"clip{len(d['clips'])}_{stamp()}.wav"
         self.VP.save_wav8k(a, os.path.join(self.vlib, fn))
-        d["clips"].append({"name": name, "file": fn, "secs": round(len(a) / self.VP.RATE, 2), "channels": []})
+        d["clips"].append({"name": name, "file": fn, "secs": round(len(a) / self.VP.RATE, 2), "samples": len(a),
+                           "channels": [], "keys": {}})
+        b = self._vbuiltin()
+        if b is not None:
+            used, cap, _ = self.VP.lib_usage(self.vlib, d, b)
+            if used + len(a) > cap:
+                messagebox.showwarning("Voice", f"Saved \"{name}\" ({len(a) / self.VP.RATE:.1f} s), but there is only "
+                                       f"{max(0, cap - used) / self.VP.RATE:.1f} s free: it can't be attached until you "
+                                       "shorten or detach other clips.", parent=self)
         self._vsave(d)
         self.vtree.selection_set(str(len(d["clips"]) - 1))
         self.voice_attach()
@@ -869,13 +979,18 @@ class Editor(tk.Toplevel):
             return
         d = self._vlib()
         have = set(int(n) for n in d["clips"][i].get("channels", []))
-        rows = [(c.n, c.name, f"{c.rx_hz / 1e6:.5f}") for c in self.cp.channels()]
+        owner = {}
+        for j, c in enumerate(d["clips"]):
+            if j != i:
+                for n in c.get("channels", []):
+                    owner[int(n)] = c["name"]
+        rows = [(c.n, c.name, f"{c.rx_hz / 1e6:.5f}", owner.get(c.n, "")) for c in self.cp.channels() if c.used]
         w = tk.Toplevel(self)
         w.title(f"Channels for \"{d['clips'][i]['name']}\"")
         w.transient(self)
         ttk.Label(w, text="Tick the channels that say this clip (Ctrl / Shift click for several):").pack(anchor="w", padx=6)
-        t = ttk.Treeview(w, columns=("n", "name", "mhz"), show="headings", height=20, selectmode="extended")
-        for c, wd in (("n", 50), ("name", 220), ("mhz", 100)):
+        t = ttk.Treeview(w, columns=("n", "name", "mhz", "clip"), show="headings", height=20, selectmode="extended")
+        for c, wd in (("n", 50), ("name", 220), ("mhz", 100), ("clip", 180)):
             t.heading(c, text=c)
             t.column(c, width=wd)
         for r in rows:
@@ -883,8 +998,27 @@ class Editor(tk.Toplevel):
         t.selection_set([str(n) for n in have if t.exists(str(n))])
         t.pack(fill="both", expand=True, padx=6, pady=4)
 
+        t.heading("clip", text="has clip")
+
         def ok():
-            d["clips"][i]["channels"] = sorted(int(x) for x in t.selection())
+            pick = sorted(int(x) for x in t.selection())
+            taken = [n for n in pick if n in owner]
+            if taken:
+                names = ", ".join(f"{self.cp.channel(n).name} ({owner[n]})" for n in taken[:8]) + \
+                    (" …" if len(taken) > 8 else "")
+                if not messagebox.askyesno("Voice", f"{len(taken)} of these channels already have a clip: {names}.\n\n"
+                                           "Move them to this clip?", parent=w):
+                    return
+                for j, c in enumerate(d["clips"]):
+                    if j != i:
+                        c["channels"] = [n for n in c.get("channels", []) if int(n) not in taken]
+            new = dict(d, clips=[dict(c) for c in d["clips"]])
+            new["clips"][i]["channels"] = pick
+            if pick and not self._vfits(new, f"\"{d['clips'][i]['name']}\" on {len(pick)} channel(s)"):
+                return
+            d["clips"][i]["channels"] = pick
+            keys = d["clips"][i].setdefault("keys", {})
+            d["clips"][i]["keys"] = {str(n): keys.get(str(n)) or self._vkey(self.cp.channel(n)) for n in pick}
             self._vsave(d)
             w.destroy()
         b = ttk.Frame(w)
@@ -929,7 +1063,12 @@ class Editor(tk.Toplevel):
     def voice_send(self):
         """Builds the pack (built-in words + attached clips) and writes it to the radio (receive only: nothing sent
         on air)"""
-        self._vsave(self._vlib())
+        d = self._vlib()
+        self._vsave(d)
+        _, _, probs = self.VP.lib_usage(self.vlib, self._vlib(), self._vbuiltin())
+        dups = [p for p in probs if "both" in p]
+        if dups and not messagebox.askyesno("Voice", "\n".join(dups) + "\n\nSend anyway?", parent=self):
+            return
         out = os.path.join(self.vlib, "voice_pack.bin")
         voice = self.vvoice.get() or None
         try:
@@ -1192,6 +1331,8 @@ class Editor(tk.Toplevel):
 
     def changed(self):
         self.refresh()
+        if getattr(self, "vtree", None) is not None:
+            self.voice_show()       # clips follow channels moved, renamed or deleted
 
     def need(self):
         if self.cp is None:
@@ -2413,6 +2554,8 @@ class Editor(tk.Toplevel):
         self.title(f"Open25 codeplug editor - {os.path.basename(path)}")
         self.status.set(f"Opened {path}: {len(self.cp.channels())} channels, {len(self.cp.systems)} systems.")
         self.refresh()
+        if getattr(self, "vtree", None) is not None:
+            self.voice_show()
         if self.on_open:
             self.on_open()
 

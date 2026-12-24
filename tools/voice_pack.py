@@ -149,14 +149,23 @@ def to_radio(a, rate):
     return np.tanh(2.2 * a) / np.tanh(2.2)      # soft compression: quiet syllables come up, peaks stay below 1
 
 
-def prepare(a, max_s=4.0):
+MAX_CLIP_S = 4.0
+
+
+def prepare(a, max_s=MAX_CLIP_S):
     """Trimmed, levelled to 90 %, at most max_s seconds"""
+    return prepare_ex(a, max_s)[0]
+
+
+def prepare_ex(a, max_s=MAX_CLIP_S):
+    """prepare() -> (samples, seconds cut off the end: 0 when it fitted)"""
     import numpy as np
     a = trim(np.asarray(a, dtype=np.float64))
+    cut = max(0.0, len(a) / RATE - max_s)
     a = a[:int(max_s * RATE)]
     if len(a):
         a = a * (0.9 / max(1e-4, float(np.max(np.abs(a)))))
-    return a
+    return a, cut
 
 
 def save_wav8k(a, path):
@@ -216,11 +225,76 @@ def lib_save(folder, d):
     (Path(folder) / "voice.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
+DATA_MAX = VP_AREA - VP_DATA_OFF       # bytes of speech the radio holds (u-law: one byte a sample)
+
+
+def clip_bytes(folder, c):
+    """A library clip's exact size in the pack (its sample count)"""
+    if c.get("samples"):
+        return int(c["samples"])
+    import wave
+    try:
+        with wave.open(str(Path(folder) / c["file"]), "rb") as w:
+            return w.getnframes()
+    except (OSError, EOFError, wave.Error):
+        return int(round(c.get("secs", 0) * RATE))
+
+
+def builtin_bytes(folder, voice=None, rate=2, speak=True):
+    """The built-in words' size for this voice (cached in voice.json once spoken). None when not known yet and
+    speak is False"""
+    d = lib_load(folder)
+    key = f"{voice or ''}|{rate}"
+    have = d.get("builtin", {})
+    if key in have:
+        return int(have[key])
+    if not speak:
+        return None
+    paths = speak_all(voice, rate)
+    n = sum(len(prepare(to_radio(*load_native(paths[w])))) for w in WORDS)
+    d = lib_load(folder)
+    d.setdefault("builtin", {})[key] = n
+    lib_save(folder, d)
+    return n
+
+
+def lib_usage(folder, d, builtin):
+    """-> (bytes used, bytes the radio holds, problems [text]) for the clips attached to channels"""
+    used = builtin or 0
+    words = len(WORDS)
+    owner = {}
+    dups = []
+    for c in d["clips"]:
+        chs = c.get("channels") or []
+        if not chs:
+            continue
+        used += clip_bytes(folder, c)
+        words += 1
+        for ch in chs:
+            if int(ch) in owner:
+                dups.append((int(ch), owner[int(ch)], c["name"]))
+            owner[int(ch)] = c["name"]
+    probs = []
+    if used > DATA_MAX:
+        probs.append(f"{(used - DATA_MAX) / RATE:.1f} s over the radio's room: shorten or detach clips")
+    if words > VP_WORDS_MAX:
+        probs.append(f"{words - VP_WORDS_MAX} clips too many (the radio takes {VP_WORDS_MAX - len(WORDS)})")
+    if len(owner) > VP_MAP_MAX:
+        probs.append(f"{len(owner)} channels with clips (the radio takes {VP_MAP_MAX})")
+    for ch, a, b in dups:
+        probs.append(f"channel {ch} is in both \"{a}\" and \"{b}\" (\"{b}\" wins)")
+    return used, DATA_MAX, probs
+
+
 def make(out, voice=None, rate=1, library=None, log=print):
     """The built-in words spoken by Windows, then the library's clips (library: its folder) -> the pack file"""
     import numpy as np
     paths = speak_all(voice, rate)
     clips = [ulaw_encode(prepare(to_radio(*load_native(paths[w])))) for w in WORDS]
+    if library:
+        d = lib_load(library)
+        d.setdefault("builtin", {})[f"{voice or ''}|{rate}"] = sum(len(c) for c in clips)
+        lib_save(library, d)
     cmap = []
     extra = 0
     if library:
