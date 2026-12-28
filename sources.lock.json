@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev75",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev76",
     "epoch": 1798104205,
     "board": "dm32",
     "application_bytes": null,
@@ -496,11 +496,11 @@
       "mode": "100644"
     },
     "core/voice/voice_pack.c": {
-      "sha256": "89b2fafc58a7a874431250a0604795427fb919238d8676c1da7c56e45a355263",
+      "sha256": "cbcba1882aff5d2cbc0ebddaa9db3b6e5d290e19ed084c655611698b64a0feb4",
       "mode": "100644"
     },
     "core/voice/voice_pack.h": {
-      "sha256": "2df8084ee1d4beb64ed4e53c79a29bada3cd4d2d99c3126ed5cc444d6494e12a",
+      "sha256": "635636178a2ebfa4892aed5b5840ee7e689a1de5a759f2c5d2251b800bf29426",
       "mode": "100644"
     },
     "drivers/modem/hrc7000/hrc7000_air.c": {
@@ -760,7 +760,7 @@
       "mode": "100644"
     },
     "tests/host/voicePackTest.c": {
-      "sha256": "fce1b4a8a485a00f6264fa3c0acdd8843bf8946f935a0acb793cd502aa9b67dc",
+      "sha256": "febc46f799a29bb5edf797bce2f2a9c069d1abd0802156589a1f096a75b1d769",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
@@ -780,7 +780,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "fe97ebc83a974944d2392bbf25627ad1be45209c49341d205e4989cc9c50dd21",
+      "sha256": "31da9e478d4ca37599f64958bf6530ccb76c95607393efc3bcd928f473cfe415",
       "mode": "100755"
     },
     "tools/ci.sh": {

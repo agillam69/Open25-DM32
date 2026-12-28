@@ -782,7 +782,8 @@ class Editor(tk.Toplevel):
         f.pack(fill="both", expand=True)
         self._buttons(tab, [("Import file…", self.voice_import), ("Speak text…", self.voice_speak),
                             ("Attach to channels…", self.voice_attach), ("Play", self.voice_play),
-                            ("Rename", self.voice_rename), ("Delete", self.voice_delete),
+                            ("Rename", self.voice_rename), ("Say number on/off", self.voice_numbered),
+                            ("Delete", self.voice_delete),
                             ("Check space", self.voice_space), ("Send to radio", self.voice_send)])
         f = ttk.Frame(tab)
         f.pack(anchor="w", pady=(6, 0))
@@ -878,7 +879,10 @@ class Editor(tk.Toplevel):
                 ch = self.cp.channel(int(n)) if self.cp else None
                 names.append(ch.name if ch is not None and ch.used else f"#{n}")
             names += [f"(missing: {k[0]})" for k in c.get("missing", [])]
-            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.2f}", ", ".join(names) or "(none)"))
+            chans = ", ".join(names) or "(none)"
+            if c.get("numbered"):
+                chans = "(+ the number in the name) " + chans
+            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.2f}", chans))
         b = self._vbuiltin()
         used, cap, probs = self.VP.lib_usage(self.vlib, d, b)
         if b is None:
@@ -895,6 +899,19 @@ class Editor(tk.Toplevel):
             txt += "\n" + "\n".join("⚠ " + p for p in probs)
             colour = "red"
         self.vspace.config(text=txt, foreground=colour)
+
+    def voice_numbered(self):
+        """One clip for a run of numbered channels: the radio says the clip, then the number the channel's name ends
+        in ("Fireground" + "eight" for FG 08). Firmware dev76 or later; older firmware says "Channel n" there"""
+        sel = self.vtree.selection()
+        if not sel:
+            messagebox.showinfo("Voice", "Pick a clip first.", parent=self)
+            return
+        d = self._vlib()
+        for s in sel:
+            c = d["clips"][int(s)]
+            c["numbered"] = not c.get("numbered")
+        self._vsave(d)
 
     def voice_space(self):
         """Speaks the built-in words once (a few seconds) so the meter is exact"""

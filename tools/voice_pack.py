@@ -29,6 +29,7 @@ VP_VERSION = 2               # 2: the channel map at VP_MAP_OFF
 VP_WORDS_MAX = 255
 VP_MAP_OFF = 0x800
 VP_MAP_MAX = 500
+VP_MAP_NUMBER = 0x8000    # a map word with this bit: the clip, then the number its channel name ends in (dev76)
 VP_FMT_ULAW = 1
 RATE = 8000
 HDR = struct.Struct("<IHHHHII")   # 20 bytes
@@ -331,7 +332,8 @@ def make(out, voice=None, rate=1, library=None, log=print, half=None):
             a = load_wav(Path(library) / c["file"])[0]
             word = len(clips)
             clips.append(ulaw_encode(hr(np.asarray(a))))
-            cmap += [(int(ch), word) for ch in c["channels"]]
+            flag = VP_MAP_NUMBER if c.get("numbered") else 0    # "Fireground" + "eight" for FG 08 (dev76)
+            cmap += [(int(ch), word | flag) for ch in c["channels"]]
             extra += 1
     seen = {}
     for ch, w in cmap:

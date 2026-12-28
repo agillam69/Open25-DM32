@@ -43,6 +43,15 @@ uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len)
 }
 static uint32_t serial = 1;
 uint32_t codeplug_serial(void) { return serial; }
+bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
+{
+	const char *n = number == 50 ? "FG 08" : number == 51 ? "FG ALL" : number == 52 ? "Fireground 526  " : NULL;
+	if (n == NULL) {
+		return false;
+	}
+	strcpy(out, n);
+	return true;
+}
 
 // The beep path: the source handed over, and busy until it says it's done
 static bool (*src)(int16_t *, unsigned);
@@ -78,12 +87,17 @@ static void make_pack(bool corrupt)
 	put16(flash + 4, VP_VERSION);
 	put16(flash + 6, NWORDS);
 	// Version 2's channel map: channel 7 and channel 40 have their own clips
-	put16(flash + VP_MAP_OFF, 2);
+	put16(flash + VP_MAP_OFF, 5);
 	put16(flash + VP_MAP_OFF + 2, 0);
 	put16(flash + VP_MAP_OFF + 4, 7);
 	put16(flash + VP_MAP_OFF + 6, VPW_COUNT);
 	put16(flash + VP_MAP_OFF + 8, 40);
 	put16(flash + VP_MAP_OFF + 10, VPW_COUNT + 1);
+	// Channels 50-52 share one clip, then the number their names end in
+	for (unsigned i = 0; i < 3; i++) {
+		put16(flash + VP_MAP_OFF + 12 + i * 4u, (uint16_t)(50u + i));
+		put16(flash + VP_MAP_OFF + 14 + i * 4u, (uint16_t)(VPW_COUNT | VP_MAP_NUMBER));
+	}
 	put16(flash + 8, pack_rate);
 	put16(flash + 10, VP_FMT_ULAW);
 	put32(flash + 12, n);
@@ -187,6 +201,18 @@ int main(void)
 	vp_channel(3, 8, now);
 	n = heard(&now, got, 32, false);
 	CHECK(n == 2 && got[0] == VPW_CHANNEL && got[1] == 3);
+	// A clip with the number from the channel name: "FG 08" -> clip, "eight"; "FG ALL" -> the clip alone;
+	// "Fireground 526" -> clip, "five hundred twenty six"
+	CHECK(vp_channel_clip(50) == VPW_COUNT);
+	vp_channel(3, 50, now);
+	n = heard(&now, got, 32, false);
+	CHECK(n == 2 && got[0] == VPW_COUNT && got[1] == 8);
+	vp_channel(3, 51, now);
+	n = heard(&now, got, 32, false);
+	CHECK(n == 1 && got[0] == VPW_COUNT);
+	vp_channel(3, 52, now);
+	n = heard(&now, got, 32, false);
+	CHECK(n == 5 && got[0] == VPW_COUNT && got[1] == 5 && got[2] == VPW_HUNDRED && got[3] == VPW_TWENTY && got[4] == 6);
 	vp_status(false, 1, 4, 7, 0, now);
 	n = heard(&now, got, 32, false);
 	CHECK(n == 3 && got[0] == VPW_ZONE && got[1] == 1 && got[2] == VPW_COUNT);
