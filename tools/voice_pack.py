@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Open25: the channel announcements' voice pack (overlay/core/voice/voice_pack.h).
 
-    python tools/voice_pack.py make [OUT.bin] [--voice NAME] [--rate N] [--library DIR]
+    python tools/voice_pack.py make [OUT.bin] [--voice NAME] [--rate N] [--library DIR] [--half]
                                      speak each word with Windows' own voices, then add the library's channel clips
                                      (the codeplug editor's Voice tab keeps it: DIR/voice.json and its WAVs)
     python tools/voice_pack.py voices                                     list the voices Windows has
     python tools/voice_pack.py send PORT [PACK.bin]                       write it to the radio over the CPS link
     python tools/voice_pack.py check PACK.bin                             print what a pack holds
 
-A channel with its own clip says it in place of "Channel n". The pack is 8 kHz u-law, one clip per word, at 0xE80000 in the data flash (256 KB).
+A channel with its own clip says it in place of "Channel n". The pack is 8 kHz u-law (--half: 4 kHz, slower and twice the room, firmware dev75 or later), one clip per word, at 0xE80000 in the data flash (256 KB).
 Nothing here transmits: the radio plays the words through its speaker at the beep level.
 """
 from pathlib import Path
@@ -149,14 +149,23 @@ def to_radio(a, rate):
     return np.tanh(2.2 * a) / np.tanh(2.2)      # soft compression: quiet syllables come up, peaks stay below 1
 
 
-def prepare(a, max_s=4.0):
+MAX_CLIP_S = 4.0
+
+
+def prepare(a, max_s=MAX_CLIP_S):
     """Trimmed, levelled to 90 %, at most max_s seconds"""
+    return prepare_ex(a, max_s)[0]
+
+
+def prepare_ex(a, max_s=MAX_CLIP_S):
+    """prepare() -> (samples, seconds cut off the end: 0 when it fitted)"""
     import numpy as np
     a = trim(np.asarray(a, dtype=np.float64))
+    cut = max(0.0, len(a) / RATE - max_s)
     a = a[:int(max_s * RATE)]
     if len(a):
         a = a * (0.9 / max(1e-4, float(np.max(np.abs(a)))))
-    return a
+    return a, cut
 
 
 def save_wav8k(a, path):
@@ -170,7 +179,20 @@ def save_wav8k(a, path):
         w.writeframes((np.clip(a, -1, 1) * 32767).astype("<i2").tobytes())
 
 
-def build(clips, cmap=()):
+def half_rate(a):
+    """8 kHz samples -> 4 kHz (a pack the radio plays at half rate: twice the speech in the same room): FFT
+    low-pass at 1.9 kHz, every second sample"""
+    import numpy as np
+    a = np.asarray(a, dtype=np.float64)
+    if len(a) < 2:
+        return a[::2]
+    F = np.fft.rfft(a)
+    f = np.fft.rfftfreq(len(a), 1 / RATE)
+    F *= np.clip((2000.0 - f) / 200.0, 0, 1)
+    return np.fft.irfft(F, len(a))[::2]
+
+
+def build(clips, cmap=(), rate=RATE):
     """clips: u-law bytes per word (WORDS order, then the channels' own clips); cmap: (codeplug channel number,
     word) pairs -> the pack image (version 2)"""
     if len(clips) > VP_WORDS_MAX:
@@ -184,9 +206,9 @@ def build(clips, cmap=()):
         table.append((len(data), len(c)) if c else (0, 0))
         data += c
     if len(data) > VP_AREA - VP_DATA_OFF:
-        raise ValueError(f"the clips come to {len(data) / RATE:.1f} s ({len(data)} bytes); the radio has room for "
-                         f"{(VP_AREA - VP_DATA_OFF) / RATE:.1f} s. Shorten or remove some.")
-    head = HDR.pack(VP_MAGIC, VP_VERSION, len(clips), RATE, VP_FMT_ULAW, len(data), zlib.crc32(data) & 0xFFFFFFFF)
+        raise ValueError(f"the clips come to {len(data) / rate:.1f} s ({len(data)} bytes); the radio has room for "
+                         f"{(VP_AREA - VP_DATA_OFF) / rate:.1f} s. Shorten or remove some.")
+    head = HDR.pack(VP_MAGIC, VP_VERSION, len(clips), rate, VP_FMT_ULAW, len(data), zlib.crc32(data) & 0xFFFFFFFF)
     for off, n in table:
         head += struct.pack("<II", off, n)
     img = bytearray(b"\xff" * VP_DATA_OFF)
@@ -216,11 +238,77 @@ def lib_save(folder, d):
     (Path(folder) / "voice.json").write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
-def make(out, voice=None, rate=1, library=None, log=print):
+DATA_MAX = VP_AREA - VP_DATA_OFF       # bytes of speech the radio holds (u-law: one byte a sample)
+
+
+def clip_bytes(folder, c):
+    """A library clip's exact size in the pack (its sample count)"""
+    if c.get("samples"):
+        return int(c["samples"])
+    import wave
+    try:
+        with wave.open(str(Path(folder) / c["file"]), "rb") as w:
+            return w.getnframes()
+    except (OSError, EOFError, wave.Error):
+        return int(round(c.get("secs", 0) * RATE))
+
+
+def builtin_bytes(folder, voice=None, rate=2, speak=True):
+    """The built-in words' size for this voice (cached in voice.json once spoken). None when not known yet and
+    speak is False"""
+    d = lib_load(folder)
+    key = f"{voice or ''}|{rate}"
+    have = d.get("builtin", {})
+    if key in have:
+        return int(have[key])
+    if not speak:
+        return None
+    paths = speak_all(voice, rate)
+    n = sum(len(prepare(to_radio(*load_native(paths[w])))) for w in WORDS)
+    d = lib_load(folder)
+    d.setdefault("builtin", {})[key] = n
+    lib_save(folder, d)
+    return n
+
+
+def lib_usage(folder, d, builtin):
+    """-> (bytes used, bytes the radio holds, problems [text]) for the clips attached to channels"""
+    used = builtin or 0
+    words = len(WORDS)
+    owner = {}
+    dups = []
+    for c in d["clips"]:
+        chs = c.get("channels") or []
+        if not chs:
+            continue
+        used += clip_bytes(folder, c)
+        words += 1
+        for ch in chs:
+            if int(ch) in owner:
+                dups.append((int(ch), owner[int(ch)], c["name"]))
+            owner[int(ch)] = c["name"]
+    probs = []
+    if used > DATA_MAX:
+        probs.append(f"{(used - DATA_MAX) / RATE:.1f} s over the radio's room: shorten or detach clips")
+    if words > VP_WORDS_MAX:
+        probs.append(f"{words - VP_WORDS_MAX} clips too many (the radio takes {VP_WORDS_MAX - len(WORDS)})")
+    if len(owner) > VP_MAP_MAX:
+        probs.append(f"{len(owner)} channels with clips (the radio takes {VP_MAP_MAX})")
+    for ch, a, b in dups:
+        probs.append(f"channel {ch} is in both \"{a}\" and \"{b}\" (\"{b}\" wins)")
+    return used, DATA_MAX, probs
+
+
+def make(out, voice=None, rate=1, library=None, log=print, half=False):
     """The built-in words spoken by Windows, then the library's clips (library: its folder) -> the pack file"""
     import numpy as np
     paths = speak_all(voice, rate)
-    clips = [ulaw_encode(prepare(to_radio(*load_native(paths[w])))) for w in WORDS]
+    hr = half_rate if half else (lambda a: a)
+    clips = [ulaw_encode(hr(prepare(to_radio(*load_native(paths[w]))))) for w in WORDS]
+    if library and not half:
+        d = lib_load(library)
+        d.setdefault("builtin", {})[f"{voice or ''}|{rate}"] = sum(len(c) for c in clips)
+        lib_save(library, d)
     cmap = []
     extra = 0
     if library:
@@ -230,15 +318,15 @@ def make(out, voice=None, rate=1, library=None, log=print):
                 continue        # attached to no channel: not sent
             a = load_wav(Path(library) / c["file"])[0]
             word = len(clips)
-            clips.append(ulaw_encode(np.asarray(a)))
+            clips.append(ulaw_encode(hr(np.asarray(a))))
             cmap += [(int(ch), word) for ch in c["channels"]]
             extra += 1
     seen = {}
     for ch, w in cmap:
         seen[ch] = w            # a channel in two clips: the later one
-    img = build(clips, seen.items())
+    img = build(clips, seen.items(), RATE // 2 if half else RATE)
     Path(out).write_bytes(img)
-    secs = sum(len(c) for c in clips) / RATE
+    secs = sum(len(c) for c in clips) / (RATE // 2 if half else RATE)
     log(f"{out}: {len(WORDS)} words and {extra} channel clips for {len(seen)} channels, {secs:.1f} s of speech, "
         f"{len(img)} bytes")
     return img
@@ -247,7 +335,7 @@ def make(out, voice=None, rate=1, library=None, log=print):
 def check(path, log=print):
     img = Path(path).read_bytes()
     magic, ver, words, rate, fmt, n, crc = HDR.unpack_from(img)
-    ok = magic == VP_MAGIC and 1 <= ver <= VP_VERSION and fmt == VP_FMT_ULAW and rate == RATE
+    ok = magic == VP_MAGIC and 1 <= ver <= VP_VERSION and fmt == VP_FMT_ULAW and rate in (RATE, RATE // 2)
     data = img[VP_DATA_OFF:VP_DATA_OFF + n]
     good = ok and len(data) == n and (zlib.crc32(data) & 0xFFFFFFFF) == crc
     log(f"{path}: {'good' if good else 'BAD'}, version {ver}, {words} clips, {n} bytes")
@@ -356,14 +444,18 @@ def main(argv):
     pos = []
     i = 0
     while i < len(rest):
-        if rest[i] in ("--voice", "--rate", "--library"):
+        if rest[i] == "--half":
+            opt["half"] = True
+            i += 1
+        elif rest[i] in ("--voice", "--rate", "--library"):
             opt[rest[i][2:]] = rest[i + 1]
             i += 2
         else:
             pos.append(rest[i])
             i += 1
     if cmd == "make":
-        make(pos[0] if pos else DEFAULT_OUT, opt.get("voice"), int(opt.get("rate", 1)), opt.get("library"))
+        make(pos[0] if pos else DEFAULT_OUT, opt.get("voice"), int(opt.get("rate", 1)), opt.get("library"),
+             half=opt.get("half", False))
     elif cmd == "voices":
         print("\n".join(voices()))
     elif cmd == "check":
