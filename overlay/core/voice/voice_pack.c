@@ -18,11 +18,15 @@
 
 #define RING		2048u		// 256 ms of samples (a power of two)
 #define QUEUE		24u		// words of one announcement
-#define GAP_BYTES	(VP_RATE * 40u / 1000u)	// 40 ms between words
+#define GAP_BYTES	(half ? VP_RATE * 20u / 1000u : VP_RATE * 40u / 1000u)	// 40 ms between words
+// A pack at VP_RATE / 2 (4 kHz): each byte plays for two output samples, the second between it and the next
 #define SETTLE_MS	350u		// the knob stopped (only the channel it rests on is said), the key beep is over
 #define STALE_MS	3000u		// an announcement still waiting this long (receiving all along) is dropped
 
 static bool enabled;
+static bool half;		// the pack is at VP_RATE / 2
+static int16_t prev_s;
+static bool phase;
 
 // The pack (radio task)
 static uint8_t pack;		// vp_stats_t.pack
@@ -258,9 +262,10 @@ static void pack_step(void)
 		pack = 3;
 		uint16_t ver = 0;
 		if (!flash_read(VP_ADDR, h, sizeof h) || get32(h) != VP_MAGIC || (ver = get16(h + 4)) < 1u || ver > VP_VERSION ||
-		    get16(h + 8) != VP_RATE || get16(h + 10) != VP_FMT_ULAW) {
+		    (get16(h + 8) != VP_RATE && get16(h + 8) != VP_RATE / 2u) || get16(h + 10) != VP_FMT_ULAW) {
 			return;
 		}
+		half = get16(h + 8) != VP_RATE;
 		words = get16(h + 6);
 		bytes = get32(h + 12);
 		crc_want = get32(h + 16);
@@ -354,6 +359,8 @@ static bool start(uint8_t level, bool shared)
 	STORE(rd, 0u);
 	STORE(wr, 0u);
 	STORE(cancel, false);
+	prev_s = 0;
+	phase = false;
 	fill();
 	playing = true;
 	beep_play_pcm(vp_pcm, level, shared);
@@ -412,8 +419,19 @@ bool vp_pcm(int16_t *out, unsigned n)
 	bool late = false;
 	for (unsigned i = 0; i < n; i++) {
 		if (r < w) {
-			out[i] = ulaw(ring[r & (RING - 1u)]);
-			r++;
+			int16_t s = ulaw(ring[r & (RING - 1u)]);
+			if (!half) {
+				out[i] = s;
+				r++;
+			} else if (!phase) {
+				out[i] = (int16_t)(((int32_t)prev_s + s) / 2);
+				phase = true;
+			} else {
+				out[i] = s;
+				prev_s = s;
+				phase = false;
+				r++;
+			}
 		} else {
 			out[i] = 0;
 			late = late || r < total;

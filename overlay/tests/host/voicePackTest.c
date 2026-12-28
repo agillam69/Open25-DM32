@@ -61,6 +61,8 @@ static void put16(uint8_t *p, uint16_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(
 
 #define CLIP 400u	// 50 ms a word
 #define NWORDS (VPW_COUNT + 2)	// the built-in words, then two channels' own clips
+static uint16_t pack_rate = VP_RATE;
+static unsigned voiced;	// output samples that were speech in the last heard()
 static void make_pack(bool corrupt)
 {
 	memset(flash, 0xFF, sizeof flash);
@@ -82,7 +84,7 @@ static void make_pack(bool corrupt)
 	put16(flash + VP_MAP_OFF + 6, VPW_COUNT);
 	put16(flash + VP_MAP_OFF + 8, 40);
 	put16(flash + VP_MAP_OFF + 10, VPW_COUNT + 1);
-	put16(flash + 8, VP_RATE);
+	put16(flash + 8, pack_rate);
 	put16(flash + 10, VP_FMT_ULAW);
 	put32(flash + 12, n);
 	put32(flash + 16, storage_crc32(0, d, n));
@@ -104,12 +106,14 @@ static int heard(uint32_t *now, int *words, int max, bool busy_at_ms100)
 	int n = 0;
 	int16_t prev = 0;
 	bool any = false;
+	voiced = 0;
 	for (int step = 0; step < 2000; step++) {
 		vp_poll(busy_at_ms100 && step == 24, 5, false, *now);
 		if (busy_beep && src != NULL) {
 			int16_t b[160];
 			bool more = src(b, 160);
 			for (int i = 0; i < 160; i++) {
+				voiced += b[i] != 0;
 				if (b[i] != 0 && (!any || b[i] != prev)) {
 					for (int w = 0; w < NWORDS; w++) {
 						if (ulaw_of((uint8_t)(w + 1)) == b[i] && n < max) {
@@ -218,6 +222,39 @@ int main(void)
 	CHECK(!vp_ready());
 	vp_channel(5, 0, now);
 	CHECK(heard(&now, got, 32, false) == 0);
+
+	// A 4 kHz pack (VP_RATE / 2): the same words, each byte played twice as long
+	make_pack(false);
+	for (int i = 0; i < 200; i++) {
+		vp_poll(false, 5, false, now);
+		now += 20;
+	}
+	vp_channel(3, 7, now);
+	n = heard(&now, got, 32, false);
+	unsigned full = voiced;
+	CHECK(n == 1 && got[0] == VPW_COUNT && full >= CLIP && full <= CLIP + 2u);
+	pack_rate = VP_RATE / 2u;
+	make_pack(false);
+	for (int i = 0; i < 200; i++) {
+		vp_poll(false, 5, false, now);
+		now += 20;
+	}
+	CHECK(vp_ready());
+	vp_channel(3, 7, now);
+	n = heard(&now, got, 32, false);
+	CHECK(n == 1 && got[0] == VPW_COUNT && voiced >= 2u * CLIP - 1u && voiced <= 2u * CLIP + 2u);
+	vp_zone(2, 5, 40, now);
+	n = heard(&now, got, 32, false);
+	CHECK(n == 3 && got[0] == VPW_ZONE && got[1] == 2 && got[2] == VPW_COUNT + 1);
+	// another rate: refused
+	pack_rate = 11025u;
+	make_pack(false);
+	for (int i = 0; i < 200; i++) {
+		vp_poll(false, 5, false, now);
+		now += 20;
+	}
+	CHECK(!vp_ready());
+	pack_rate = VP_RATE;
 
 	printf("voicePackTest: %s\n", fails ? "FAILED" : "ok");
 	return fails != 0;
