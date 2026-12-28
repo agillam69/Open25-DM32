@@ -131,7 +131,9 @@ static void q_number(uint16_t n)
 	}
 }
 
-int vp_channel_clip(uint16_t id)
+// A map entry's word with VP_MAP_NUMBER set: the clip, then the number that ends the channel's name ("FG 08": a
+// shared "Fireground" clip, then "eight"), so a run of numbered channels takes one clip. -1: no clip
+static int map_word(uint16_t id)
 {
 	if (pack != 2 || id == 0 || map_n == 0) {
 		return -1;
@@ -145,7 +147,8 @@ int vp_channel_clip(uint16_t id)
 		}
 		uint16_t ch = get16(e), w = get16(e + 2);
 		if (ch == id) {
-			return w >= VPW_COUNT && w < words ? (int)w : -1;
+			uint16_t c = (uint16_t)(w & ~VP_MAP_NUMBER);
+			return c >= VPW_COUNT && c < words ? (int)w : -1;
 		}
 		if (ch < id) {
 			lo = (uint16_t)(mid + 1u);
@@ -156,12 +159,47 @@ int vp_channel_clip(uint16_t id)
 	return -1;
 }
 
-// "Channel n", or the channel's own clip
+int vp_channel_clip(uint16_t id)
+{
+	int w = map_word(id);
+	return w < 0 ? -1 : (int)(w & ~VP_MAP_NUMBER);
+}
+
+// The number that ends a channel name ("FG 08" -> 8, "Fireground 526" -> 526); -1 when it ends in no digits
+static int name_number(uint16_t id)
+{
+	char name[CODEPLUG_NAME_LEN + 1];
+	if (!codeplug_channel_name(id, name)) {
+		return -1;
+	}
+	size_t e = strlen(name);
+	while (e > 0 && name[e - 1] == ' ') {
+		e--;
+	}
+	size_t b = e;
+	while (b > 0 && name[b - 1] >= '0' && name[b - 1] <= '9' && e - b < 4) {
+		b--;
+	}
+	if (b == e) {
+		return -1;
+	}
+	int n = 0;
+	for (size_t i = b; i < e; i++) {
+		n = n * 10 + (name[i] - '0');
+	}
+	return n;
+}
+
+// "Channel n", or the channel's own clip (and the number its name ends in)
 static void q_channel(uint16_t number, uint16_t id)
 {
-	int c = vp_channel_clip(id);
-	if (c >= 0) {
-		q_word((uint8_t)c);
+	int w = map_word(id);
+	if (w >= 0) {
+		q_word((uint8_t)(w & 0xFF));
+		int n = (w & VP_MAP_NUMBER) ? name_number(id) : -1;
+		if (n >= 0) {
+			q_number((uint16_t)n);
+		}
 		return;
 	}
 	q_word(VPW_CHANNEL);

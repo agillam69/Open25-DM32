@@ -29,6 +29,7 @@ VP_VERSION = 2               # 2: the channel map at VP_MAP_OFF
 VP_WORDS_MAX = 255
 VP_MAP_OFF = 0x800
 VP_MAP_MAX = 500
+VP_MAP_NUMBER = 0x8000    # a map word with this bit: the clip, then the number its channel name ends in (dev76)
 VP_FMT_ULAW = 1
 RATE = 8000
 HDR = struct.Struct("<IHHHHII")   # 20 bytes
@@ -229,6 +230,7 @@ def lib_load(folder):
     d.setdefault("voice", "")
     d.setdefault("rate", 1)
     d.setdefault("clips", [])
+    d.setdefault("half", False)     # True: the pack is built at 4 kHz (firmware dev75 or later)
     return d
 
 
@@ -271,8 +273,15 @@ def builtin_bytes(folder, voice=None, rate=2, speak=True):
     return n
 
 
+def room(half=False):
+    """The radio's speech room in 8 kHz samples: a 4 kHz pack stores one byte per two of them, so twice as many"""
+    return DATA_MAX * 2 if half else DATA_MAX
+
+
 def lib_usage(folder, d, builtin):
-    """-> (bytes used, bytes the radio holds, problems [text]) for the clips attached to channels"""
+    """-> (8 kHz samples used, samples the radio holds, problems [text]) for the clips attached to channels.
+    Counted in 8 kHz samples either way (seconds = n / RATE); a 4 kHz library ("half") holds twice the samples"""
+    cap = room(d.get("half"))
     used = builtin or 0
     words = len(WORDS)
     owner = {}
@@ -288,26 +297,30 @@ def lib_usage(folder, d, builtin):
                 dups.append((int(ch), owner[int(ch)], c["name"]))
             owner[int(ch)] = c["name"]
     probs = []
-    if used > DATA_MAX:
-        probs.append(f"{(used - DATA_MAX) / RATE:.1f} s over the radio's room: shorten or detach clips")
+    if used > cap:
+        probs.append(f"{(used - cap) / RATE:.1f} s over the radio's room: shorten or detach clips")
     if words > VP_WORDS_MAX:
         probs.append(f"{words - VP_WORDS_MAX} clips too many (the radio takes {VP_WORDS_MAX - len(WORDS)})")
     if len(owner) > VP_MAP_MAX:
         probs.append(f"{len(owner)} channels with clips (the radio takes {VP_MAP_MAX})")
     for ch, a, b in dups:
         probs.append(f"channel {ch} is in both \"{a}\" and \"{b}\" (\"{b}\" wins)")
-    return used, DATA_MAX, probs
+    return used, cap, probs
 
 
-def make(out, voice=None, rate=1, library=None, log=print, half=False):
-    """The built-in words spoken by Windows, then the library's clips (library: its folder) -> the pack file"""
+def make(out, voice=None, rate=1, library=None, log=print, half=None):
+    """The built-in words spoken by Windows, then the library's clips (library: its folder) -> the pack file.
+    half: build at 4 kHz; None takes the library's own setting"""
     import numpy as np
+    if half is None:
+        half = bool(library and lib_load(library).get("half"))
     paths = speak_all(voice, rate)
     hr = half_rate if half else (lambda a: a)
-    clips = [ulaw_encode(hr(prepare(to_radio(*load_native(paths[w]))))) for w in WORDS]
-    if library and not half:
+    words = [prepare(to_radio(*load_native(paths[w]))) for w in WORDS]
+    clips = [ulaw_encode(hr(a)) for a in words]
+    if library:
         d = lib_load(library)
-        d.setdefault("builtin", {})[f"{voice or ''}|{rate}"] = sum(len(c) for c in clips)
+        d.setdefault("builtin", {})[f"{voice or ''}|{rate}"] = sum(len(a) for a in words)    # 8 kHz samples
         lib_save(library, d)
     cmap = []
     extra = 0
@@ -319,7 +332,8 @@ def make(out, voice=None, rate=1, library=None, log=print, half=False):
             a = load_wav(Path(library) / c["file"])[0]
             word = len(clips)
             clips.append(ulaw_encode(hr(np.asarray(a))))
-            cmap += [(int(ch), word) for ch in c["channels"]]
+            flag = VP_MAP_NUMBER if c.get("numbered") else 0    # "Fireground" + "eight" for FG 08 (dev76)
+            cmap += [(int(ch), word | flag) for ch in c["channels"]]
             extra += 1
     seen = {}
     for ch, w in cmap:
@@ -455,7 +469,7 @@ def main(argv):
             i += 1
     if cmd == "make":
         make(pos[0] if pos else DEFAULT_OUT, opt.get("voice"), int(opt.get("rate", 1)), opt.get("library"),
-             half=opt.get("half", False))
+             half=opt.get("half") or None)
     elif cmd == "voices":
         print("\n".join(voices()))
     elif cmd == "check":

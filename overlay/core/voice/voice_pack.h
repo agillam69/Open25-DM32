@@ -30,6 +30,7 @@
 // 1-based; word u16), sorted by channel
 #define VP_MAP_OFF	0x800u
 #define VP_MAP_MAX	500u
+#define VP_MAP_NUMBER	0x8000u		// a map word with this bit: the clip, then the number its channel name ends in (dev76)
 
 // Word numbers (tools/voice_pack.py WORDS has the same order)
 enum {

@@ -782,7 +782,8 @@ class Editor(tk.Toplevel):
         f.pack(fill="both", expand=True)
         self._buttons(tab, [("Import file…", self.voice_import), ("Speak text…", self.voice_speak),
                             ("Attach to channels…", self.voice_attach), ("Play", self.voice_play),
-                            ("Rename", self.voice_rename), ("Delete", self.voice_delete),
+                            ("Rename", self.voice_rename), ("Say number on/off", self.voice_numbered),
+                            ("Delete", self.voice_delete),
                             ("Check space", self.voice_space), ("Send to radio", self.voice_send)])
         f = ttk.Frame(tab)
         f.pack(anchor="w", pady=(6, 0))
@@ -794,6 +795,9 @@ class Editor(tk.Toplevel):
         except Exception:       # noqa: BLE001
             names = []
         ttk.Combobox(f, textvariable=self.vvoice, values=[""] + list(names), width=40).pack(side="left", padx=4)
+        self.vhalf = tk.BooleanVar(value=bool(d.get("half")))
+        ttk.Checkbutton(f, text="4 kHz pack: twice the room, a little muffled (firmware dev75 or later)",
+                        variable=self.vhalf, command=lambda: self._vsave(self._vlib())).pack(side="left", padx=8)
         self.vspace = ttk.Label(tab, text="")
         self.vspace.pack(anchor="w", pady=(4, 0))
         self.voice_show()
@@ -803,6 +807,7 @@ class Editor(tk.Toplevel):
 
     def _vsave(self, d):
         d["voice"] = self.vvoice.get()
+        d["half"] = bool(self.vhalf.get())
         self.VP.lib_save(self.vlib, d)
         self.voice_show()
 
@@ -864,6 +869,7 @@ class Editor(tk.Toplevel):
         d = self._vlib()
         if self._vreconcile(d):
             d["voice"] = self.vvoice.get()
+            d["half"] = bool(self.vhalf.get())
             self.VP.lib_save(self.vlib, d)
         self.vtree.delete(*self.vtree.get_children())
         for i, c in enumerate(d["clips"]):
@@ -873,7 +879,10 @@ class Editor(tk.Toplevel):
                 ch = self.cp.channel(int(n)) if self.cp else None
                 names.append(ch.name if ch is not None and ch.used else f"#{n}")
             names += [f"(missing: {k[0]})" for k in c.get("missing", [])]
-            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.2f}", ", ".join(names) or "(none)"))
+            chans = ", ".join(names) or "(none)"
+            if c.get("numbered"):
+                chans = "(+ the number in the name) " + chans
+            self.vtree.insert("", "end", iid=str(i), values=(c["name"], f"{secs:.2f}", chans))
         b = self._vbuiltin()
         used, cap, probs = self.VP.lib_usage(self.vlib, d, b)
         if b is None:
@@ -882,7 +891,7 @@ class Editor(tk.Toplevel):
             colour = ""
         else:
             pct = 100 * used / cap
-            txt = (f"Speech space: {used / self.VP.RATE:.1f} s of {cap / self.VP.RATE:.1f} s used ({pct:.0f} %): "
+            txt = (("4 kHz pack. " if d.get("half") else "") + f"Speech space: {used / self.VP.RATE:.1f} s of {cap / self.VP.RATE:.1f} s used ({pct:.0f} %): "
                    f"built-in words {b / self.VP.RATE:.1f} s, clips {(used - b) / self.VP.RATE:.1f} s, "
                    f"{max(0, cap - used) / self.VP.RATE:.1f} s free.")
             colour = "red" if used > cap else "#c07000" if pct >= 90 else "dark green"
@@ -890,6 +899,19 @@ class Editor(tk.Toplevel):
             txt += "\n" + "\n".join("⚠ " + p for p in probs)
             colour = "red"
         self.vspace.config(text=txt, foreground=colour)
+
+    def voice_numbered(self):
+        """One clip for a run of numbered channels: the radio says the clip, then the number the channel's name ends
+        in ("Fireground" + "eight" for FG 08). Firmware dev76 or later; older firmware says "Channel n" there"""
+        sel = self.vtree.selection()
+        if not sel:
+            messagebox.showinfo("Voice", "Pick a clip first.", parent=self)
+            return
+        d = self._vlib()
+        for s in sel:
+            c = d["clips"][int(s)]
+            c["numbered"] = not c.get("numbered")
+        self._vsave(d)
 
     def voice_space(self):
         """Speaks the built-in words once (a few seconds) so the meter is exact"""
