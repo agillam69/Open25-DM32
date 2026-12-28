@@ -794,6 +794,9 @@ class Editor(tk.Toplevel):
         except Exception:       # noqa: BLE001
             names = []
         ttk.Combobox(f, textvariable=self.vvoice, values=[""] + list(names), width=40).pack(side="left", padx=4)
+        self.vhalf = tk.BooleanVar(value=bool(d.get("half")))
+        ttk.Checkbutton(f, text="4 kHz pack: twice the room, a little muffled (firmware dev75 or later)",
+                        variable=self.vhalf, command=lambda: self._vsave(self._vlib())).pack(side="left", padx=8)
         self.vspace = ttk.Label(tab, text="")
         self.vspace.pack(anchor="w", pady=(4, 0))
         self.voice_show()
@@ -803,6 +806,7 @@ class Editor(tk.Toplevel):
 
     def _vsave(self, d):
         d["voice"] = self.vvoice.get()
+        d["half"] = bool(self.vhalf.get())
         self.VP.lib_save(self.vlib, d)
         self.voice_show()
 
@@ -864,6 +868,7 @@ class Editor(tk.Toplevel):
         d = self._vlib()
         if self._vreconcile(d):
             d["voice"] = self.vvoice.get()
+            d["half"] = bool(self.vhalf.get())
             self.VP.lib_save(self.vlib, d)
         self.vtree.delete(*self.vtree.get_children())
         for i, c in enumerate(d["clips"]):
@@ -882,7 +887,7 @@ class Editor(tk.Toplevel):
             colour = ""
         else:
             pct = 100 * used / cap
-            txt = (f"Speech space: {used / self.VP.RATE:.1f} s of {cap / self.VP.RATE:.1f} s used ({pct:.0f} %): "
+            txt = (("4 kHz pack. " if d.get("half") else "") + f"Speech space: {used / self.VP.RATE:.1f} s of {cap / self.VP.RATE:.1f} s used ({pct:.0f} %): "
                    f"built-in words {b / self.VP.RATE:.1f} s, clips {(used - b) / self.VP.RATE:.1f} s, "
                    f"{max(0, cap - used) / self.VP.RATE:.1f} s free.")
             colour = "red" if used > cap else "#c07000" if pct >= 90 else "dark green"
