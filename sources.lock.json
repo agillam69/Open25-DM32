@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev76",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev77",
     "epoch": 1798104205,
     "board": "dm32",
     "application_bytes": null,
