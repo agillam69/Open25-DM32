@@ -172,6 +172,15 @@ static int name_number(uint16_t id)
 	if (!codeplug_channel_name(id, name)) {
 		return -1;
 	}
+	// A name that starts "CH" and digits ("CH385 Dispatch") gives that number
+	if ((name[0] == 'C' || name[0] == 'c') && (name[1] == 'H' || name[1] == 'h') &&
+	    name[2] >= '0' && name[2] <= '9') {
+		int n = 0;
+		for (size_t i = 2; i < 6 && name[i] >= '0' && name[i] <= '9'; i++) {
+			n = n * 10 + (name[i] - '0');
+		}
+		return n;
+	}
 	size_t e = strlen(name);
 	while (e > 0 && name[e - 1] == ' ') {
 		e--;
