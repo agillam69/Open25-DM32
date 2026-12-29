@@ -980,6 +980,15 @@ class Codeplug:
                 second.append(kv)
             else:
                 rest.append(kv)
+        # Too many for the first block: the last channel tags go on to the second, which the firmware reads
+        # for any key the first lacks (codeplug_kv.h, the continuation)
+        tags = [kv for kv in rest if K_TAG <= kv[0] < K_TAG + CHANNELS_MAX]
+        while kv_size(rest) > ROOM and tags:
+            kv = tags.pop()
+            if kv_size(second) + kv_size(boot) + 4 + len(kv[1]) > ROOM:
+                break
+            rest.remove(kv)
+            second.append(kv)
         second += boot
         if kv_size(rest) > ROOM:
             raise CodeplugError(f"the settings need {kv_size(rest) + kv_size(second)} bytes; the two blocks hold "

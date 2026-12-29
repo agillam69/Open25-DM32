@@ -45,7 +45,7 @@ static uint32_t serial = 1;
 uint32_t codeplug_serial(void) { return serial; }
 bool codeplug_channel_name(uint16_t number, char out[CODEPLUG_NAME_LEN + 1])
 {
-	const char *n = number == 50 ? "FG 08" : number == 51 ? "FG ALL" : number == 52 ? "Fireground 526  " : NULL;
+	const char *n = number == 50 ? "FG 08" : number == 51 ? "FG ALL" : number == 52 ? "Fireground 526  " : number == 53 ? "CH385 Dispatch 2" : NULL;
 	if (n == NULL) {
 		return false;
 	}
@@ -87,14 +87,14 @@ static void make_pack(bool corrupt)
 	put16(flash + 4, VP_VERSION);
 	put16(flash + 6, NWORDS);
 	// Version 2's channel map: channel 7 and channel 40 have their own clips
-	put16(flash + VP_MAP_OFF, 5);
+	put16(flash + VP_MAP_OFF, 6);
 	put16(flash + VP_MAP_OFF + 2, 0);
 	put16(flash + VP_MAP_OFF + 4, 7);
 	put16(flash + VP_MAP_OFF + 6, VPW_COUNT);
 	put16(flash + VP_MAP_OFF + 8, 40);
 	put16(flash + VP_MAP_OFF + 10, VPW_COUNT + 1);
-	// Channels 50-52 share one clip, then the number their names end in
-	for (unsigned i = 0; i < 3; i++) {
+	// Channels 50-53 share one clip, then the number their names end in
+	for (unsigned i = 0; i < 4; i++) {
 		put16(flash + VP_MAP_OFF + 12 + i * 4u, (uint16_t)(50u + i));
 		put16(flash + VP_MAP_OFF + 14 + i * 4u, (uint16_t)(VPW_COUNT | VP_MAP_NUMBER));
 	}
@@ -213,6 +213,10 @@ int main(void)
 	vp_channel(3, 52, now);
 	n = heard(&now, got, 32, false);
 	CHECK(n == 5 && got[0] == VPW_COUNT && got[1] == 5 && got[2] == VPW_HUNDRED && got[3] == VPW_TWENTY && got[4] == 6);
+	// "CH385 Dispatch 2" -> clip, "three hundred eighty five" (the leading number wins)
+	vp_channel(3, 53, now);
+	n = heard(&now, got, 32, false);
+	CHECK(n == 5 && got[0] == VPW_COUNT && got[1] == 3 && got[2] == VPW_HUNDRED && got[3] == VPW_TWENTY + 6 && got[4] == 5);
 	vp_status(false, 1, 4, 7, 0, now);
 	n = heard(&now, got, 32, false);
 	CHECK(n == 3 && got[0] == VPW_ZONE && got[1] == 1 && got[2] == VPW_COUNT);

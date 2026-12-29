@@ -12,7 +12,7 @@
     "tree": "c39d1c935bead88a31ea8badf9f33747c82ade26"
   },
   "release": {
-    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev76",
+    "version": "open25-classic-0.1.0-rc1-r15-trunk-dev77",
     "epoch": 1798104205,
     "board": "dm32",
     "application_bytes": null,
@@ -496,7 +496,7 @@
       "mode": "100644"
     },
     "core/voice/voice_pack.c": {
-      "sha256": "cbcba1882aff5d2cbc0ebddaa9db3b6e5d290e19ed084c655611698b64a0feb4",
+      "sha256": "728268d7f061e04003006931d0d752f78bb5b991f92dd2df282bbbf16ac08bc2",
       "mode": "100644"
     },
     "core/voice/voice_pack.h": {
@@ -760,7 +760,7 @@
       "mode": "100644"
     },
     "tests/host/voicePackTest.c": {
-      "sha256": "febc46f799a29bb5edf797bce2f2a9c069d1abd0802156589a1f096a75b1d769",
+      "sha256": "ca86eb442526a0bbd634102d7a29875b23210bf1bfe980ed2a0cae98c3473fbb",
       "mode": "100644"
     },
     "tests/vectors/channel-modes.txt": {
@@ -780,7 +780,7 @@
       "mode": "100644"
     },
     "tools/build_classic.py": {
-      "sha256": "31da9e478d4ca37599f64958bf6530ccb76c95607393efc3bcd928f473cfe415",
+      "sha256": "3c1e646b8ba1efd71a30efae681a84de631a3bc9bac5b7b7c2513a1e1916312d",
       "mode": "100755"
     },
     "tools/ci.sh": {
